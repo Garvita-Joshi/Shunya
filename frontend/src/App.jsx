@@ -129,7 +129,7 @@ export default function App() {
     if (targetPhase === 'phase2') {
       setPhaseTab('phase2')
       setPendingPhase2Dataset(entry)
-      setToast(`Loaded "${title}" (${newProblem.guests.length} guests) into Phase 2.`)
+      setToast(`Loaded "${title}" (${newProblem.guests.length} guests) into Live-Event Reallocation.`)
     } else {
       setPhaseTab('phase1')
       setSelectedScenarioId(entry.id)
@@ -161,7 +161,7 @@ export default function App() {
     const entry = {
       id: selectedCustom ? selectedCustom.id : `custom_${Date.now()}`,
       title: problem.name || selectedBuiltIn?.title || 'Current Dataset',
-      source: selectedCustom ? selectedCustom.source : 'From Phase 1',
+      source: selectedCustom ? selectedCustom.source : 'From Pre-Event Allocation',
       createdAt: new Date().toISOString(),
       problem: cloneProblem(problem),
     }
@@ -312,8 +312,8 @@ export default function App() {
                 </div>
                 <p className="text-[11px] text-[#7c5647] mt-0.5">
                   {phaseTab === 'phase1'
-                    ? 'Phase 1 · Royal Darbar Constraint Optimisation & Benchmark Studio'
-                    : 'Phase 2 · Live Dynamic Reallocation & Minimum Guest Disruption'}
+                    ? 'Pre-Event Allocation · Royal Darbar Constraint Optimisation & Benchmark Studio'
+                    : 'Live-Event Reallocation · Real-Time Ceremony Changes & Minimum Guest Disruption'}
                 </p>
               </div>
             </div>
@@ -328,7 +328,7 @@ export default function App() {
                     : 'text-[#6c4134] hover:text-[#7a1837]'
                 }`}
               >
-                Phase 1
+                Pre-Event Allocation
               </button>
               <button
                 type="button"
@@ -339,7 +339,7 @@ export default function App() {
                     : 'text-[#6c4134] hover:text-[#7a1837]'
                 }`}
               >
-                Phase 2
+                Live-Event Reallocation
               </button>
             </div>
           </div>
@@ -455,7 +455,7 @@ export default function App() {
                             ))}
                           </optgroup>
                         )}
-                        <optgroup label="Built-in Phase 1 Scenarios">
+                        <optgroup label="Built-in Pre-Event Allocation Scenarios">
                           {scenarios.map((s) => (
                             <option key={s.id} value={s.id}>
                               {s.title}
@@ -487,9 +487,9 @@ export default function App() {
                         type="button"
                         onClick={handleSendCurrentToPhase2}
                         className="inline-flex items-center gap-1.5 rounded-xl bg-[#d97706] border border-[#fde68a]/50 px-3.5 py-2 text-xs font-bold text-[#fffaf2] hover:bg-[#b45309] transition cursor-pointer shadow-xs"
-                        title="Load this exact dataset into Phase 2 Dynamic Reallocation"
+                        title="Load this exact dataset into Live-Event Reallocation"
                       >
-                        Open in Phase 2 <ArrowRight className="h-3.5 w-3.5" />
+                        Open in Live-Event Reallocation <ArrowRight className="h-3.5 w-3.5" />
                       </button>
                     </div>
                   </div>

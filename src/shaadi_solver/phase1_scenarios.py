@@ -101,7 +101,7 @@ def normalize_phase1_problem(data: dict[str, Any]) -> SeatingProblem:
                 merged_type_weights[str(k)] = int(v)
 
     return SeatingProblem(
-        name=str(data.get("name", "Custom Phase 1 Scenario")),
+        name=str(data.get("name", "Custom Pre-Event Scenario")),
         weights=SolverWeights(
             family_split=PHASE1_WEIGHTS.family_split,
             elderly_no_heater=PHASE1_WEIGHTS.elderly_no_heater,

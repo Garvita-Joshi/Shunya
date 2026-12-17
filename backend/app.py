@@ -380,28 +380,28 @@ def _load_phase2_scenarios() -> list[dict[str, Any]]:
         num_tables=3,
         table_capacity=8,
         seed=202,
-        name="Phase 2 — Small Wedding (20 guests, 3×8 tables)",
+        name="Live-Event — Small Wedding (20 guests, 3×8 tables)",
     )
     s50 = generate_wedding_scenario(
         num_guests=50,
         num_tables=6,
         table_capacity=10,
         seed=505,
-        name="Phase 2 — Medium Wedding (50 guests, 6×10 tables)",
+        name="Live-Event — Medium Wedding (50 guests, 6×10 tables)",
     )
     s100 = generate_wedding_scenario(
         num_guests=100,
         num_tables=11,
         table_capacity=10,
         seed=1001,
-        name="Phase 2 — Large Wedding (100 guests, 11×10 tables)",
+        name="Live-Event — Large Wedding (100 guests, 11×10 tables)",
     )
     s400 = generate_wedding_scenario(
         num_guests=400,
         num_tables=44,
         table_capacity=10,
         seed=4004,
-        name="Phase 2 — Grand Wedding Scale (400 guests, 44×10 tables)",
+        name="Live-Event — Grand Wedding Scale (400 guests, 44×10 tables)",
     )
     return [
         {

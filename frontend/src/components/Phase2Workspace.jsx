@@ -476,7 +476,7 @@ export default function Phase2Workspace({
   const handleExportCurrentState = () => {
     if (!problem) return
     downloadTextFile(
-      `${(problem.name || 'phase2_plan').toLowerCase().replace(/[^a-z0-9]+/g, '_')}.json`,
+      `${(problem.name || 'live_event_plan').toLowerCase().replace(/[^a-z0-9]+/g, '_')}.json`,
       JSON.stringify({ problem, assignments: afterAssignments }, null, 2),
       'application/json'
     )
@@ -534,7 +534,7 @@ export default function Phase2Workspace({
           <div className="absolute inset-0 p-5 sm:p-6 flex flex-wrap items-center justify-between gap-4">
             <div className="max-w-2xl">
               <span className="inline-flex items-center rounded-full bg-amber-400/20 border border-amber-300/50 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-100">
-                Phase 2 · Live Wedding Ceremony Operations
+                Live-Event Reallocation · Wedding Ceremony Operations
               </span>
               <h2 className="font-royal text-2xl sm:text-3xl font-bold text-[#fff8f0] mt-1">
                 Dynamic Reallocation &amp; Minimum Guest Disruption
@@ -583,7 +583,7 @@ export default function Phase2Workspace({
                     ))}
                   </optgroup>
                 )}
-                <optgroup label="Built-in Phase 2 Scenarios">
+                <optgroup label="Built-in Live-Event Reallocation Scenarios">
                   {scenarios.map((s) => (
                     <option key={s.id} value={s.id}>
                       {s.title}
@@ -1165,7 +1165,7 @@ export default function Phase2Workspace({
                 </div>
                 <div>
                   <h2 className="font-royal text-lg font-bold text-[#7a1837]">
-                    Phase 2 Validation (Hard Constraints)
+                    Live-Event Validation (Hard Constraints)
                   </h2>
                   <p className="text-[11px] text-[#7c5647]">
                     Commit gate verifying CP-SAT output before updating committed state
@@ -1211,7 +1211,7 @@ export default function Phase2Workspace({
                 </div>
                 <div>
                   <h2 className="font-royal text-lg font-bold text-[#7a1837]">
-                    Phase 2 Algorithm Comparison (State-Aware Greedy vs. CP-SAT)
+                    Live-Event Algorithm Comparison (State-Aware Greedy vs. CP-SAT)
                   </h2>
                   <p className="text-[11px] text-[#7c5647]">
                     Identical input, previous seating state, hard constraints, and objective definition.

@@ -853,7 +853,7 @@ export default function DatasetModal({ isOpen, onClose, activePhase, onLoadDatas
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                Phase 1 (Static)
+                Pre-Event Allocation
               </button>
               <button
                 type="button"
@@ -864,7 +864,7 @@ export default function DatasetModal({ isOpen, onClose, activePhase, onLoadDatas
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                Phase 2 (Dynamic)
+                Live-Event Reallocation
               </button>
             </div>
           </div>
@@ -886,7 +886,7 @@ export default function DatasetModal({ isOpen, onClose, activePhase, onLoadDatas
               <Upload className="h-3.5 w-3.5" />
               {submitting
                 ? 'Validating & Loading...'
-                : `Load into ${targetPhase === 'phase1' ? 'Phase 1' : 'Phase 2'}`}
+                : `Load into ${targetPhase === 'phase1' ? 'Pre-Event Allocation' : 'Live-Event Reallocation'}`}
             </button>
           </div>
         </div>

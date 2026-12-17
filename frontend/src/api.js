@@ -2,7 +2,7 @@ const API_BASE = '/api/phase1'
 
 export async function fetchPhase1Scenarios() {
   const res = await fetch(`${API_BASE}/scenarios`)
-  if (!res.ok) throw new Error(`Failed to load Phase 1 scenarios (${res.status})`)
+  if (!res.ok) throw new Error(`Failed to load Pre-Event Allocation scenarios (${res.status})`)
   return res.json()
 }
 
@@ -53,7 +53,7 @@ const PHASE2_BASE = '/api/phase2'
 
 export async function fetchPhase2Scenarios() {
   const res = await fetch(`${PHASE2_BASE}/scenarios`)
-  if (!res.ok) throw new Error(`Failed to load Phase 2 scenarios (${res.status})`)
+  if (!res.ok) throw new Error(`Failed to load Live-Event Reallocation scenarios (${res.status})`)
   return res.json()
 }
 
@@ -80,7 +80,7 @@ export async function initPhase2Session({
   })
   if (!res.ok) {
     const err = await res.json().catch(() => ({}))
-    throw new Error(err.detail || `Failed to initialise Phase 2 session (${res.status})`)
+    throw new Error(err.detail || `Failed to initialise Live-Event Reallocation session (${res.status})`)
   }
   return res.json()
 }

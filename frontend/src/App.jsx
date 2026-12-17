@@ -581,20 +581,15 @@ export default function App() {
               </div>
             )}
 
-            {/* 1a. Constraint Rules & Objective — Full-Width Horizontal Strip (Image 5: Dil Se Desi) */}
+            {/* 1a. Constraint Rules & Objective — Full-Width Horizontal Strip (Lotus & Tabla) */}
             <section className="jaipur-card rounded-2xl p-5 flex flex-col md:flex-row items-stretch gap-5">
-              {/* Image 5: Dil se Desi Arch Art Card */}
-              <div className="hidden md:block w-36 shrink-0 rounded-xl overflow-hidden border-2 border-[#d97706]/50 shadow-sm relative bg-[#0c1452]">
+              {/* Lotus & Tabla Art Card */}
+              <div className="hidden md:flex w-40 shrink-0 rounded-xl overflow-hidden border-2 border-[#e5a3ba] shadow-sm bg-white items-center justify-center p-2">
                 <img
-                  src="/jaipur/05-dil-se-desi.jpg"
-                  alt="Dil Se Desi Jaipur Arch"
-                  className="h-full w-full object-cover object-center"
+                  src="/jaipur/11-tabla-lotus.jpg"
+                  alt="Shunya Lotus and Tabla Art"
+                  className="h-full w-full object-contain object-center"
                 />
-                <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#0c1452]/90 via-transparent to-transparent p-2 text-center">
-                  <span className="text-[9px] font-bold uppercase tracking-widest text-[#fde68a]">
-                    Shahi Rules
-                  </span>
-                </div>
               </div>
 
               <div className="flex-1 min-w-0 flex flex-col justify-between">

@@ -32,6 +32,10 @@ def solve_greedy(problem: SeatingProblem) -> SeatingSolution:
     active_guests = problem.active_guests()
     avail_tables = problem.available_tables()
     remaining_cap = {t.id: t.capacity for t in avail_tables}
+    remaining_wc_spots = {
+        t.id: (t.wheelchair_spots if t.wheelchair_spots is not None else t.capacity)
+        for t in avail_tables
+    }
     table_occupants: dict[int, set[int]] = {t.id: set() for t in avail_tables}
 
     # Build symmetric conflict adjacency map (active guests only)
@@ -51,21 +55,24 @@ def solve_greedy(problem: SeatingProblem) -> SeatingSolution:
         if g.locked and g.previous_table is not None:
             tid = g.previous_table
             assignments[g.id] = tid
-            remaining_cap[tid] -= 1
+            remaining_cap[tid] -= max(1, g.space_required)
+            if g.wheelchair:
+                remaining_wc_spots[tid] -= 1
             table_occupants[tid].add(g.id)
             if g.family_id in families:
                 family_tables[g.family_id].add(tid)
 
     # 2. Order remaining active guests: state-aware most-constrained-first
-    #    (wheelchair -> previously seated at available table -> conflict degree -> elderly -> family)
+    #    (wheelchair -> grandparent -> previously seated -> conflict degree -> elderly -> family)
     unassigned = [g for g in active_guests if g.id not in assignments]
 
-    def guest_priority(g: Guest) -> tuple[int, int, int, int, int, str, int]:
+    def guest_priority(g: Guest) -> tuple[int, int, int, int, int, int, str, int]:
         has_valid_prev = (
             g.previous_table is not None and g.previous_table in remaining_cap
         )
         return (
             0 if g.wheelchair else 1,
+            0 if g.grandparent else 1,
             0 if has_valid_prev else 1,
             -len(conflict_adj[g.id]),
             0 if g.elderly else 1,
@@ -82,6 +89,7 @@ def solve_greedy(problem: SeatingProblem) -> SeatingSolution:
     for g in unassigned:
         best_table_id: int | None = None
         best_key: tuple[int, int, int, int] | None = None
+        need_space = max(1, g.space_required)
 
         fam_id = g.family_id if g.family_id in families else None
         existing_fam_tables = family_tables[fam_id] if fam_id else set()
@@ -92,9 +100,11 @@ def solve_greedy(problem: SeatingProblem) -> SeatingSolution:
         )
 
         for t in avail_tables:
-            if remaining_cap[t.id] <= 0:
+            if remaining_cap[t.id] < need_space:
                 continue
-            if g.wheelchair and not t.accessible:
+            if g.wheelchair and (not t.accessible or remaining_wc_spots[t.id] <= 0):
+                continue
+            if g.grandparent and (not t.near_heater or not t.draught_free):
                 continue
             if conflict_adj[g.id] & table_occupants[t.id]:
                 continue
@@ -105,6 +115,8 @@ def solve_greedy(problem: SeatingProblem) -> SeatingSolution:
                 penalty += weights.family_split
             if g.elderly and not t.near_heater:
                 penalty += weights.elderly_no_heater
+            if g.prefers_warm and not t.near_heater:
+                penalty += weights.warm_preference
             if g.previous_table is not None and t.id != g.previous_table:
                 penalty += weights.guest_movement
             if g.vip:
@@ -129,7 +141,9 @@ def solve_greedy(problem: SeatingProblem) -> SeatingSolution:
             continue
 
         assignments[g.id] = best_table_id
-        remaining_cap[best_table_id] -= 1
+        remaining_cap[best_table_id] -= need_space
+        if g.wheelchair:
+            remaining_wc_spots[best_table_id] -= 1
         table_occupants[best_table_id].add(g.id)
         if fam_id:
             family_tables[fam_id].add(best_table_id)

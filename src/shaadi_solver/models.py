@@ -16,6 +16,7 @@ class SolverWeights:
     elderly_no_heater: int = 50
     guest_movement: int = 80
     vip_distance: int = 0
+    warm_preference: int = 15
 
     @classmethod
     def from_dict(cls, data: Optional[dict[str, Any]]) -> "SolverWeights":
@@ -26,6 +27,7 @@ class SolverWeights:
             elderly_no_heater=int(data.get("elderly_no_heater", 50)),
             guest_movement=int(data.get("guest_movement", 80)),
             vip_distance=int(data.get("vip_distance", 0)),
+            warm_preference=int(data.get("warm_preference", 15)),
         )
 
 
@@ -44,6 +46,9 @@ class Guest:
     locked: bool = False
     cancelled: bool = False
     is_new: bool = False
+    grandparent: bool = False
+    prefers_warm: bool = False
+    space_required: int = 1
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "Guest":
@@ -52,6 +57,8 @@ class Guest:
             if data.get("previous_table") is not None
             else None
         )
+        raw_space = data.get("space_required", 1)
+        space_req = max(1, int(raw_space)) if raw_space is not None else 1
         return cls(
             id=int(data["id"]),
             name=str(data["name"]),
@@ -64,6 +71,9 @@ class Guest:
             locked=bool(data.get("locked", False)),
             cancelled=bool(data.get("cancelled", False)),
             is_new=bool(data.get("is_new", False)),
+            grandparent=bool(data.get("grandparent", False)),
+            prefers_warm=bool(data.get("prefers_warm", False)),
+            space_required=space_req,
         )
 
 
@@ -77,9 +87,13 @@ class Table:
     accessible: bool = False
     distance_from_stage: int = 1
     available: bool = True
+    draught_free: bool = True
+    wheelchair_spots: Optional[int] = None
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "Table":
+        raw_wc_spots = data.get("wheelchair_spots")
+        wc_spots = int(raw_wc_spots) if raw_wc_spots is not None else None
         return cls(
             id=int(data["id"]),
             capacity=int(data["capacity"]),
@@ -87,6 +101,8 @@ class Table:
             accessible=bool(data.get("accessible", False)),
             distance_from_stage=int(data.get("distance_from_stage", 1)),
             available=bool(data.get("available", True)),
+            draught_free=bool(data.get("draught_free", True)),
+            wheelchair_spots=wc_spots,
         )
 
 
@@ -182,6 +198,8 @@ class ScoreBreakdown:
     vip_distance_sum: int
     vip_penalty: int
     guests_retained: int = 0
+    warm_pref_unmet: int = 0
+    warm_pref_penalty: int = 0
 
 
 @dataclass

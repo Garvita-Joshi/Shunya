@@ -1,5 +1,15 @@
-import { useState } from 'react'
-import { ChevronDown, ChevronRight, Plus, Trash2 } from 'lucide-react'
+import { useMemo, useState } from 'react'
+import {
+  ChevronDown,
+  ChevronRight,
+  Download,
+  Plus,
+  Search,
+  SlidersHorizontal,
+  Trash2,
+  Upload,
+} from 'lucide-react'
+import { downloadTextFile } from '../utils/datasetUtils'
 
 function parseConflictInput(value) {
   return value
@@ -12,9 +22,14 @@ export default function InputEditor({
   problem,
   onChangeProblem,
   onResizeProblem,
+  onOpenDatasetModal,
 }) {
   const [activeTab, setActiveTab] = useState('guests')
+  const [collapsed, setCollapsed] = useState(false)
   const [showJson, setShowJson] = useState(false)
+  const [guestSearch, setGuestSearch] = useState('')
+  const [guestFilter, setGuestFilter] = useState('all') // 'all' | 'elderly' | 'wheelchair' | 'conflicts'
+
   const [quickGuestCount, setQuickGuestCount] = useState(problem.guests.length)
   const [quickTableCount, setQuickTableCount] = useState(problem.tables.length)
   const [quickTableCap, setQuickTableCap] = useState(problem.tables[0]?.capacity ?? 5)
@@ -27,10 +42,12 @@ export default function InputEditor({
     setQuickGuestCount(problem.guests.length)
     setQuickTableCount(problem.tables.length)
     setQuickTableCap(problem.tables[0]?.capacity ?? 5)
+    setGuestSearch('')
+    setGuestFilter('all')
   }
 
-  const updateGuest = (index, patch) => {
-    const nextGuests = problem.guests.map((g, i) => (i === index ? { ...g, ...patch } : g))
+  const updateGuestById = (guestId, patch) => {
+    const nextGuests = problem.guests.map((g) => (g.id === guestId ? { ...g, ...patch } : g))
     onChangeProblem({ ...problem, guests: nextGuests })
   }
 
@@ -52,10 +69,9 @@ export default function InputEditor({
     })
   }
 
-  const removeGuest = (index) => {
-    const targetId = problem.guests[index]?.id
+  const removeGuestById = (targetId) => {
     const nextGuests = problem.guests
-      .filter((_, i) => i !== index)
+      .filter((g) => g.id !== targetId)
       .map((g) => ({
         ...g,
         conflicts: (g.conflicts || []).filter((c) => c !== targetId),
@@ -76,9 +92,10 @@ export default function InputEditor({
         ...problem.tables,
         {
           id: nextId,
-          capacity: quickTableCap || 5,
+          capacity: Number(quickTableCap) || 8,
           near_heater: false,
           accessible: false,
+          available: true,
         },
       ],
     })
@@ -94,300 +111,479 @@ export default function InputEditor({
   const handleApplyDimensions = (e) => {
     e.preventDefault()
     onResizeProblem({
-      guestCount: Math.max(1, Math.min(60, Number(quickGuestCount) || 1)),
-      tableCount: Math.max(1, Math.min(20, Number(quickTableCount) || 1)),
-      tableCapacity: Math.max(1, Math.min(20, Number(quickTableCap) || 1)),
+      guestCount: Math.max(1, Math.min(400, Number(quickGuestCount) || 1)),
+      tableCount: Math.max(1, Math.min(60, Number(quickTableCount) || 1)),
+      tableCapacity: Math.max(1, Math.min(30, Number(quickTableCap) || 1)),
     })
   }
+
+  const handleExportJson = () => {
+    const safeName = (problem.name || 'shaadi_dataset')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '_')
+      .replace(/^_|_$/g, '')
+    downloadTextFile(`${safeName || 'dataset'}.json`, JSON.stringify(problem, null, 2), 'application/json')
+  }
+
+  const filteredGuests = useMemo(() => {
+    const q = guestSearch.trim().toLowerCase()
+    return problem.guests.filter((g) => {
+      if (guestFilter === 'elderly' && !g.elderly) return false
+      if (guestFilter === 'wheelchair' && !g.wheelchair) return false
+      if (guestFilter === 'conflicts' && !(g.conflicts && g.conflicts.length > 0)) return false
+      if (!q) return true
+      return (
+        String(g.id).includes(q) ||
+        (g.name || '').toLowerCase().includes(q) ||
+        (g.family_id || '').toLowerCase().includes(q)
+      )
+    })
+  }, [problem.guests, guestSearch, guestFilter])
 
   const totalSeats = problem.tables.reduce((sum, t) => sum + Number(t.capacity || 0), 0)
 
   return (
-    <section className="rounded-lg border border-zinc-200 bg-white">
-      <div className="border-b border-zinc-200 px-5 py-4 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-sm font-semibold text-zinc-900">Input Configuration</h2>
-          <p className="text-xs text-zinc-500 mt-0.5">
-            Configure dimensions, edit individual guests or tables, or inspect the raw JSON payload.
-          </p>
-        </div>
-        <div className="flex items-center gap-4 text-xs text-zinc-600 font-mono">
-          <span>Guests: <strong className="text-zinc-900">{problem.guests.length}</strong></span>
-          <span>Tables: <strong className="text-zinc-900">{problem.tables.length}</strong></span>
-          <span>
-            Seats:{' '}
-            <strong className={totalSeats < problem.guests.length ? 'text-red-600' : 'text-zinc-900'}>
-              {totalSeats}
-            </strong>
-          </span>
-        </div>
-      </div>
-
-      {/* Quick Dimension Controls */}
-      <form
-        onSubmit={handleApplyDimensions}
-        className="border-b border-zinc-200 bg-zinc-50/70 px-5 py-3 flex flex-wrap items-end gap-4"
-      >
-        <div>
-          <label className="block text-[11px] font-medium text-zinc-600 mb-1">
-            Number of guests
-          </label>
-          <input
-            type="number"
-            min="1"
-            max="60"
-            value={quickGuestCount}
-            onChange={(e) => setQuickGuestCount(e.target.value)}
-            className="w-28 rounded-md border border-zinc-300 bg-white px-2.5 py-1.5 text-xs font-mono text-zinc-900 focus:border-indigo-500 focus:outline-none"
-          />
-        </div>
-        <div>
-          <label className="block text-[11px] font-medium text-zinc-600 mb-1">
-            Number of tables
-          </label>
-          <input
-            type="number"
-            min="1"
-            max="20"
-            value={quickTableCount}
-            onChange={(e) => setQuickTableCount(e.target.value)}
-            className="w-28 rounded-md border border-zinc-300 bg-white px-2.5 py-1.5 text-xs font-mono text-zinc-900 focus:border-indigo-500 focus:outline-none"
-          />
-        </div>
-        <div>
-          <label className="block text-[11px] font-medium text-zinc-600 mb-1">
-            Capacity per table
-          </label>
-          <input
-            type="number"
-            min="1"
-            max="20"
-            value={quickTableCap}
-            onChange={(e) => setQuickTableCap(e.target.value)}
-            className="w-28 rounded-md border border-zinc-300 bg-white px-2.5 py-1.5 text-xs font-mono text-zinc-900 focus:border-indigo-500 focus:outline-none"
-          />
-        </div>
-        <button
-          type="submit"
-          className="rounded-md border border-zinc-300 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-100 hover:text-zinc-900 transition"
-        >
-          Apply dimensions
-        </button>
-      </form>
-
-      {/* Tabs: Guests / Tables */}
-      <div className="border-b border-zinc-200 px-5 flex items-center justify-between">
-        <div className="flex gap-5">
+    <section className="rounded-2xl border border-slate-200/90 bg-white shadow-xs overflow-hidden">
+      {/* Header */}
+      <div className="border-b border-slate-200/80 px-5 py-4 flex flex-wrap items-center justify-between gap-3 bg-slate-50/50">
+        <div className="flex items-center gap-2.5">
           <button
             type="button"
-            onClick={() => setActiveTab('guests')}
-            className={`py-2.5 text-xs font-medium border-b-2 transition ${
-              activeTab === 'guests'
-                ? 'border-indigo-600 text-indigo-600'
-                : 'border-transparent text-zinc-500 hover:text-zinc-900'
-            }`}
+            onClick={() => setCollapsed((c) => !c)}
+            className="h-8 w-8 rounded-lg bg-white border border-slate-200 text-slate-600 hover:bg-slate-100 flex items-center justify-center transition"
+            title={collapsed ? 'Expand dataset editor' : 'Collapse dataset editor'}
           >
-            Guest List ({problem.guests.length})
+            {collapsed ? <ChevronRight className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
           </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('tables')}
-            className={`py-2.5 text-xs font-medium border-b-2 transition ${
-              activeTab === 'tables'
-                ? 'border-indigo-600 text-indigo-600'
-                : 'border-transparent text-zinc-500 hover:text-zinc-900'
-            }`}
-          >
-            Table List ({problem.tables.length})
-          </button>
-        </div>
-
-        <button
-          type="button"
-          onClick={activeTab === 'guests' ? addGuest : addTable}
-          className="inline-flex items-center gap-1 rounded-md border border-zinc-200 bg-white px-2.5 py-1 text-xs font-medium text-zinc-700 hover:bg-zinc-50"
-        >
-          <Plus className="h-3.5 w-3.5" />
-          {activeTab === 'guests' ? 'Add guest' : 'Add table'}
-        </button>
-      </div>
-
-      {/* Editable Guest Table */}
-      {activeTab === 'guests' && (
-        <div className="overflow-x-auto max-h-72 overflow-y-auto">
-          <table className="w-full text-left text-xs">
-            <thead className="sticky top-0 bg-zinc-50 text-zinc-500 border-b border-zinc-200">
-              <tr>
-                <th className="px-4 py-2 font-medium w-20">ID</th>
-                <th className="px-3 py-2 font-medium">Name</th>
-                <th className="px-3 py-2 font-medium w-24">Family ID</th>
-                <th className="px-3 py-2 font-medium text-center w-20">Elderly</th>
-                <th className="px-3 py-2 font-medium text-center w-24">Wheelchair</th>
-                <th className="px-3 py-2 font-medium w-36">Conflicts (IDs)</th>
-                <th className="px-3 py-2 font-medium w-10"></th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-zinc-100">
-              {problem.guests.map((g, idx) => (
-                <tr key={g.id} className="hover:bg-zinc-50/70">
-                  <td className="px-4 py-1.5 font-mono text-zinc-600">{g.id}</td>
-                  <td className="px-3 py-1.5">
-                    <input
-                      type="text"
-                      value={g.name}
-                      onChange={(e) => updateGuest(idx, { name: e.target.value })}
-                      className="w-full rounded border border-transparent hover:border-zinc-200 focus:border-indigo-500 bg-transparent focus:bg-white px-1.5 py-1 text-zinc-900 focus:outline-none"
-                    />
-                  </td>
-                  <td className="px-3 py-1.5">
-                    <input
-                      type="text"
-                      placeholder="—"
-                      value={g.family_id || ''}
-                      onChange={(e) =>
-                        updateGuest(idx, { family_id: e.target.value.trim() || null })
-                      }
-                      className="w-full rounded border border-transparent hover:border-zinc-200 focus:border-indigo-500 bg-transparent focus:bg-white px-1.5 py-1 font-mono text-zinc-700 focus:outline-none"
-                    />
-                  </td>
-                  <td className="px-3 py-1.5 text-center">
-                    <input
-                      type="checkbox"
-                      checked={Boolean(g.elderly)}
-                      onChange={(e) => updateGuest(idx, { elderly: e.target.checked })}
-                      className="h-3.5 w-3.5 accent-indigo-600 rounded"
-                    />
-                  </td>
-                  <td className="px-3 py-1.5 text-center">
-                    <input
-                      type="checkbox"
-                      checked={Boolean(g.wheelchair)}
-                      onChange={(e) => updateGuest(idx, { wheelchair: e.target.checked })}
-                      className="h-3.5 w-3.5 accent-indigo-600 rounded"
-                    />
-                  </td>
-                  <td className="px-3 py-1.5">
-                    <input
-                      type="text"
-                      placeholder="e.g. 102, 105"
-                      defaultValue={(g.conflicts || []).join(', ')}
-                      key={`${g.id}-${(g.conflicts || []).join(',')}`}
-                      onBlur={(e) =>
-                        updateGuest(idx, { conflicts: parseConflictInput(e.target.value) })
-                      }
-                      className="w-full rounded border border-transparent hover:border-zinc-200 focus:border-indigo-500 bg-transparent focus:bg-white px-1.5 py-1 font-mono text-zinc-700 focus:outline-none"
-                    />
-                  </td>
-                  <td className="px-3 py-1.5 text-right">
-                    <button
-                      type="button"
-                      onClick={() => removeGuest(idx)}
-                      title="Remove guest"
-                      className="text-zinc-400 hover:text-red-600 p-1"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-
-      {/* Editable Table List */}
-      {activeTab === 'tables' && (
-        <div className="overflow-x-auto max-h-72 overflow-y-auto">
-          <table className="w-full text-left text-xs">
-            <thead className="sticky top-0 bg-zinc-50 text-zinc-500 border-b border-zinc-200">
-              <tr>
-                <th className="px-4 py-2 font-medium w-24">Table ID</th>
-                <th className="px-3 py-2 font-medium w-32">Capacity</th>
-                <th className="px-3 py-2 font-medium text-center w-36">Near Heater</th>
-                <th className="px-3 py-2 font-medium text-center w-36">Accessible</th>
-                <th className="px-3 py-2 font-medium"></th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-zinc-100">
-              {problem.tables.map((t, idx) => (
-                <tr key={t.id} className="hover:bg-zinc-50/70">
-                  <td className="px-4 py-2 font-mono font-medium text-zinc-800">T{t.id}</td>
-                  <td className="px-3 py-1.5">
-                    <input
-                      type="number"
-                      min="0"
-                      max="30"
-                      value={t.capacity}
-                      onChange={(e) =>
-                        updateTable(idx, { capacity: Math.max(0, Number(e.target.value) || 0) })
-                      }
-                      className="w-20 rounded border border-zinc-200 bg-white px-2 py-1 font-mono text-zinc-900 focus:border-indigo-500 focus:outline-none"
-                    />
-                  </td>
-                  <td className="px-3 py-1.5 text-center">
-                    <input
-                      type="checkbox"
-                      checked={Boolean(t.near_heater)}
-                      onChange={(e) => updateTable(idx, { near_heater: e.target.checked })}
-                      className="h-3.5 w-3.5 accent-indigo-600 rounded"
-                    />
-                  </td>
-                  <td className="px-3 py-1.5 text-center">
-                    <input
-                      type="checkbox"
-                      checked={Boolean(t.accessible)}
-                      onChange={(e) => updateTable(idx, { accessible: e.target.checked })}
-                      className="h-3.5 w-3.5 accent-indigo-600 rounded"
-                    />
-                  </td>
-                  <td className="px-3 py-1.5 text-right">
-                    <button
-                      type="button"
-                      onClick={() => removeTable(idx)}
-                      title="Remove table"
-                      className="text-zinc-400 hover:text-red-600 p-1"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-
-      {/* Collapsible JSON Inspector */}
-      <div className="border-t border-zinc-200">
-        <button
-          type="button"
-          onClick={() => setShowJson((v) => !v)}
-          className="w-full px-5 py-2.5 flex items-center justify-between text-xs font-medium text-zinc-600 hover:bg-zinc-50 transition"
-        >
-          <span className="inline-flex items-center gap-1.5">
-            {showJson ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
-            Inspect Underlying Guest &amp; Table JSON
-          </span>
-          <span className="font-mono text-[11px] text-zinc-400">
-            {showJson ? 'Hide' : 'Expand'}
-          </span>
-        </button>
-
-        {showJson && (
-          <div className="border-t border-zinc-200 bg-zinc-950 p-4 overflow-x-auto max-h-80 overflow-y-auto">
-            <pre className="text-[11px] leading-relaxed font-mono text-zinc-200">
-              {JSON.stringify(
-                {
-                  guests: problem.guests,
-                  tables: problem.tables,
-                },
-                null,
-                2
-              )}
-            </pre>
+          <div>
+            <h2 className="text-sm font-bold text-slate-900">Dataset &amp; Input Editor</h2>
+            <p className="text-[11px] text-slate-500">
+              Edit guests, tables, and dimensions live — or upload/export JSON &amp; CSV datasets.
+            </p>
           </div>
-        )}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="hidden sm:flex items-center gap-3 mr-2 text-xs text-slate-600 font-mono bg-white border border-slate-200 rounded-lg px-3 py-1.5">
+            <span>
+              Guests: <strong className="text-slate-900">{problem.guests.length}</strong>
+            </span>
+            <span className="text-slate-300">|</span>
+            <span>
+              Tables: <strong className="text-slate-900">{problem.tables.length}</strong>
+            </span>
+            <span className="text-slate-300">|</span>
+            <span>
+              Seats:{' '}
+              <strong className={totalSeats < problem.guests.length ? 'text-red-600' : 'text-emerald-700'}>
+                {totalSeats}
+              </strong>
+            </span>
+          </div>
+
+          {onOpenDatasetModal && (
+            <button
+              type="button"
+              onClick={onOpenDatasetModal}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 transition"
+            >
+              <Upload className="h-3.5 w-3.5" /> Upload / Load Dataset
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={handleExportJson}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 transition"
+            title="Download current dataset as JSON"
+          >
+            <Download className="h-3.5 w-3.5" /> Export JSON
+          </button>
+        </div>
       </div>
+
+      {!collapsed && (
+        <>
+          {/* Quick Dimension Controls */}
+          <form
+            onSubmit={handleApplyDimensions}
+            className="border-b border-slate-200/80 bg-slate-50/40 px-5 py-3 flex flex-wrap items-end gap-3"
+          >
+            <div className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-500 mr-1 pb-1.5">
+              <SlidersHorizontal className="h-3.5 w-3.5" /> Quick Resize:
+            </div>
+            <div>
+              <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500 mb-1">
+                Guests
+              </label>
+              <input
+                type="number"
+                min="1"
+                max="400"
+                value={quickGuestCount}
+                onChange={(e) => setQuickGuestCount(e.target.value)}
+                className="w-24 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-mono text-slate-900 focus:border-indigo-500 focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500 mb-1">
+                Tables
+              </label>
+              <input
+                type="number"
+                min="1"
+                max="60"
+                value={quickTableCount}
+                onChange={(e) => setQuickTableCount(e.target.value)}
+                className="w-24 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-mono text-slate-900 focus:border-indigo-500 focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500 mb-1">
+                Seats / Table
+              </label>
+              <input
+                type="number"
+                min="1"
+                max="30"
+                value={quickTableCap}
+                onChange={(e) => setQuickTableCap(e.target.value)}
+                className="w-24 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-mono text-slate-900 focus:border-indigo-500 focus:outline-none"
+              />
+            </div>
+            <button
+              type="submit"
+              className="rounded-lg border border-slate-300 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 hover:text-slate-900 transition"
+            >
+              Apply
+            </button>
+          </form>
+
+          {/* Tabs: Guests / Tables + Search & Filter */}
+          <div className="border-b border-slate-200/80 px-5 py-2 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex gap-4">
+              <button
+                type="button"
+                onClick={() => setActiveTab('guests')}
+                className={`py-2 text-xs font-semibold border-b-2 transition ${
+                  activeTab === 'guests'
+                    ? 'border-indigo-600 text-indigo-700'
+                    : 'border-transparent text-slate-500 hover:text-slate-900'
+                }`}
+              >
+                Guest List ({problem.guests.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('tables')}
+                className={`py-2 text-xs font-semibold border-b-2 transition ${
+                  activeTab === 'tables'
+                    ? 'border-indigo-600 text-indigo-700'
+                    : 'border-transparent text-slate-500 hover:text-slate-900'
+                }`}
+              >
+                Table List ({problem.tables.length})
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {activeTab === 'guests' && (
+                <>
+                  <div className="relative">
+                    <Search className="h-3.5 w-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      placeholder="Search name, ID, family..."
+                      value={guestSearch}
+                      onChange={(e) => setGuestSearch(e.target.value)}
+                      className="w-44 sm:w-52 rounded-lg border border-slate-200 bg-slate-50 pl-8 pr-2.5 py-1 text-xs text-slate-800 placeholder:text-slate-400 focus:border-indigo-500 focus:bg-white focus:outline-none"
+                    />
+                  </div>
+                  <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-[11px]">
+                    {[
+                      { id: 'all', label: 'All' },
+                      { id: 'elderly', label: 'Elderly' },
+                      { id: 'wheelchair', label: 'Wheelchair' },
+                      { id: 'conflicts', label: 'Conflicts' },
+                    ].map((f) => (
+                      <button
+                        key={f.id}
+                        type="button"
+                        onClick={() => setGuestFilter(f.id)}
+                        className={`rounded-md px-2 py-0.5 font-medium transition ${
+                          guestFilter === f.id
+                            ? 'bg-white text-indigo-700 shadow-2xs'
+                            : 'text-slate-500 hover:text-slate-800'
+                        }`}
+                      >
+                        {f.label}
+                      </button>
+                    ))}
+                  </div>
+                </>
+              )}
+
+              <button
+                type="button"
+                onClick={activeTab === 'guests' ? addGuest : addTable}
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:border-indigo-300 hover:text-indigo-700 transition"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                {activeTab === 'guests' ? 'Add guest' : 'Add table'}
+              </button>
+            </div>
+          </div>
+
+          {/* Editable Guest Table */}
+          {activeTab === 'guests' && (
+            <div className="overflow-x-auto max-h-72 overflow-y-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="sticky top-0 z-10 bg-slate-50 text-slate-500 border-b border-slate-200">
+                  <tr>
+                    <th className="px-4 py-2.5 font-semibold w-16">ID</th>
+                    <th className="px-3 py-2.5 font-semibold">Name</th>
+                    <th className="px-3 py-2.5 font-semibold w-24">Family ID</th>
+                    <th className="px-2 py-2.5 font-semibold text-center w-20">Grandparent</th>
+                    <th className="px-2 py-2.5 font-semibold text-center w-16">Elderly</th>
+                    <th className="px-2 py-2.5 font-semibold text-center w-20">Wheelchair</th>
+                    <th className="px-2 py-2.5 font-semibold text-center w-16">Space</th>
+                    <th className="px-2 py-2.5 font-semibold text-center w-16">Warm</th>
+                    <th className="px-3 py-2.5 font-semibold w-32">Conflicts</th>
+                    <th className="px-2 py-2.5 font-semibold w-10"></th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {filteredGuests.map((g) => (
+                    <tr key={g.id} className="hover:bg-indigo-50/25 transition">
+                      <td className="px-4 py-1.5 font-mono text-slate-500">#{g.id}</td>
+                      <td className="px-3 py-1.5">
+                        <input
+                          type="text"
+                          value={g.name}
+                          onChange={(e) => updateGuestById(g.id, { name: e.target.value })}
+                          className="w-full rounded-md border border-transparent hover:border-slate-200 focus:border-indigo-500 bg-transparent focus:bg-white px-2 py-1 text-slate-900 font-medium focus:outline-none"
+                        />
+                      </td>
+                      <td className="px-3 py-1.5">
+                        <input
+                          type="text"
+                          placeholder="—"
+                          value={g.family_id || ''}
+                          onChange={(e) =>
+                            updateGuestById(g.id, { family_id: e.target.value.trim() || null })
+                          }
+                          className="w-full rounded-md border border-transparent hover:border-slate-200 focus:border-indigo-500 bg-transparent focus:bg-white px-2 py-1 font-mono text-indigo-700 focus:outline-none"
+                        />
+                      </td>
+                      <td className="px-2 py-1.5 text-center">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(g.grandparent)}
+                          onChange={(e) => updateGuestById(g.id, { grandparent: e.target.checked })}
+                          className="h-3.5 w-3.5 accent-rose-600 rounded cursor-pointer"
+                        />
+                      </td>
+                      <td className="px-2 py-1.5 text-center">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(g.elderly)}
+                          onChange={(e) => updateGuestById(g.id, { elderly: e.target.checked })}
+                          className="h-3.5 w-3.5 accent-indigo-600 rounded cursor-pointer"
+                        />
+                      </td>
+                      <td className="px-2 py-1.5 text-center">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(g.wheelchair)}
+                          onChange={(e) =>
+                            updateGuestById(g.id, {
+                              wheelchair: e.target.checked,
+                              space_required: e.target.checked ? Math.max(2, g.space_required || 1) : 1,
+                            })
+                          }
+                          className="h-3.5 w-3.5 accent-indigo-600 rounded cursor-pointer"
+                        />
+                      </td>
+                      <td className="px-2 py-1.5 text-center">
+                        <input
+                          type="number"
+                          min="1"
+                          max="4"
+                          value={g.space_required || 1}
+                          onChange={(e) =>
+                            updateGuestById(g.id, {
+                              space_required: Math.max(1, Number(e.target.value) || 1),
+                            })
+                          }
+                          className="w-12 rounded border border-slate-200 bg-white px-1.5 py-0.5 text-center font-mono text-slate-800"
+                        />
+                      </td>
+                      <td className="px-2 py-1.5 text-center">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(g.prefers_warm)}
+                          onChange={(e) => updateGuestById(g.id, { prefers_warm: e.target.checked })}
+                          className="h-3.5 w-3.5 accent-amber-500 rounded cursor-pointer"
+                        />
+                      </td>
+                      <td className="px-3 py-1.5">
+                        <input
+                          type="text"
+                          placeholder="e.g. 102, 105"
+                          defaultValue={(g.conflicts || []).join(', ')}
+                          key={`${g.id}-${(g.conflicts || []).join(',')}`}
+                          onBlur={(e) =>
+                            updateGuestById(g.id, { conflicts: parseConflictInput(e.target.value) })
+                          }
+                          className="w-full rounded-md border border-transparent hover:border-slate-200 focus:border-indigo-500 bg-transparent focus:bg-white px-2 py-1 font-mono text-slate-700 focus:outline-none"
+                        />
+                      </td>
+                      <td className="px-2 py-1.5 text-right">
+                        <button
+                          type="button"
+                          onClick={() => removeGuestById(g.id)}
+                          title="Remove guest"
+                          className="text-slate-400 hover:text-red-600 p-1 rounded hover:bg-red-50 transition"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                  {filteredGuests.length === 0 && (
+                    <tr>
+                      <td colSpan={10} className="px-5 py-6 text-center text-slate-400">
+                        No guests match the current search or filter.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {/* Editable Table List */}
+          {activeTab === 'tables' && (
+            <div className="overflow-x-auto max-h-72 overflow-y-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="sticky top-0 z-10 bg-slate-50 text-slate-500 border-b border-slate-200">
+                  <tr>
+                    <th className="px-4 py-2.5 font-semibold w-24">Table ID</th>
+                    <th className="px-3 py-2.5 font-semibold w-28">Capacity</th>
+                    <th className="px-3 py-2.5 font-semibold text-center w-28">Near Heater</th>
+                    <th className="px-3 py-2.5 font-semibold text-center w-28">Draught-Free</th>
+                    <th className="px-3 py-2.5 font-semibold text-center w-28">Accessible</th>
+                    <th className="px-3 py-2.5 font-semibold text-center w-28">WC Bays</th>
+                    <th className="px-3 py-2.5 font-semibold"></th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {problem.tables.map((t, idx) => (
+                    <tr key={t.id} className="hover:bg-indigo-50/25 transition">
+                      <td className="px-4 py-2 font-mono font-semibold text-slate-800">T{t.id}</td>
+                      <td className="px-3 py-1.5">
+                        <input
+                          type="number"
+                          min="0"
+                          max="30"
+                          value={t.capacity}
+                          onChange={(e) =>
+                            updateTable(idx, { capacity: Math.max(0, Number(e.target.value) || 0) })
+                          }
+                          className="w-20 rounded-md border border-slate-200 bg-white px-2 py-1 font-mono text-slate-900 focus:border-indigo-500 focus:outline-none"
+                        />
+                      </td>
+                      <td className="px-3 py-1.5 text-center">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(t.near_heater)}
+                          onChange={(e) => updateTable(idx, { near_heater: e.target.checked })}
+                          className="h-3.5 w-3.5 accent-amber-500 rounded cursor-pointer"
+                        />
+                      </td>
+                      <td className="px-3 py-1.5 text-center">
+                        <input
+                          type="checkbox"
+                          checked={t.draught_free !== false}
+                          onChange={(e) => updateTable(idx, { draught_free: e.target.checked })}
+                          className="h-3.5 w-3.5 accent-emerald-600 rounded cursor-pointer"
+                        />
+                      </td>
+                      <td className="px-3 py-1.5 text-center">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(t.accessible)}
+                          onChange={(e) => updateTable(idx, { accessible: e.target.checked })}
+                          className="h-3.5 w-3.5 accent-indigo-600 rounded cursor-pointer"
+                        />
+                      </td>
+                      <td className="px-3 py-1.5 text-center">
+                        <input
+                          type="number"
+                          min="0"
+                          max="10"
+                          placeholder="auto"
+                          value={t.wheelchair_spots ?? ''}
+                          onChange={(e) =>
+                            updateTable(idx, {
+                              wheelchair_spots:
+                                e.target.value === '' ? null : Math.max(0, Number(e.target.value) || 0),
+                            })
+                          }
+                          className="w-16 rounded-md border border-slate-200 bg-white px-2 py-1 text-center font-mono text-slate-800 focus:border-indigo-500 focus:outline-none"
+                        />
+                      </td>
+                      <td className="px-3 py-1.5 text-right">
+                        <button
+                          type="button"
+                          onClick={() => removeTable(idx)}
+                          title="Remove table"
+                          className="text-slate-400 hover:text-red-600 p-1 rounded hover:bg-red-50 transition"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {/* Collapsible JSON Inspector */}
+          <div className="border-t border-slate-200/80">
+            <button
+              type="button"
+              onClick={() => setShowJson((v) => !v)}
+              className="w-full px-5 py-2.5 flex items-center justify-between text-xs font-medium text-slate-600 hover:bg-slate-50 transition"
+            >
+              <span className="inline-flex items-center gap-1.5">
+                {showJson ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+                Inspect Underlying Guest &amp; Table JSON
+              </span>
+              <span className="font-mono text-[11px] text-slate-400">
+                {showJson ? 'Hide' : 'Expand'}
+              </span>
+            </button>
+
+            {showJson && (
+              <div className="border-t border-slate-200 bg-slate-950 p-4 overflow-x-auto max-h-80 overflow-y-auto">
+                <pre className="text-[11px] leading-relaxed font-mono text-slate-200">
+                  {JSON.stringify(
+                    {
+                      name: problem.name,
+                      guests: problem.guests,
+                      tables: problem.tables,
+                    },
+                    null,
+                    2
+                  )}
+                </pre>
+              </div>
+            )}
+          </div>
+        </>
+      )}
     </section>
   )
 }

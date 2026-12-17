@@ -132,3 +132,45 @@ def test_phase1_all_seven_scenarios_and_endpoints():
         assert body["cpsat"]["proves_infeasibility"] is True
         assert body["cpsat"]["assignments"] == {}
         assert body["cpsat"]["validation"]["all_passed"] is False
+
+
+def test_custom_dataset_generate_validate_and_solve():
+    # Generate a custom dataset
+    gen_res = client.post(
+        "/api/datasets/generate",
+        json={
+            "name": "Custom Sangeet 24",
+            "num_guests": 24,
+            "num_tables": 3,
+            "table_capacity": 10,
+            "seed": 77,
+        },
+    )
+    assert gen_res.status_code == 200
+    gen_body = gen_res.json()
+    assert gen_body["problem"]["name"] == "Custom Sangeet 24"
+    assert gen_body["summary"]["guest_count"] == 24
+    assert gen_body["summary"]["table_count"] == 3
+    assert gen_body["summary"]["total_seats"] == 30
+
+    # Validate the generated dataset
+    val_res = client.post("/api/datasets/validate", json={"problem": gen_body["problem"]})
+    assert val_res.status_code == 200
+    assert val_res.json()["summary"]["guest_count"] == 24
+
+    # Reject empty guests payload
+    bad_res = client.post("/api/datasets/validate", json={"problem": {"guests": [], "tables": []}})
+    assert bad_res.status_code == 400
+
+    # Solve in Phase 1 and initialise in Phase 2 with the custom dataset
+    p1_res = client.post("/api/phase1/compare", json={"problem": gen_body["problem"]})
+    assert p1_res.status_code == 200
+    assert p1_res.json()["cpsat"]["validation"]["all_passed"] is True
+
+    p2_res = client.post(
+        "/api/phase2/session/init",
+        json={"problem": gen_body["problem"], "mode": "lexicographic", "time_limit_seconds": 5.0},
+    )
+    assert p2_res.status_code == 200
+    assert p2_res.json()["cpsat"]["allocated_count"] == 24
+

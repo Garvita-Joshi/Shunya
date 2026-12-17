@@ -65,6 +65,9 @@ def normalize_phase1_problem(data: dict[str, Any]) -> SeatingProblem:
             conflicts=[int(c) for c in g.get("conflicts", [])],
             previous_table=None,
             locked=False,
+            grandparent=bool(g.get("grandparent", False)),
+            prefers_warm=bool(g.get("prefers_warm", False)),
+            space_required=max(1, int(g.get("space_required", 1) or 1)),
         )
         for g in raw_guests
     ]
@@ -77,9 +80,16 @@ def normalize_phase1_problem(data: dict[str, Any]) -> SeatingProblem:
             accessible=bool(t.get("accessible", False)),
             distance_from_stage=1,
             available=True,
+            draught_free=bool(t.get("draught_free", True)),
+            wheelchair_spots=(
+                int(t["wheelchair_spots"]) if t.get("wheelchair_spots") is not None else None
+            ),
         )
         for t in raw_tables
     ]
+
+    raw_weights = data.get("weights") if isinstance(data.get("weights"), dict) else {}
+    warm_pref_weight = int(raw_weights.get("warm_preference", PHASE1_WEIGHTS.warm_preference))
 
     return SeatingProblem(
         name=str(data.get("name", "Custom Phase 1 Scenario")),
@@ -88,6 +98,7 @@ def normalize_phase1_problem(data: dict[str, Any]) -> SeatingProblem:
             elderly_no_heater=PHASE1_WEIGHTS.elderly_no_heater,
             guest_movement=0,
             vip_distance=0,
+            warm_preference=warm_pref_weight,
         ),
         guests=guests,
         tables=tables,

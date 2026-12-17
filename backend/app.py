@@ -23,6 +23,7 @@ from shaadi_solver import (  # noqa: E402
     SeatingSolution,
     solve_cpsat,
     solve_greedy,
+    validate_and_diagnose,
     validate_hard_constraints,
 )
 from shaadi_solver.generator import (  # noqa: E402
@@ -278,6 +279,87 @@ class Phase2EventRequest(BaseModel):
 class Phase2ResetRequest(BaseModel):
     mode: str = Field(default="lexicographic", pattern="^(weighted|lexicographic)$")
     time_limit_seconds: float = Field(default=10.0, ge=0.5, le=60.0)
+
+
+class GenerateDatasetRequest(BaseModel):
+    name: str = Field(default="", max_length=120)
+    num_guests: int = Field(default=30, ge=2, le=500)
+    num_tables: int = Field(default=4, ge=1, le=60)
+    table_capacity: int = Field(default=10, ge=2, le=30)
+    seed: int = Field(default=42, ge=0, le=999999)
+
+
+class ValidateDatasetRequest(BaseModel):
+    problem: dict[str, Any]
+
+
+def _summarize_problem(problem: SeatingProblem) -> dict[str, Any]:
+    active = problem.active_guests()
+    avail_tables = problem.available_tables()
+    return {
+        "name": problem.name or "Custom Dataset",
+        "guest_count": len(problem.guests),
+        "active_guest_count": len(active),
+        "table_count": len(problem.tables),
+        "available_table_count": len(avail_tables),
+        "total_seats": sum(max(0, t.capacity) for t in avail_tables),
+        "accessible_seats": sum(max(0, t.capacity) for t in avail_tables if t.accessible),
+        "heater_seats": sum(max(0, t.capacity) for t in avail_tables if t.near_heater),
+        "family_count": len(problem.families()),
+        "elderly_count": sum(1 for g in active if g.elderly),
+        "wheelchair_count": sum(1 for g in active if g.wheelchair),
+        "conflict_pairs": len(problem.symmetric_conflicts()),
+    }
+
+
+@app.post("/api/datasets/generate")
+def generate_custom_dataset(req: GenerateDatasetRequest) -> dict[str, Any]:
+    problem = generate_wedding_scenario(
+        num_guests=req.num_guests,
+        num_tables=req.num_tables,
+        table_capacity=req.table_capacity,
+        seed=req.seed,
+        name=req.name.strip()
+        or f"Generated Shaadi ({req.num_guests} guests, {req.num_tables}×{req.table_capacity})",
+    )
+    diagnostics = validate_and_diagnose(problem)
+    return {
+        "problem": problem.to_dict(),
+        "summary": _summarize_problem(problem),
+        "diagnostics": [
+            {"code": d.code, "message": d.message, "suggestion": d.suggestion}
+            for d in diagnostics
+        ],
+    }
+
+
+@app.post("/api/datasets/validate")
+def validate_custom_dataset(req: ValidateDatasetRequest) -> dict[str, Any]:
+    raw = req.problem
+    if not isinstance(raw, dict):
+        raise HTTPException(status_code=400, detail="Dataset must be a JSON object.")
+    if not isinstance(raw.get("guests"), list) or len(raw["guests"]) == 0:
+        raise HTTPException(
+            status_code=400, detail="Dataset must contain a non-empty 'guests' array."
+        )
+    if not isinstance(raw.get("tables"), list) or len(raw["tables"]) == 0:
+        raise HTTPException(
+            status_code=400, detail="Dataset must contain a non-empty 'tables' array."
+        )
+    try:
+        problem = SeatingProblem.from_dict(raw)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Invalid dataset format: {exc}") from exc
+
+    diagnostics = validate_and_diagnose(problem)
+    return {
+        "problem": problem.to_dict(),
+        "summary": _summarize_problem(problem),
+        "diagnostics": [
+            {"code": d.code, "message": d.message, "suggestion": d.suggestion}
+            for d in diagnostics
+        ],
+    }
 
 
 def _load_phase2_scenarios() -> list[dict[str, Any]]:

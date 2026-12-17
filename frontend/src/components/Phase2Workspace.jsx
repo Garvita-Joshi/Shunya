@@ -1,11 +1,43 @@
-import { useEffect, useMemo, useState } from 'react'
-import { AlertTriangle, Lock, Plus, RefreshCw, RotateCcw, Unlock, UserMinus, UserPlus } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Database,
+  Download,
+  Lock,
+  Plus,
+  RefreshCw,
+  RotateCcw,
+  ShieldCheck,
+  Unlock,
+  Upload,
+  UserMinus,
+  UserPlus,
+  XCircle,
+} from 'lucide-react'
 import {
   applyPhase2Event,
   fetchPhase2Scenarios,
   initPhase2Session,
   resetPhase2Session,
 } from '../api'
+import { downloadTextFile } from '../utils/datasetUtils'
+
+function StatusBadge({ status }) {
+  if (!status || status === '—') return <span className="text-slate-400">—</span>
+  const styles = {
+    OPTIMAL: 'bg-emerald-100 text-emerald-800 border-emerald-200',
+    FEASIBLE: 'bg-indigo-100 text-indigo-800 border-indigo-200',
+    INFEASIBLE: 'bg-red-100 text-red-800 border-red-200',
+    FAILED: 'bg-amber-100 text-amber-800 border-amber-200',
+  }
+  const cls = styles[status] || 'bg-slate-100 text-slate-700 border-slate-200'
+  return (
+    <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-mono font-bold ${cls}`}>
+      {status}
+    </span>
+  )
+}
 
 function SeatingMiniGrid({
   title,
@@ -44,19 +76,19 @@ function SeatingMiniGrid({
   const isDense = tables.length > 12
 
   return (
-    <div className="rounded-lg border border-zinc-200 bg-white overflow-hidden flex flex-col">
-      <div className="border-b border-zinc-200 px-4 py-3 flex items-center justify-between">
+    <div className="rounded-2xl border border-slate-200/90 bg-white shadow-xs overflow-hidden flex flex-col">
+      <div className="border-b border-slate-200/80 px-5 py-3.5 flex items-center justify-between bg-slate-50/50">
         <div>
-          <h3 className="text-xs font-semibold text-zinc-900">{title}</h3>
-          <p className="text-[11px] text-zinc-500">{subtitle}</p>
+          <h3 className="text-xs font-bold text-slate-900">{title}</h3>
+          <p className="text-[11px] text-slate-500">{subtitle}</p>
         </div>
-        <span className="font-mono text-[11px] text-zinc-500">
+        <span className="rounded-full bg-white border border-slate-200 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-slate-700">
           {Object.keys(assignments || {}).length} seated
         </span>
       </div>
 
       <div
-        className={`p-3 grid gap-2.5 max-h-[420px] overflow-y-auto ${
+        className={`p-3.5 grid gap-2.5 max-h-[430px] overflow-y-auto ${
           isDense
             ? 'grid-cols-2 sm:grid-cols-3 md:grid-cols-4'
             : 'grid-cols-1 sm:grid-cols-2 md:grid-cols-3'
@@ -69,24 +101,24 @@ function SeatingMiniGrid({
             <div
               key={t.id}
               onClick={() => onSelectTable && onSelectTable(t.id)}
-              className={`rounded-md border p-2.5 transition ${
+              className={`rounded-xl border p-3 transition ${
                 onSelectTable ? 'cursor-pointer' : ''
               } ${
                 !t.available
-                  ? 'border-zinc-300 bg-zinc-100 text-zinc-400 border-dashed'
+                  ? 'border-slate-300 bg-slate-100/90 text-slate-400 border-dashed'
                   : isSelected
-                    ? 'border-indigo-500 bg-indigo-50/20'
-                    : 'border-zinc-200 bg-zinc-50/40 hover:border-zinc-300'
+                    ? 'border-indigo-500 bg-indigo-50/30 ring-2 ring-indigo-500/15'
+                    : 'border-slate-200 bg-slate-50/40 hover:border-slate-300'
               }`}
             >
               <div className="flex items-center justify-between text-[11px] mb-2">
-                <span className="font-mono font-semibold text-zinc-800">
+                <span className="font-mono font-bold text-slate-800">
                   T{t.id}{' '}
                   {!t.available && (
-                    <span className="text-[10px] font-normal text-zinc-500">(Unavailable)</span>
+                    <span className="text-[10px] font-normal text-slate-500">(Offline)</span>
                   )}
                 </span>
-                <span className="font-mono text-zinc-500">
+                <span className="font-mono text-slate-500">
                   {seated.length}/{t.capacity}
                 </span>
               </div>
@@ -97,13 +129,13 @@ function SeatingMiniGrid({
                   const isMoved = relocatedSet.has(g.id)
                   const isSel = selectedGuestId === g.id
 
-                  // Required consistent colour coding:
-                  // Existing retained: green, New: blue, Relocated: amber, Locked: lock indicator
-                  let pillClass = 'bg-emerald-100 text-emerald-900 border-emerald-300'
+                  // Consistent colour coding:
+                  // Existing retained: emerald, New: blue, Relocated: amber, Locked: lock indicator
+                  let pillClass = 'bg-emerald-50 text-emerald-900 border-emerald-300'
                   if (isNew) {
-                    pillClass = 'bg-blue-100 text-blue-900 border-blue-300'
+                    pillClass = 'bg-blue-50 text-blue-900 border-blue-300'
                   } else if (isMoved) {
-                    pillClass = 'bg-amber-100 text-amber-900 border-amber-300'
+                    pillClass = 'bg-amber-100 text-amber-950 border-amber-400 font-semibold'
                   }
 
                   return (
@@ -116,7 +148,7 @@ function SeatingMiniGrid({
                       }}
                       onMouseEnter={() => setHovered({ ...g, tableId: t.id })}
                       onMouseLeave={() => setHovered(null)}
-                      className={`inline-flex items-center gap-0.5 rounded border px-1.5 py-0.5 font-mono text-[10px] transition ${pillClass} ${
+                      className={`inline-flex items-center gap-0.5 rounded-md border px-1.5 py-0.5 font-mono text-[10px] transition cursor-pointer ${pillClass} ${
                         isSel ? 'ring-2 ring-indigo-600' : ''
                       }`}
                     >
@@ -127,13 +159,13 @@ function SeatingMiniGrid({
                   )
                 })}
                 {seated.length === 0 && (
-                  <span className="text-[10px] text-zinc-400">
-                    {t.available ? 'Empty' : 'Offline'}
+                  <span className="text-[10px] text-slate-400 italic">
+                    {t.available ? 'Empty' : 'Unavailable'}
                   </span>
                 )}
               </div>
 
-              <div className="mt-1.5 text-[10px] text-zinc-400">
+              <div className="mt-2 text-[10px] text-slate-400">
                 {[t.near_heater ? 'Heater' : null, t.accessible ? 'Accessible' : null]
                   .filter(Boolean)
                   .join(' · ') || 'Standard'}
@@ -143,10 +175,10 @@ function SeatingMiniGrid({
         })}
       </div>
 
-      <div className="min-h-[32px] border-t border-zinc-100 bg-zinc-50 px-4 py-1.5 text-[11px] text-zinc-600 flex items-center justify-between">
+      <div className="min-h-[36px] border-t border-slate-100 bg-slate-50/70 px-4 py-1.5 text-[11px] text-slate-600 flex items-center justify-between">
         {hovered ? (
           <span>
-            <strong className="text-zinc-900">
+            <strong className="text-slate-900">
               #{hovered.id} {hovered.name}
             </strong>{' '}
             · T{hovered.tableId}
@@ -156,16 +188,21 @@ function SeatingMiniGrid({
             {hovered.locked ? ' · LOCKED' : ''}
           </span>
         ) : (
-          <span className="text-zinc-400">Hover a guest chip for details; click to select.</span>
+          <span className="text-slate-400">Hover a guest chip for details; click to select.</span>
         )}
       </div>
     </div>
   )
 }
 
-export default function Phase2Workspace() {
+export default function Phase2Workspace({
+  customDatasets = [],
+  onOpenDatasetModal,
+  pendingDataset = null,
+  onConsumePendingDataset,
+}) {
   const [scenarios, setScenarios] = useState([])
-  const [selectedScenarioId, setSelectedScenarioId] = useState('p2_small_20')
+  const [selectedSourceId, setSelectedSourceId] = useState('p2_small_20')
   const [mode, setMode] = useState('lexicographic')
   const [timeLimit, setTimeLimit] = useState(8.0)
 
@@ -221,42 +258,63 @@ export default function Phase2Workspace() {
     }
   }, [])
 
-  const handleInitSession = async (scenarioIdToLoad = selectedScenarioId) => {
-    setLoading(true)
-    setError(null)
-    try {
-      const data = await initPhase2Session({
-        scenarioId: scenarioIdToLoad,
-        mode,
-        timeLimitSeconds: Number(timeLimit) || 8.0,
-      })
-      setSessionId(data.session_id)
-      setProblem(data.problem)
-      setWeights({
-        family_split: data.problem.weights.family_split,
-        elderly_no_heater: data.problem.weights.elderly_no_heater,
-        guest_movement: data.problem.weights.guest_movement,
-      })
-      setBeforeAssignments(data.assignments)
-      setAfterAssignments(data.assignments)
-      setGreedy(data.greedy)
-      setCpsat(data.cpsat)
-      setRelocatedIds([])
-      setRetainedIds(Object.keys(data.assignments).map(Number))
-      setAddedIds([])
-      setUnresolvedEvents([])
-      setLastRolledBack(false)
-      setLastStatusMessage(
-        `Initialised valid seating plan (${data.cpsat.allocated_count} guests, CP-SAT: ${data.cpsat.status}).`
-      )
-      setSelectedGuestId(data.problem.guests[0]?.id ?? null)
-      setSelectedTableId(data.problem.tables[0]?.id ?? null)
-    } catch (err) {
-      setError(err.message)
-    } finally {
-      setLoading(false)
-    }
-  }
+  const applyInitResponse = useCallback((data) => {
+    setSessionId(data.session_id)
+    setProblem(data.problem)
+    setWeights({
+      family_split: data.problem.weights.family_split,
+      elderly_no_heater: data.problem.weights.elderly_no_heater,
+      guest_movement: data.problem.weights.guest_movement,
+    })
+    setBeforeAssignments(data.assignments)
+    setAfterAssignments(data.assignments)
+    setGreedy(data.greedy)
+    setCpsat(data.cpsat)
+    setRelocatedIds([])
+    setRetainedIds(Object.keys(data.assignments).map(Number))
+    setAddedIds([])
+    setUnresolvedEvents([])
+    setLastRolledBack(false)
+    setLastStatusMessage(
+      `Initialised valid seating plan for "${data.problem.name || 'Dataset'}" (${data.cpsat.allocated_count} guests, CP-SAT: ${data.cpsat.status}).`
+    )
+    setSelectedGuestId(data.problem.guests[0]?.id ?? null)
+    setSelectedTableId(data.problem.tables[0]?.id ?? null)
+  }, [])
+
+  const handleInitSession = useCallback(
+    async (sourceId = selectedSourceId, explicitProblem = null) => {
+      setLoading(true)
+      setError(null)
+      try {
+        const customMatch =
+          explicitProblem ||
+          customDatasets.find((d) => d.id === sourceId)?.problem ||
+          null
+
+        const data = await initPhase2Session({
+          scenarioId: customMatch ? null : sourceId,
+          problem: customMatch,
+          mode,
+          timeLimitSeconds: Number(timeLimit) || 8.0,
+        })
+        applyInitResponse(data)
+      } catch (err) {
+        setError(err.message)
+      } finally {
+        setLoading(false)
+      }
+    },
+    [selectedSourceId, customDatasets, mode, timeLimit, applyInitResponse]
+  )
+
+  // Auto-initialise when a user loads a custom dataset directly into Phase 2
+  useEffect(() => {
+    if (!pendingDataset) return
+    setSelectedSourceId(pendingDataset.id)
+    handleInitSession(pendingDataset.id, pendingDataset.problem)
+    if (onConsumePendingDataset) onConsumePendingDataset()
+  }, [pendingDataset, handleInitSession, onConsumePendingDataset])
 
   const sendEvent = async (eventType, payload = {}) => {
     if (!sessionId) return
@@ -344,6 +402,15 @@ export default function Phase2Workspace() {
     await sendEvent('update_weights', weights)
   }
 
+  const handleExportCurrentState = () => {
+    if (!problem) return
+    downloadTextFile(
+      `${(problem.name || 'phase2_plan').toLowerCase().replace(/[^a-z0-9]+/g, '_')}.json`,
+      JSON.stringify({ problem, assignments: afterAssignments }, null, 2),
+      'application/json'
+    )
+  }
+
   const activeGuests = useMemo(
     () => (problem?.guests || []).filter((g) => !g.cancelled),
     [problem]
@@ -354,6 +421,7 @@ export default function Phase2Workspace() {
   )
   const selectedGuest = activeGuests.find((g) => g.id === selectedGuestId) || null
   const selectedTable = (problem?.tables || []).find((t) => t.id === selectedTableId) || null
+  const isCustomSelected = customDatasets.some((d) => d.id === selectedSourceId)
 
   const relocatedSet = useMemo(() => new Set(relocatedIds), [relocatedIds])
   const newSet = useMemo(() => new Set(addedIds), [addedIds])
@@ -367,34 +435,51 @@ export default function Phase2Workspace() {
   return (
     <div className="space-y-6">
       {/* Session Setup & Mode Bar */}
-      <section className="rounded-lg border border-zinc-200 bg-white p-5 space-y-4">
+      <section className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xs space-y-4">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div className="flex flex-wrap items-end gap-3">
             <div>
-              <label className="block text-[11px] font-medium text-zinc-600 mb-1">
-                Initial Wedding Scenario
+              <label className="block text-[11px] font-semibold text-slate-600 mb-1 flex items-center gap-1.5">
+                <Database className="h-3 w-3 text-indigo-600" />
+                Wedding Dataset / Scenario
+                {isCustomSelected && (
+                  <span className="rounded bg-amber-100 px-1.5 py-0.2 text-[9px] font-bold text-amber-800">
+                    CUSTOM
+                  </span>
+                )}
               </label>
               <select
-                value={selectedScenarioId}
-                onChange={(e) => setSelectedScenarioId(e.target.value)}
-                className="rounded-md border border-zinc-300 bg-white px-3 py-1.5 text-xs text-zinc-800 focus:border-indigo-500 focus:outline-none"
+                value={selectedSourceId}
+                onChange={(e) => setSelectedSourceId(e.target.value)}
+                className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-800 focus:border-indigo-500 focus:outline-none max-w-xs sm:max-w-sm"
               >
-                {scenarios.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.title}
-                  </option>
-                ))}
+                {customDatasets.length > 0 && (
+                  <optgroup label="Custom Loaded Datasets">
+                    {customDatasets.map((d) => (
+                      <option key={d.id} value={d.id}>
+                        ★ {d.title} ({d.problem.guests.length}g / {d.problem.tables.length}t)
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+                <optgroup label="Built-in Phase 2 Scenarios">
+                  {scenarios.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.title}
+                    </option>
+                  ))}
+                </optgroup>
               </select>
             </div>
 
             <div>
-              <label className="block text-[11px] font-medium text-zinc-600 mb-1">
+              <label className="block text-[11px] font-semibold text-slate-600 mb-1">
                 Optimisation Mode
               </label>
               <select
                 value={mode}
                 onChange={(e) => setMode(e.target.value)}
-                className="rounded-md border border-zinc-300 bg-white px-3 py-1.5 text-xs text-zinc-800 focus:border-indigo-500 focus:outline-none"
+                className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-800 focus:border-indigo-500 focus:outline-none"
               >
                 <option value="lexicographic">Lexicographic (Minimum Disruption First)</option>
                 <option value="weighted">Weighted Objective (Single Stage)</option>
@@ -402,7 +487,7 @@ export default function Phase2Workspace() {
             </div>
 
             <div>
-              <label className="block text-[11px] font-medium text-zinc-600 mb-1">
+              <label className="block text-[11px] font-semibold text-slate-600 mb-1">
                 CP-SAT Limit (s)
               </label>
               <input
@@ -412,63 +497,88 @@ export default function Phase2Workspace() {
                 step="1"
                 value={timeLimit}
                 onChange={(e) => setTimeLimit(e.target.value)}
-                className="w-20 rounded-md border border-zinc-300 bg-white px-2.5 py-1.5 text-xs font-mono"
+                className="w-20 rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs font-mono"
               />
             </div>
 
             <button
               type="button"
               disabled={loading}
-              onClick={() => handleInitSession(selectedScenarioId)}
-              className="rounded-md bg-indigo-600 px-4 py-1.5 text-xs font-medium text-white hover:bg-indigo-700 disabled:opacity-50 transition"
+              onClick={() => handleInitSession(selectedSourceId)}
+              className="rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-indigo-700 disabled:opacity-50 transition cursor-pointer"
             >
-              {loading && !sessionId ? 'Loading...' : 'Load Initial Arrangement'}
+              {loading && !sessionId ? 'Initialising...' : 'Load Initial Arrangement'}
             </button>
+
+            {onOpenDatasetModal && (
+              <button
+                type="button"
+                onClick={onOpenDatasetModal}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3.5 py-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 transition cursor-pointer"
+              >
+                <Upload className="h-3.5 w-3.5" /> Upload New Dataset
+              </button>
+            )}
           </div>
 
           {sessionId && (
-            <button
-              type="button"
-              disabled={loading}
-              onClick={handleReset}
-              className="inline-flex items-center gap-1 rounded-md border border-zinc-300 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50"
-            >
-              <RotateCcw className="h-3.5 w-3.5" /> Reset Scenario
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={handleExportCurrentState}
+                className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition"
+              >
+                <Download className="h-3.5 w-3.5" /> Export Plan
+              </button>
+              <button
+                type="button"
+                disabled={loading}
+                onClick={handleReset}
+                className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition"
+              >
+                <RotateCcw className="h-3.5 w-3.5" /> Reset Session
+              </button>
+            </div>
           )}
         </div>
 
         {/* Colour Legend */}
-        <div className="pt-3 border-t border-zinc-100 flex flex-wrap items-center gap-4 text-[11px] text-zinc-600">
-          <span className="font-medium text-zinc-800">Legend:</span>
+        <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center gap-4 text-[11px] text-slate-600">
+          <span className="font-semibold text-slate-800">Seat Legend:</span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded bg-emerald-500" /> Existing Retained
+            <span className="h-2.5 w-2.5 rounded-full bg-emerald-500" /> Existing Retained
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded bg-blue-500" /> New Arrival
+            <span className="h-2.5 w-2.5 rounded-full bg-blue-500" /> New Arrival
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded bg-amber-500" /> Relocated
+            <span className="h-2.5 w-2.5 rounded-full bg-amber-500" /> Relocated
           </span>
           <span className="inline-flex items-center gap-1">
-            <Lock className="h-3 w-3 text-zinc-800" /> Locked Seat
+            <Lock className="h-3 w-3 text-slate-800" /> Locked Seat
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded border border-dashed border-zinc-400 bg-zinc-200" /> Unavailable Table
+            <span className="h-2.5 w-2.5 rounded border border-dashed border-slate-400 bg-slate-200" /> Unavailable Table
           </span>
         </div>
       </section>
 
       {error && (
-        <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-700">
+        <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-700">
           <strong>Error:</strong> {error}
         </div>
       )}
 
       {!sessionId && (
-        <div className="rounded-lg border border-zinc-200 bg-white p-10 text-center text-xs text-zinc-500">
-          Select an initial wedding scenario above (20, 50, 100, or 400 guests) and click{' '}
-          <strong className="text-zinc-900">Load Initial Arrangement</strong> to start testing dynamic reallocation.
+        <div className="rounded-2xl border border-slate-200/90 bg-white p-12 text-center shadow-xs space-y-3">
+          <div className="mx-auto h-12 w-12 rounded-2xl bg-indigo-50 border border-indigo-100 text-indigo-600 flex items-center justify-center">
+            <RefreshCw className="h-6 w-6" />
+          </div>
+          <h3 className="text-sm font-bold text-slate-900">Ready for Live Dynamic Reallocation</h3>
+          <p className="text-xs text-slate-500 max-w-lg mx-auto">
+            Choose a built-in wedding scenario (20–400 guests) or upload your own JSON/CSV dataset, then click{' '}
+            <strong className="text-indigo-700">Load Initial Arrangement</strong> to test live arrivals, locks, cancellations, and table outages.
+          </p>
         </div>
       )}
 
@@ -476,46 +586,46 @@ export default function Phase2Workspace() {
         <>
           {/* Prominent Movement & Retention Summary */}
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-            <div className="rounded-lg border border-amber-200 bg-amber-50/60 px-4 py-3">
-              <div className="text-[11px] font-medium text-amber-900">Guests Moved</div>
+            <div className="rounded-2xl border border-amber-200 bg-amber-50/70 px-4 py-3.5 shadow-2xs">
+              <div className="text-[11px] font-semibold text-amber-900">Guests Moved</div>
               <div className="mt-0.5 text-2xl font-mono font-bold text-amber-800">
                 {relocatedIds.length}
               </div>
               {cpsat?.proven_minimum_movement && (
-                <div className="mt-0.5 text-[10px] font-mono text-amber-700">
+                <div className="mt-0.5 text-[10px] font-mono font-semibold text-amber-700">
                   Proven minimum (OPTIMAL)
                 </div>
               )}
             </div>
 
-            <div className="rounded-lg border border-emerald-200 bg-emerald-50/60 px-4 py-3">
-              <div className="text-[11px] font-medium text-emerald-900">Guests Retained</div>
+            <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 px-4 py-3.5 shadow-2xs">
+              <div className="text-[11px] font-semibold text-emerald-900">Guests Retained</div>
               <div className="mt-0.5 text-2xl font-mono font-bold text-emerald-800">
                 {retainedIds.length}
               </div>
             </div>
 
-            <div className="rounded-lg border border-blue-200 bg-blue-50/60 px-4 py-3">
-              <div className="text-[11px] font-medium text-blue-900">New Arrivals</div>
+            <div className="rounded-2xl border border-blue-200 bg-blue-50/70 px-4 py-3.5 shadow-2xs">
+              <div className="text-[11px] font-semibold text-blue-900">New Arrivals</div>
               <div className="mt-0.5 text-2xl font-mono font-bold text-blue-800">
                 {addedIds.length}
               </div>
             </div>
 
-            <div className="rounded-lg border border-zinc-200 bg-white px-4 py-3">
-              <div className="text-[11px] font-medium text-zinc-500">Active / Cancelled</div>
-              <div className="mt-0.5 text-2xl font-mono font-bold text-zinc-900">
+            <div className="rounded-2xl border border-slate-200/90 bg-white px-4 py-3.5 shadow-2xs">
+              <div className="text-[11px] font-semibold text-slate-500">Active / Cancelled</div>
+              <div className="mt-0.5 text-2xl font-mono font-bold text-slate-900">
                 {activeGuests.length}
-                <span className="text-sm font-normal text-zinc-400">
+                <span className="text-sm font-normal text-slate-400">
                   {' '}
                   / {cancelledGuests.length}
                 </span>
               </div>
             </div>
 
-            <div className="rounded-lg border border-zinc-200 bg-white px-4 py-3">
-              <div className="text-[11px] font-medium text-zinc-500">Free Buffer Seats</div>
-              <div className="mt-0.5 text-2xl font-mono font-bold text-zinc-900">
+            <div className="rounded-2xl border border-slate-200/90 bg-white px-4 py-3.5 shadow-2xs">
+              <div className="text-[11px] font-semibold text-slate-500">Free Buffer Seats</div>
+              <div className="mt-0.5 text-2xl font-mono font-bold text-slate-900">
                 {problem.tables
                   .filter((t) => t.available)
                   .reduce((sum, t) => sum + t.capacity, 0) - activeGuests.length}
@@ -525,11 +635,11 @@ export default function Phase2Workspace() {
 
           {/* Rollback / Unresolved Event Banner */}
           {(lastRolledBack || unresolvedEvents.length > 0) && (
-            <div className="rounded-lg border border-red-200 bg-red-50/80 p-4 text-xs">
+            <div className="rounded-2xl border border-red-200 bg-red-50/80 p-4 text-xs">
               <div className="flex items-start gap-2.5">
                 <AlertTriangle className="h-4 w-4 text-red-600 shrink-0 mt-0.5" />
                 <div className="space-y-1">
-                  <div className="font-semibold text-red-900">
+                  <div className="font-bold text-red-900">
                     Reallocation Failed — Previous Valid Plan Preserved (Unresolved Event)
                   </div>
                   <p className="text-red-800">{lastStatusMessage}</p>
@@ -552,20 +662,23 @@ export default function Phase2Workspace() {
           )}
 
           {!lastRolledBack && lastStatusMessage && (
-            <div className="rounded-lg border border-zinc-200 bg-white px-4 py-2.5 text-xs text-zinc-700 flex items-center justify-between">
-              <span>{lastStatusMessage}</span>
-              <span className="font-mono text-[11px] text-zinc-400">Session: {sessionId}</span>
+            <div className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs text-slate-700 flex flex-wrap items-center justify-between gap-2 shadow-2xs">
+              <span className="inline-flex items-center gap-2 font-medium">
+                <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
+                {lastStatusMessage}
+              </span>
+              <span className="font-mono text-[11px] text-slate-400">Session: {sessionId}</span>
             </div>
           )}
 
           {/* Dynamic Event Controls */}
-          <section className="rounded-lg border border-zinc-200 bg-white p-5 space-y-4">
-            <h2 className="text-sm font-semibold text-zinc-900">Dynamic Event Controls</h2>
+          <section className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xs space-y-4">
+            <h2 className="text-sm font-bold text-slate-900">Live Wedding Event Controls</h2>
 
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
               {/* Arrivals */}
-              <div className="lg:col-span-4 space-y-2 border border-zinc-200 rounded-md p-3.5">
-                <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+              <div className="lg:col-span-4 space-y-2.5 border border-slate-200/80 bg-slate-50/40 rounded-xl p-4">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
                   Unexpected Arrivals
                 </div>
                 <div className="flex flex-wrap gap-2">
@@ -575,7 +688,7 @@ export default function Phase2Workspace() {
                       type="button"
                       disabled={loading}
                       onClick={() => sendEvent('add_guests', { count: n })}
-                      className="inline-flex items-center gap-1 rounded-md border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-medium text-blue-800 hover:bg-blue-100 disabled:opacity-50"
+                      className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-800 hover:bg-blue-100 disabled:opacity-50 transition cursor-pointer"
                     >
                       <UserPlus className="h-3.5 w-3.5" /> +{n} Guest{n > 1 ? 's' : ''}
                     </button>
@@ -583,7 +696,7 @@ export default function Phase2Workspace() {
                   <button
                     type="button"
                     onClick={() => setShowCustomForm((v) => !v)}
-                    className="inline-flex items-center gap-1 rounded-md border border-zinc-300 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50"
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition cursor-pointer"
                   >
                     <Plus className="h-3.5 w-3.5" /> Custom Guest
                   </button>
@@ -597,7 +710,7 @@ export default function Phase2Workspace() {
                       placeholder="Guest name"
                       value={customGuest.name}
                       onChange={(e) => setCustomGuest({ ...customGuest, name: e.target.value })}
-                      className="w-full rounded border border-zinc-300 px-2.5 py-1"
+                      className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5"
                     />
                     <div className="grid grid-cols-2 gap-2">
                       <input
@@ -607,7 +720,7 @@ export default function Phase2Workspace() {
                         onChange={(e) =>
                           setCustomGuest({ ...customGuest, family_id: e.target.value })
                         }
-                        className="rounded border border-zinc-300 px-2 py-1 font-mono"
+                        className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 font-mono"
                       />
                       <input
                         type="text"
@@ -616,11 +729,11 @@ export default function Phase2Workspace() {
                         onChange={(e) =>
                           setCustomGuest({ ...customGuest, conflicts: e.target.value })
                         }
-                        className="rounded border border-zinc-300 px-2 py-1 font-mono"
+                        className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 font-mono"
                       />
                     </div>
                     <div className="flex items-center gap-4">
-                      <label className="inline-flex items-center gap-1">
+                      <label className="inline-flex items-center gap-1.5">
                         <input
                           type="checkbox"
                           checked={customGuest.elderly}
@@ -630,7 +743,7 @@ export default function Phase2Workspace() {
                         />
                         Elderly
                       </label>
-                      <label className="inline-flex items-center gap-1">
+                      <label className="inline-flex items-center gap-1.5">
                         <input
                           type="checkbox"
                           checked={customGuest.wheelchair}
@@ -644,7 +757,7 @@ export default function Phase2Workspace() {
                     <button
                       type="submit"
                       disabled={loading}
-                      className="w-full rounded bg-indigo-600 py-1.5 text-xs font-medium text-white hover:bg-indigo-700"
+                      className="w-full rounded-lg bg-indigo-600 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700"
                     >
                       Add Custom Guest &amp; Reallocate
                     </button>
@@ -653,14 +766,14 @@ export default function Phase2Workspace() {
               </div>
 
               {/* Selected Guest Actions (Lock / Cancel) */}
-              <div className="lg:col-span-4 space-y-2 border border-zinc-200 rounded-md p-3.5">
-                <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+              <div className="lg:col-span-4 space-y-2.5 border border-slate-200/80 bg-slate-50/40 rounded-xl p-4">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
                   Guest Actions (Lock / Cancel)
                 </div>
                 <select
                   value={selectedGuestId ?? ''}
                   onChange={(e) => setSelectedGuestId(Number(e.target.value))}
-                  className="w-full rounded-md border border-zinc-300 bg-white px-2.5 py-1.5 text-xs font-mono"
+                  className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-mono"
                 >
                   {activeGuests.map((g) => (
                     <option key={g.id} value={g.id}>
@@ -680,7 +793,7 @@ export default function Phase2Workspace() {
                         locked: !selectedGuest.locked,
                       })
                     }
-                    className="flex-1 inline-flex items-center justify-center gap-1 rounded-md border border-zinc-300 bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-800 hover:bg-zinc-50 disabled:opacity-50"
+                    className="flex-1 inline-flex items-center justify-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50 transition cursor-pointer"
                   >
                     {selectedGuest?.locked ? (
                       <>
@@ -699,22 +812,22 @@ export default function Phase2Workspace() {
                       selectedGuest &&
                       sendEvent('cancel_guest', { guest_id: selectedGuest.id })
                     }
-                    className="flex-1 inline-flex items-center justify-center gap-1 rounded-md border border-red-200 bg-red-50 px-2.5 py-1.5 text-xs font-medium text-red-700 hover:bg-red-100 disabled:opacity-50"
+                    className="flex-1 inline-flex items-center justify-center gap-1 rounded-lg border border-red-200 bg-red-50 px-2.5 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-100 disabled:opacity-50 transition cursor-pointer"
                   >
                     <UserMinus className="h-3.5 w-3.5" /> Cancel Guest
                   </button>
                 </div>
               </div>
 
-              {/* Table Actions & Re-optimise */}
-              <div className="lg:col-span-4 space-y-2 border border-zinc-200 rounded-md p-3.5">
-                <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
-                  Table Availability &amp; Re-optimise
+              {/* Table Actions */}
+              <div className="lg:col-span-4 space-y-2.5 border border-slate-200/80 bg-slate-50/40 rounded-xl p-4">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                  Table Availability &amp; Capacity
                 </div>
                 <select
                   value={selectedTableId ?? ''}
                   onChange={(e) => setSelectedTableId(Number(e.target.value))}
-                  className="w-full rounded-md border border-zinc-300 bg-white px-2.5 py-1.5 text-xs font-mono"
+                  className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-mono"
                 >
                   {problem.tables.map((t) => (
                     <option key={t.id} value={t.id}>
@@ -733,7 +846,7 @@ export default function Phase2Workspace() {
                         available: !selectedTable.available,
                       })
                     }
-                    className="flex-1 rounded-md border border-zinc-300 bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-800 hover:bg-zinc-50 disabled:opacity-50"
+                    className="flex-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50 transition cursor-pointer"
                   >
                     {selectedTable?.available ? 'Set Unavailable' : 'Reopen Table'}
                   </button>
@@ -747,7 +860,7 @@ export default function Phase2Workspace() {
                         accessible: true,
                       })
                     }
-                    className="flex-1 inline-flex items-center justify-center gap-1 rounded-md border border-zinc-300 bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-800 hover:bg-zinc-50 disabled:opacity-50"
+                    className="flex-1 inline-flex items-center justify-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50 transition cursor-pointer"
                   >
                     <Plus className="h-3.5 w-3.5" /> Add Table (10)
                   </button>
@@ -756,10 +869,12 @@ export default function Phase2Workspace() {
             </div>
 
             {/* Configurable Weights + Re-optimise */}
-            <div className="pt-3 border-t border-zinc-100 flex flex-wrap items-end justify-between gap-3">
+            <div className="pt-3 border-t border-slate-100 flex flex-wrap items-end justify-between gap-3">
               <div className="flex flex-wrap items-end gap-3 text-xs">
                 <div>
-                  <label className="block text-[11px] text-zinc-500 mb-1">Family Split Weight</label>
+                  <label className="block text-[11px] font-medium text-slate-500 mb-1">
+                    Family Split Weight
+                  </label>
                   <input
                     type="number"
                     min="0"
@@ -767,11 +882,13 @@ export default function Phase2Workspace() {
                     onChange={(e) =>
                       setWeights({ ...weights, family_split: Number(e.target.value) || 0 })
                     }
-                    className="w-24 rounded border border-zinc-300 px-2 py-1 font-mono"
+                    className="w-24 rounded-lg border border-slate-300 px-2.5 py-1.5 font-mono"
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] text-zinc-500 mb-1">Elderly Weight</label>
+                  <label className="block text-[11px] font-medium text-slate-500 mb-1">
+                    Elderly Weight
+                  </label>
                   <input
                     type="number"
                     min="0"
@@ -779,11 +896,13 @@ export default function Phase2Workspace() {
                     onChange={(e) =>
                       setWeights({ ...weights, elderly_no_heater: Number(e.target.value) || 0 })
                     }
-                    className="w-24 rounded border border-zinc-300 px-2 py-1 font-mono"
+                    className="w-24 rounded-lg border border-slate-300 px-2.5 py-1.5 font-mono"
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] text-zinc-500 mb-1">Movement Weight</label>
+                  <label className="block text-[11px] font-medium text-slate-500 mb-1">
+                    Movement Weight
+                  </label>
                   <input
                     type="number"
                     min="0"
@@ -791,7 +910,7 @@ export default function Phase2Workspace() {
                     onChange={(e) =>
                       setWeights({ ...weights, guest_movement: Number(e.target.value) || 0 })
                     }
-                    className="w-24 rounded border border-zinc-300 px-2 py-1 font-mono"
+                    className="w-24 rounded-lg border border-slate-300 px-2.5 py-1.5 font-mono"
                   />
                 </div>
               </div>
@@ -800,7 +919,7 @@ export default function Phase2Workspace() {
                 type="button"
                 disabled={loading}
                 onClick={handleReoptimise}
-                className="inline-flex items-center gap-1.5 rounded-md bg-indigo-600 px-4 py-1.5 text-xs font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-indigo-700 disabled:opacity-50 transition cursor-pointer"
               >
                 <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
                 {loading ? 'Optimising...' : 'Re-optimise'}
@@ -840,24 +959,36 @@ export default function Phase2Workspace() {
 
           {/* 7-Constraint Independent Validation + Greedy vs CP-SAT Comparison */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-            <section className="lg:col-span-5 rounded-lg border border-zinc-200 bg-white overflow-hidden">
-              <div className="border-b border-zinc-200 px-5 py-3.5">
-                <h2 className="text-sm font-semibold text-zinc-900">
-                  Independent Phase 2 Validation (7 Hard Constraints)
-                </h2>
-                <p className="text-xs text-zinc-500 mt-0.5">
-                  Commit gate verifying CP-SAT output before updating committed session state.
-                </p>
+            <section className="lg:col-span-5 rounded-2xl border border-slate-200/90 bg-white shadow-xs overflow-hidden">
+              <div className="border-b border-slate-200/80 px-5 py-4 bg-slate-50/50 flex items-center gap-2.5">
+                <div className="h-8 w-8 rounded-lg bg-emerald-50 border border-emerald-200/80 text-emerald-700 flex items-center justify-center shrink-0">
+                  <ShieldCheck className="h-4 w-4" />
+                </div>
+                <div>
+                  <h2 className="text-sm font-bold text-slate-900">
+                    Phase 2 Validation (7 Hard Constraints)
+                  </h2>
+                  <p className="text-[11px] text-slate-500">
+                    Commit gate verifying CP-SAT output before updating committed state
+                  </p>
+                </div>
               </div>
-              <div className="divide-y divide-zinc-100">
+              <div className="divide-y divide-slate-100">
                 {(cpsat?.validation?.checks || []).map((c) => (
-                  <div key={c.id} className="px-5 py-2.5 flex items-start justify-between gap-2">
-                    <div>
-                      <div className="text-xs font-medium text-zinc-900">{c.label}</div>
-                      <div className="text-[11px] text-zinc-500">{c.detail}</div>
+                  <div key={c.id} className="px-5 py-3 flex items-start justify-between gap-2.5">
+                    <div className="flex items-start gap-2">
+                      {c.passed ? (
+                        <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0 mt-0.5" />
+                      ) : (
+                        <XCircle className="h-4 w-4 text-red-600 shrink-0 mt-0.5" />
+                      )}
+                      <div>
+                        <div className="text-xs font-semibold text-slate-900">{c.label}</div>
+                        <div className="text-[11px] text-slate-500">{c.detail}</div>
+                      </div>
                     </div>
                     <span
-                      className={`rounded px-2 py-0.5 font-mono text-[11px] font-semibold ${
+                      className={`rounded-md px-2 py-0.5 font-mono text-[10px] font-bold shrink-0 ${
                         c.passed
                           ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
                           : 'bg-red-50 text-red-700 border border-red-200'
@@ -870,43 +1001,49 @@ export default function Phase2Workspace() {
               </div>
             </section>
 
-            <section className="lg:col-span-7 rounded-lg border border-zinc-200 bg-white overflow-hidden">
-              <div className="border-b border-zinc-200 px-5 py-3.5">
-                <h2 className="text-sm font-semibold text-zinc-900">
+            <section className="lg:col-span-7 rounded-2xl border border-slate-200/90 bg-white shadow-xs overflow-hidden">
+              <div className="border-b border-slate-200/80 px-5 py-4 bg-slate-50/50">
+                <h2 className="text-sm font-bold text-slate-900">
                   Phase 2 Algorithm Comparison (State-Aware Greedy vs. CP-SAT)
                 </h2>
-                <p className="text-xs text-zinc-500 mt-0.5">
+                <p className="text-[11px] text-slate-500 mt-0.5">
                   Identical input, previous seating state, hard constraints, and objective definition.
                 </p>
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
-                  <thead className="bg-zinc-50 text-zinc-600 border-b border-zinc-200">
+                  <thead className="bg-slate-50/80 text-slate-500 border-b border-slate-200">
                     <tr>
-                      <th className="px-4 py-2 font-medium">Metric</th>
-                      <th className="px-4 py-2 font-medium font-mono">Greedy</th>
-                      <th className="px-4 py-2 font-medium font-mono">CP-SAT ({mode})</th>
+                      <th className="px-4 py-2.5 font-semibold">Metric</th>
+                      <th className="px-4 py-2.5 font-semibold font-mono">Greedy</th>
+                      <th className="px-4 py-2.5 font-semibold font-mono text-indigo-700">
+                        CP-SAT ({mode})
+                      </th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-zinc-100">
+                  <tbody className="divide-y divide-slate-100">
                     {[
-                      ['Solver status', fmt(greedy, (s) => s.status), fmt(cpsat, (s) => s.status)],
-                      ['Allocated guests', fmt(greedy, (s) => s.allocated_count), fmt(cpsat, (s) => s.allocated_count)],
-                      ['Unallocated guests', fmt(greedy, (s) => s.unallocated_guest_ids?.length), fmt(cpsat, (s) => s.unallocated_guest_ids?.length)],
-                      ['Hard violations', fmt(greedy, (s) => s.hard_violation_count), fmt(cpsat, (s) => s.hard_violation_count)],
-                      ['Existing guests relocated', fmt(greedy, (s) => s.breakdown?.guests_moved), fmt(cpsat, (s) => s.breakdown?.guests_moved)],
-                      ['Existing guests retained', fmt(greedy, (s) => s.breakdown?.guests_retained), fmt(cpsat, (s) => s.breakdown?.guests_retained)],
-                      ['Family splits', fmt(greedy, (s) => s.breakdown?.family_splits), fmt(cpsat, (s) => s.breakdown?.family_splits)],
-                      ['Elderly without heater', fmt(greedy, (s) => s.breakdown?.elderly_without_heater), fmt(cpsat, (s) => s.breakdown?.elderly_without_heater)],
-                      ['Total penalty', fmt(greedy, (s) => s.breakdown?.total_penalty), fmt(cpsat, (s) => s.breakdown?.total_penalty)],
-                      ['Execution time (ms)', fmt(greedy, (s) => s.solve_time_ms?.toFixed(2)), fmt(cpsat, (s) => s.solve_time_ms?.toFixed(2))],
-                      ['CP-SAT objective bound', '—', fmt(cpsat, (s) => s.objective_bound)],
-                      ['CP-SAT optimality gap', '—', fmt(cpsat, (s) => (s.optimality_gap != null ? `${(s.optimality_gap * 100).toFixed(2)}%` : '—'))],
-                    ].map(([label, gVal, cVal]) => (
-                      <tr key={label}>
-                        <td className="px-4 py-2 text-zinc-700 font-medium">{label}</td>
-                        <td className="px-4 py-2 font-mono text-zinc-800">{gVal}</td>
-                        <td className="px-4 py-2 font-mono font-semibold text-zinc-950">{cVal}</td>
+                      { label: 'Solver status', g: fmt(greedy, (s) => s.status), c: fmt(cpsat, (s) => s.status), isStatus: true },
+                      { label: 'Allocated guests', g: fmt(greedy, (s) => s.allocated_count), c: fmt(cpsat, (s) => s.allocated_count) },
+                      { label: 'Unallocated guests', g: fmt(greedy, (s) => s.unallocated_guest_ids?.length), c: fmt(cpsat, (s) => s.unallocated_guest_ids?.length) },
+                      { label: 'Hard violations', g: fmt(greedy, (s) => s.hard_violation_count), c: fmt(cpsat, (s) => s.hard_violation_count) },
+                      { label: 'Existing guests relocated', g: fmt(greedy, (s) => s.breakdown?.guests_moved), c: fmt(cpsat, (s) => s.breakdown?.guests_moved) },
+                      { label: 'Existing guests retained', g: fmt(greedy, (s) => s.breakdown?.guests_retained), c: fmt(cpsat, (s) => s.breakdown?.guests_retained) },
+                      { label: 'Family splits', g: fmt(greedy, (s) => s.breakdown?.family_splits), c: fmt(cpsat, (s) => s.breakdown?.family_splits) },
+                      { label: 'Elderly without heater', g: fmt(greedy, (s) => s.breakdown?.elderly_without_heater), c: fmt(cpsat, (s) => s.breakdown?.elderly_without_heater) },
+                      { label: 'Total penalty', g: fmt(greedy, (s) => s.breakdown?.total_penalty), c: fmt(cpsat, (s) => s.breakdown?.total_penalty) },
+                      { label: 'Execution time (ms)', g: fmt(greedy, (s) => s.solve_time_ms?.toFixed(2)), c: fmt(cpsat, (s) => s.solve_time_ms?.toFixed(2)) },
+                      { label: 'CP-SAT objective bound', g: '—', c: fmt(cpsat, (s) => s.objective_bound) },
+                      { label: 'CP-SAT optimality gap', g: '—', c: fmt(cpsat, (s) => (s.optimality_gap != null ? `${(s.optimality_gap * 100).toFixed(2)}%` : '—')) },
+                    ].map((row) => (
+                      <tr key={row.label} className="hover:bg-indigo-50/20 transition">
+                        <td className="px-4 py-2 text-slate-700 font-medium">{row.label}</td>
+                        <td className="px-4 py-2 font-mono text-slate-700">
+                          {row.isStatus ? <StatusBadge status={row.g} /> : row.g}
+                        </td>
+                        <td className="px-4 py-2 font-mono font-semibold text-slate-950">
+                          {row.isStatus ? <StatusBadge status={row.c} /> : row.c}
+                        </td>
                       </tr>
                     ))}
                   </tbody>

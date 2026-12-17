@@ -104,7 +104,9 @@ def solve_cpsat(
     model = cp_model.CpModel()
 
     # Decision variables: x[(guest_id, table_id)] in {0, 1} for active guests & eligible tables.
-    # Skipping cancelled guests, unavailable tables, and inaccessible tables directly encodes H3, H5, H7.
+    # Skipping cancelled guests, unavailable tables, inaccessible tables, and cold/draughty tables
+    # for grandparents directly encodes H3, H5, H7, and H_GP.
+    guest_map = problem.guest_map()
     x: dict[tuple[int, int], cp_model.IntVar] = {}
     eligible_tables_for_guest: dict[int, list[int]] = {}
     eligible_guests_for_table: dict[int, list[int]] = {t.id: [] for t in avail_tables}
@@ -112,7 +114,12 @@ def solve_cpsat(
     for g in active_guests:
         eligible_tids: list[int] = []
         for t in avail_tables:
-            if g.wheelchair and not t.accessible:
+            if g.wheelchair and (
+                not t.accessible
+                or (t.wheelchair_spots is not None and t.wheelchair_spots <= 0)
+            ):
+                continue
+            if g.grandparent and (not t.near_heater or not t.draught_free):
                 continue
             var = model.NewBoolVar(f"x_g{g.id}_t{t.id}")
             x[(g.id, t.id)] = var
@@ -125,11 +132,19 @@ def solve_cpsat(
         tids = eligible_tables_for_guest[g.id]
         model.AddExactlyOne(x[(g.id, tid)] for tid in tids)
 
-    # H2: Table capacity cannot be exceeded
+    # H2: Table physical space capacity cannot be exceeded (supports wheelchair extra clearance)
+    # H3b: Table physical wheelchair bay limits cannot be exceeded
     for t in avail_tables:
         gids = eligible_guests_for_table[t.id]
         if gids:
-            model.Add(sum(x[(gid, t.id)] for gid in gids) <= t.capacity)
+            model.Add(
+                sum(max(1, guest_map[gid].space_required) * x[(gid, t.id)] for gid in gids)
+                <= t.capacity
+            )
+            if t.wheelchair_spots is not None:
+                wc_gids = [gid for gid in gids if guest_map[gid].wheelchair]
+                if wc_gids:
+                    model.Add(sum(x[(gid, t.id)] for gid in wc_gids) <= t.wheelchair_spots)
 
     # H4: Conflicting active guests cannot share the same table
     for a, b in problem.symmetric_conflicts():
@@ -201,6 +216,15 @@ def solve_cpsat(
                         (weights.vip_distance * t.distance_from_stage)
                         * x[(g.id, t.id)]
                     )
+
+    # S5: Individual warm-table preferences (for any guest with prefers_warm=True)
+    if weights.warm_preference > 0:
+        for g in active_guests:
+            if not g.prefers_warm:
+                continue
+            for t in avail_tables:
+                if not t.near_heater and (g.id, t.id) in x:
+                    preference_terms.append(weights.warm_preference * x[(g.id, t.id)])
 
     has_previous_seating = len(movement_count_terms) > 0
     movement_expr = sum(movement_count_terms) if has_previous_seating else 0
@@ -287,6 +311,7 @@ def solve_cpsat(
                     tmp_breakdown.family_split_penalty
                     + tmp_breakdown.elderly_penalty
                     + tmp_breakdown.vip_penalty
+                    + tmp_breakdown.warm_pref_penalty
                 )
                 pref_bound = 0.0
                 final_status = "FEASIBLE"

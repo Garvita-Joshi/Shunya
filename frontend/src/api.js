@@ -57,15 +57,26 @@ export async function fetchPhase2Scenarios() {
   return res.json()
 }
 
-export async function initPhase2Session({ scenarioId, mode = 'lexicographic', timeLimitSeconds = 8.0 }) {
+export async function initPhase2Session({
+  scenarioId = null,
+  problem = null,
+  mode = 'lexicographic',
+  timeLimitSeconds = 8.0,
+}) {
+  const payload = {
+    mode,
+    time_limit_seconds: timeLimitSeconds,
+  }
+  if (problem) {
+    payload.problem = problem
+  } else if (scenarioId) {
+    payload.scenario_id = scenarioId
+  }
+
   const res = await fetch(`${PHASE2_BASE}/session/init`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      scenario_id: scenarioId,
-      mode,
-      time_limit_seconds: timeLimitSeconds,
-    }),
+    body: JSON.stringify(payload),
   })
   if (!res.ok) {
     const err = await res.json().catch(() => ({}))
@@ -108,6 +119,48 @@ export async function resetPhase2Session(sessionId, { mode = 'lexicographic', ti
   if (!res.ok) {
     const err = await res.json().catch(() => ({}))
     throw new Error(err.detail || `Failed to reset session (${res.status})`)
+  }
+  return res.json()
+}
+
+// ---------------------------------------------------------------------------
+// Custom Dataset Validation & Generation API
+// ---------------------------------------------------------------------------
+
+export async function generateCustomDataset({
+  name = '',
+  numGuests = 30,
+  numTables = 4,
+  tableCapacity = 10,
+  seed = 42,
+}) {
+  const res = await fetch('/api/datasets/generate', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      name,
+      num_guests: Number(numGuests),
+      num_tables: Number(numTables),
+      table_capacity: Number(tableCapacity),
+      seed: Number(seed),
+    }),
+  })
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}))
+    throw new Error(err.detail || `Failed to generate dataset (${res.status})`)
+  }
+  return res.json()
+}
+
+export async function validateCustomDataset(problem) {
+  const res = await fetch('/api/datasets/validate', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ problem }),
+  })
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}))
+    throw new Error(err.detail || `Dataset validation failed (${res.status})`)
   }
   return res.json()
 }

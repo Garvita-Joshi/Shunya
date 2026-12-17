@@ -346,11 +346,14 @@ def evaluate_solution(
                     f"H3b (Wheelchair Space): Table {t.id} has {wc_count} wheelchair guest(s), exceeding {t.wheelchair_spots} physical wheelchair spot(s)."
                 )
 
-    # H4: Guest conflicts (active guests only)
-    for a, b in problem.symmetric_conflicts():
+    # H4: Guest conflicts (active guests only, including graph strict_conflict edges)
+    all_conflicts = problem.symmetric_conflicts()
+    conflict_violations_count = 0
+    for a, b in all_conflicts:
         if a in assignments and b in assignments and assignments[a] == assignments[b]:
             ga = guest_map[a]
             gb = guest_map[b]
+            conflict_violations_count += 1
             violations.append(
                 f"H4 (Conflict): Guests {a} ({ga.name}) and {b} ({gb.name}) share Table {assignments[a]}."
             )
@@ -404,12 +407,56 @@ def evaluate_solution(
                 warm_pref_unmet += 1
     warm_pref_penalty = warm_pref_unmet * weights.warm_preference
 
+    # S6: Weighted Social Relationship Graph
+    resolved_rels, _, _ = problem.resolved_relationship_graph()
+    rel_scale = max(0, weights.relationship_scale)
+    relationship_penalty = 0
+    relationship_score = 0
+    pos_total = 0
+    pos_satisfied = 0
+    neg_total = 0
+    neg_avoided = 0
+    neg_violated = 0
+
+    for rel in resolved_rels:
+        if rel.is_hard_conflict:
+            continue
+        both_seated = rel.guest_a in assignments and rel.guest_b in assignments
+        same_table = both_seated and (assignments[rel.guest_a] == assignments[rel.guest_b])
+        eff_w = rel.effective_objective_weight * rel_scale
+
+        if rel.raw_weight > 0:
+            pos_total += 1
+            if same_table:
+                pos_satisfied += 1
+                relationship_score += eff_w
+        elif rel.raw_weight < 0:
+            neg_total += 1
+            if same_table:
+                neg_violated += 1
+                relationship_score += eff_w  # eff_w is negative here
+            elif both_seated:
+                neg_avoided += 1
+
+        if eff_w > 0 and not same_table:
+            relationship_penalty += eff_w
+        elif eff_w < 0 and same_table:
+            relationship_penalty += abs(eff_w)
+
+    strict_conflicts_total = len(all_conflicts)
+    strict_conflicts_respected = sum(
+        1
+        for (a, b) in all_conflicts
+        if a in assignments and b in assignments and assignments[a] != assignments[b]
+    )
+
     total_penalty = (
         family_split_penalty
         + elderly_penalty
         + movement_penalty
         + vip_penalty
         + warm_pref_penalty
+        + relationship_penalty
     )
     breakdown = ScoreBreakdown(
         total_penalty=total_penalty,
@@ -424,6 +471,15 @@ def evaluate_solution(
         guests_retained=guests_retained,
         warm_pref_unmet=warm_pref_unmet,
         warm_pref_penalty=warm_pref_penalty,
+        relationship_penalty=relationship_penalty,
+        relationship_score=relationship_score,
+        positive_relationships_satisfied=pos_satisfied,
+        positive_relationships_total=pos_total,
+        negative_relationships_avoided=neg_avoided,
+        negative_relationships_violated=neg_violated,
+        negative_relationships_total=neg_total,
+        strict_conflicts_respected=strict_conflicts_respected,
+        strict_conflicts_total=strict_conflicts_total,
     )
     return violations, breakdown
 

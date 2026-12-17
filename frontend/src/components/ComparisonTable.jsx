@@ -74,6 +74,25 @@ export default function ComparisonTable({ greedy, cpsat }) {
       lowerIsBetter: true,
     },
     {
+      label: 'Social relationship score',
+      greedy: fmt(greedy, (s) => (s.breakdown ? s.breakdown.relationship_score ?? 0 : '—')),
+      cpsat: fmt(cpsat, (s) => (s.breakdown ? s.breakdown.relationship_score ?? 0 : '—')),
+      higherIsBetter: true,
+    },
+    {
+      label: 'Positive social bonds satisfied',
+      greedy: fmt(greedy, (s) =>
+        s.breakdown
+          ? `${s.breakdown.positive_relationships_satisfied ?? 0}/${s.breakdown.positive_relationships_total ?? 0}`
+          : '—'
+      ),
+      cpsat: fmt(cpsat, (s) =>
+        s.breakdown
+          ? `${s.breakdown.positive_relationships_satisfied ?? 0}/${s.breakdown.positive_relationships_total ?? 0}`
+          : '—'
+      ),
+    },
+    {
       label: 'Total soft constraint penalty',
       greedy: fmt(greedy, (s) => (s.breakdown ? s.breakdown.total_penalty : '—')),
       cpsat: fmt(cpsat, (s) => (s.breakdown ? s.breakdown.total_penalty : '—')),
@@ -84,6 +103,13 @@ export default function ComparisonTable({ greedy, cpsat }) {
       label: 'Execution time (ms)',
       greedy: fmt(greedy, (s) => s.solve_time_ms.toFixed(2)),
       cpsat: fmt(cpsat, (s) => s.solve_time_ms.toFixed(2)),
+    },
+    {
+      label: 'Model size (vars / constraints)',
+      greedy: '—',
+      cpsat: fmt(cpsat, (s) =>
+        s.num_variables ? `${s.num_variables} / ${s.num_constraints}` : '—'
+      ),
     },
   ]
 
@@ -131,10 +157,9 @@ export default function ComparisonTable({ greedy, cpsat }) {
               const gNum = Number(r.greedy)
               const cNum = Number(r.cpsat)
               const cpsatWins =
-                r.lowerIsBetter &&
                 !Number.isNaN(gNum) &&
                 !Number.isNaN(cNum) &&
-                cNum < gNum
+                ((r.lowerIsBetter && cNum < gNum) || (r.higherIsBetter && cNum > gNum))
               return (
                 <tr
                   key={r.label}

@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from .models import Guest, SeatingProblem, SolverWeights, Table
+from .relationships import DEFAULT_RELATIONSHIP_WEIGHTS, RelationshipEdge, RelationshipGroup
 
 # Fixed default weights shared identically by Greedy and CP-SAT in Phase 1
 PHASE1_WEIGHTS = SolverWeights(
@@ -90,6 +91,14 @@ def normalize_phase1_problem(data: dict[str, Any]) -> SeatingProblem:
 
     raw_weights = data.get("weights") if isinstance(data.get("weights"), dict) else {}
     warm_pref_weight = int(raw_weights.get("warm_preference", PHASE1_WEIGHTS.warm_preference))
+    rel_scale = max(0, int(raw_weights.get("relationship_scale", 1)))
+
+    raw_type_weights = data.get("relationship_type_weights")
+    merged_type_weights = dict(DEFAULT_RELATIONSHIP_WEIGHTS)
+    if isinstance(raw_type_weights, dict):
+        for k, v in raw_type_weights.items():
+            if k in merged_type_weights and v is not None:
+                merged_type_weights[str(k)] = int(v)
 
     return SeatingProblem(
         name=str(data.get("name", "Custom Phase 1 Scenario")),
@@ -99,9 +108,17 @@ def normalize_phase1_problem(data: dict[str, Any]) -> SeatingProblem:
             guest_movement=0,
             vip_distance=0,
             warm_preference=warm_pref_weight,
+            relationship_scale=rel_scale,
         ),
         guests=guests,
         tables=tables,
+        relationships=[
+            RelationshipEdge.from_dict(r) for r in data.get("relationships", [])
+        ],
+        relationship_groups=[
+            RelationshipGroup.from_dict(rg) for rg in data.get("relationship_groups", [])
+        ],
+        relationship_type_weights=merged_type_weights,
     )
 
 

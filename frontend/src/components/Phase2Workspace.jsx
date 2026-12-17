@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   Database,
   Download,
+  HelpCircle,
   Lock,
   Plus,
   RefreshCw,
@@ -22,6 +23,8 @@ import {
   resetPhase2Session,
 } from '../api'
 import { downloadTextFile } from '../utils/datasetUtils'
+import GuestExplainDrawer from './GuestExplainDrawer'
+import SocialGraphPanel from './SocialGraphPanel'
 
 function StatusBadge({ status }) {
   if (!status || status === '—') return <span className="text-slate-400">—</span>
@@ -284,6 +287,8 @@ export default function Phase2Workspace({
   const [lastRolledBack, setLastRolledBack] = useState(false)
 
   const [selectedGuestId, setSelectedGuestId] = useState(null)
+  const [explainedGuestId, setExplainedGuestId] = useState(null)
+  const [beforeRelScore, setBeforeRelScore] = useState(null)
   const [selectedTableId, setSelectedTableId] = useState(null)
   const [guestSelectFilter, setGuestSelectFilter] = useState('')
   const [customArrivalCount, setCustomArrivalCount] = useState(50)
@@ -395,6 +400,7 @@ export default function Phase2Workspace({
       setProblem(res.problem)
       setBeforeAssignments(res.before_assignments)
       setAfterAssignments(res.after_assignments)
+      setBeforeRelScore(res.before_relationship_score ?? null)
       setGreedy(res.greedy)
       setCpsat(res.cpsat)
       setRelocatedIds(res.relocated_guest_ids || [])
@@ -979,6 +985,14 @@ export default function Phase2Workspace({
                     <UserMinus className="h-3.5 w-3.5" /> Cancel Guest
                   </button>
                 </div>
+                <button
+                  type="button"
+                  disabled={!selectedGuest}
+                  onClick={() => selectedGuest && setExplainedGuestId(selectedGuest.id)}
+                  className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#e5a3ba] bg-[#fdf0f5] px-2.5 py-1.5 text-xs font-semibold text-[#9f1d45] hover:bg-[#fae0ea] disabled:opacity-50 transition cursor-pointer"
+                >
+                  <HelpCircle className="h-3.5 w-3.5" /> Why this seat? / Simulate Table
+                </button>
               </div>
 
               {/* Table Actions */}
@@ -1106,18 +1120,37 @@ export default function Phase2Workspace({
             />
             <SeatingMiniGrid
               title="After Event (Current Committed Plan)"
-              subtitle="Green = Retained · Blue = New · Amber = Relocated"
+              subtitle="Green = Retained · Blue = New · Amber = Relocated (click guest for WHY)"
               tables={problem.tables}
               guests={problem.guests}
               assignments={afterAssignments}
               relocatedSet={relocatedSet}
               newSet={newSet}
               selectedGuestId={selectedGuestId}
-              onSelectGuest={setSelectedGuestId}
+              onSelectGuest={(gid) => {
+                setSelectedGuestId(gid)
+                setExplainedGuestId(gid)
+              }}
               selectedTableId={selectedTableId}
               onSelectTable={setSelectedTableId}
             />
           </div>
+
+          {/* Phase 4A Interactive Social Relationship Graph in Dynamic Session */}
+          <SocialGraphPanel
+            problem={problem}
+            assignments={afterAssignments}
+            greedyBreakdown={greedy?.breakdown || null}
+            cpsatBreakdown={cpsat?.breakdown || null}
+            beforeRelationshipScore={beforeRelScore}
+            onUpsertRelationship={(edgePayload) => sendEvent('upsert_relationship', edgePayload)}
+            onRemoveRelationship={(ga, gb) =>
+              sendEvent('remove_relationship', { guest_a: ga, guest_b: gb })
+            }
+            onUpsertGroup={(grpPayload) => sendEvent('upsert_relationship_group', grpPayload)}
+            onInspectGuest={(gid) => setExplainedGuestId(gid)}
+            disabled={loading}
+          />
 
           {/* 7-Constraint Independent Validation + Greedy vs CP-SAT Comparison */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
@@ -1206,6 +1239,7 @@ export default function Phase2Workspace({
                       { label: 'Existing guests retained', g: fmt(greedy, (s) => s.breakdown?.guests_retained), c: fmt(cpsat, (s) => s.breakdown?.guests_retained) },
                       { label: 'Family splits', g: fmt(greedy, (s) => s.breakdown?.family_splits), c: fmt(cpsat, (s) => s.breakdown?.family_splits) },
                       { label: 'Elderly without heater', g: fmt(greedy, (s) => s.breakdown?.elderly_without_heater), c: fmt(cpsat, (s) => s.breakdown?.elderly_without_heater) },
+                      { label: 'Social relationship score', g: fmt(greedy, (s) => s.breakdown?.relationship_score ?? 0), c: fmt(cpsat, (s) => s.breakdown?.relationship_score ?? 0) },
                       { label: 'Total penalty', g: fmt(greedy, (s) => s.breakdown?.total_penalty), c: fmt(cpsat, (s) => s.breakdown?.total_penalty) },
                       { label: 'Execution time (ms)', g: fmt(greedy, (s) => s.solve_time_ms?.toFixed(2)), c: fmt(cpsat, (s) => s.solve_time_ms?.toFixed(2)) },
                       { label: 'CP-SAT objective bound', g: '—', c: fmt(cpsat, (s) => s.objective_bound) },
@@ -1228,6 +1262,19 @@ export default function Phase2Workspace({
           </div>
         </>
       )}
+
+      {/* Phase 4A WHY Engine & Counterfactual Side Drawer for Phase 2 */}
+      <GuestExplainDrawer
+        isOpen={explainedGuestId !== null}
+        onClose={() => setExplainedGuestId(null)}
+        problem={problem}
+        assignments={afterAssignments}
+        guestId={explainedGuestId}
+        solverName="CP-SAT"
+        solverStatus={cpsat?.status || 'OPTIMAL'}
+        mode={mode}
+        onSelectGuest={(gid) => setExplainedGuestId(gid)}
+      />
     </div>
   )
 }

@@ -1,167 +1,97 @@
 # Team Handover Guide — Shaadi Seating Solver (Shunya)
 
-Hey teammate! This file explains **what has been built so far**, **how to run it**, and **what to do next** — written in plain, simple English with zero confusing jargon.
+Hey teammate! This file explains **everything built so far**, **how to run and test it**, and **what comes next** — written in super simple, plain English so anyone can jump right in.
 
 ---
 
 ## 1. Git Branch Rules (Read First!)
 
-- **Current branch:** `feat/phase2-dynamic-reallocation`
-- **Do NOT push directly to `main`!**
-- All Phase 2 work is safely on this branch. When the team finishes reviewing it, open a Pull Request (PR) on GitHub to merge it into `main`.
+- **Current branch:** `feat/phase4a-social-graph-why-engine`
+- **`main` branch is untouched!** Do **NOT** push directly to `main`.
+- When you are ready to merge, push this feature branch and open a Pull Request (PR) on GitHub into `main`.
 
 ---
 
-## 2. What Does This Project Do? (In 30 Seconds)
+## 2. What Does Shunya Do Now? (In Simple Words)
 
-Imagine an Indian wedding with up to **400 guests** and **44 tables (10 seats each)**:
-- Some guests use **wheelchairs** (must sit at accessible tables).
-- Some guests are **elderly** (prefer sitting near heaters).
-- **Families** want to sit together at the same table.
-- Some guests have **conflicts** (cannot sit at the same table).
-
-We built **two algorithms** to solve seating and compare them:
-1. **Greedy (Baseline):** Seats one guest at a time quickly. Fast, but often splits families or moves people unnecessarily.
-2. **Google OR-Tools CP-SAT (Main Engine):** Solves the whole wedding together like a math puzzle to find the best possible valid seating.
-
----
-
-## 3. What Was Done in Phase 1 vs. Phase 2
-
-### Phase 1 (Already Working & Untouched)
-- Basic static seating (assign everyone from scratch).
-- 4 must-follow rules (hard constraints): 1 seat per guest, don't exceed table size, wheelchair users on accessible tables, conflicting guests separated.
-- 2 preferences (soft constraints): keep families together, put elderly guests near heaters.
-- 7 ready-made test scenarios and a clean **Phase 1** tab in the UI.
-
-### Phase 2 (What Was Just Built on This Branch)
-Handles **real-life last-minute wedding chaos** without disturbing everyone who is already seated:
-- **3 new must-follow rules (now 7 hard constraints total):**
-  1. **Locked guests** must stay at their same table.
-  2. **Unavailable tables** (broken table, rain, etc.) cannot hold anyone.
-  3. **Cancelled guests** must be removed from the seating plan completely.
-- **Minimum guest movement:** When 1, 5, or 20 unexpected guests arrive, we try to seat them **without moving existing guests** (or moving as few people as possible).
-  - **Two modes you can pick in the UI:**
-    - **Lexicographic (Minimum Disruption First):** Step 1 finds the smallest possible number of people who must move. Step 2 improves family/heater comfort *without moving even 1 extra person*.
-    - **Weighted (All-in-One Score):** Combines everything into one score (`family split = 100`, `elderly without heater = 50`, `moving an existing guest = 200`). Might move 1 person if it fixes 3 family splits.
-- **Safety features built into the reallocation service:**
-  - **Independent checker:** Before saving any new plan, a separate validator checks all 7 hard rules (`PASS` or `FAIL`).
-  - **Automatic rollback (Undo on failure):** If a request is impossible (for example, adding 20 guests when only 4 seats are free, or disabling a table where a locked guest sits), the system **does not break the old seating plan**. It keeps the last valid plan safe AND warns you clearly that the new request failed.
-  - **No double-adding (Idempotency):** Every event has an `event_id`. If the same button click or API request is sent twice by mistake, the backend ignores the duplicate instead of adding the same guest twice.
-- **Scalability tests (10 to 400 guests):** We tested both solvers up to **400 guests across 44 tables**. On 400 guests, adding +1, +5, or +20 unexpected guests took **~0.9 to 1.3 seconds** with CP-SAT and moved **0 existing guests**!
-- **New Phase 2 tab in the website:** Click **Phase 2** at the top of the page to see Before vs. After tables, add unexpected guests, lock seats, cancel guests, mark tables unavailable, and compare Greedy vs. CP-SAT live.
+Think of Shunya in three layers:
+1. **Phase 1 (First Seating Plan):** Put every guest at a valid table from scratch while keeping families together, seating elderly guests near heaters, putting wheelchair users at accessible tables, and separating conflicting guests.
+2. **Phase 2 (Last-Minute Changes):** When unexpected guests arrive, someone cancels, a VIP seat is locked, or a table breaks during the wedding, fix the seating plan while **moving as few existing guests as possible** (with automatic undo/rollback if an impossible change is requested).
+3. **Phase 4A (Social Graph + "WHY" Explanations — NEW!):**
+   - **Social Relationship Graph:** Not just nuclear families anymore! Organisers can add friendships (`Close Friends +8`, `Colleagues +4`, `Extended Family +6`), dislikes (`Prefer to Avoid -5`, `Strong Dislike -10`), social circles (like *College Friends*), and hard conflicts (`Strict Conflict`). Both Greedy and CP-SAT use these weights!
+   - **"Why this seat?" (WHY Engine):** Click **any seated guest** on the floor plan or table cards! A side panel opens explaining in plain English why that table works for them (hard rules passed, family & friends seated with them, dislikes avoided).
+   - **"Why was I moved?":** If a guest had to move during Phase 2, Shunya runs a background math test to prove whether moving them was **100% unavoidable** (for example, their old table went offline) or an **optimisation trade-off** (moving 1 person saved a big family split).
+   - **"Why not another table?" (Counterfactual Simulator):** Inside the guest panel, pick any other table (like `Table 3`) and click **Simulate Table**. Shunya tests putting that guest at Table 3 on a separate copy *without messing up your real seating plan* and tells you whether it's blocked by a hard rule, possible immediately, or how many other guests would have to shift!
 
 ---
 
-## 4. How to Run Everything Locally (Copy-Paste Commands)
+## 3. How to Run Everything Locally (Copy-Paste Commands)
 
-Make sure you are inside the project folder (`Shunyan`):
+Run these inside the project folder (`/Users/garvita16/Desktop/Shunyan`):
 
-### Run the Website (Backend + UI together)
+### Start the Live Website (Backend + Jaipur UI together)
 ```bash
 .venv/bin/uvicorn backend.app:app --port 8000
 ```
-Then open **[http://127.0.0.1:8000](http://127.0.0.1:8000)** in your browser!
-- Use the **Phase 1** tab for basic static tests.
-- Use the **Phase 2** tab for dynamic arrivals, cancellations, locks, and offline tables.
+Open **[http://127.0.0.1:8000](http://127.0.0.1:8000)** in your browser!
 
-### If You Edit Any React Frontend Code
-Rebuild the UI so port `8000` shows your changes (or run the dev server):
+### Rebuild Frontend If You Edit React Files
 ```bash
-# Option A: Rebuild once for port 8000
 npm --prefix frontend run build
-
-# Option B: Live auto-reload on http://127.0.0.1:5173 (keep uvicorn running on 8000 too)
-npm --prefix frontend run dev
 ```
 
-### Run All 33 Automated Tests
+### Run All 51 Automated Tests
 ```bash
 .venv/bin/pytest -v
 ```
-*(All 33 tests should show `PASSED` in ~1.5 seconds.)*
+*(All 51 tests — Phase 1, Phase 2, 2000-guest scale, and Phase 4A — pass in ~10 seconds!)*
 
-### Run the 10–400 Guest Speed Benchmarks
+### Run the 20–400 Guest Social Graph Benchmarks
 ```bash
-.venv/bin/python benchmarks/run_benchmarks.py --runs 3 --time-limit 4.0
+.venv/bin/python benchmarks/run_phase4a_benchmarks.py
 ```
-*(Saves fresh results to `benchmarks/phase2_results.json`.)*
+*(Saves measured results to `benchmarks/phase4a_results.json`.)*
 
 ---
 
-## 5. Simple Map of Files Changed or Added in Phase 2
+## 4. Simple Map of New & Updated Files in Phase 4A
 
-### Python Brain (`src/shaadi_solver/`)
-- `models.py` — Data blueprints for `Guest`, `Table`, `SeatingProblem`, and `SeatingSolution`. Added `cancelled`, `is_new`, `guests_retained`, and CP-SAT score/gap info.
-- `validator.py` — The "referee" that checks solver answers independently (`PASS`/`FAIL` for all 7 rules) and calculates penalty scores.
-- `greedy_solver.py` — Updated Greedy so it tries to keep already-seated guests at their old table before seating new arrivals.
-- `cpsat_solver.py` — Updated CP-SAT to support both `weighted` and `lexicographic` (2-step minimum movement) modes, plus accurate optimality gap reporting.
-- `reallocation.py` *(NEW)* — The traffic controller for Phase 2 events (add guests, cancel, lock, disable table, add table). Handles duplicate-event protection, validation, saving, and rollback on failure.
-- `generator.py` — Creates fake realistic wedding datasets (10 to 400 guests) with fixed random seeds so everyone gets the same test results.
+### Python Backend (`src/shaadi_solver/` & `backend/`)
+- `src/shaadi_solver/relationships.py` *(NEW)* — Stores friendships, dislikes, and social groups cleanly without duplicate links or double-counting people who are already in the same `family_id`.
+- `src/shaadi_solver/explainer.py` *(NEW)* — The independent "WHY Engine" and "What-if Guest Moved to Table T" Counterfactual Simulator. Never touches or breaks your saved seating plan.
+- `src/shaadi_solver/cpsat_solver.py` — Added smart relationship variables (only 1 extra math variable per friendship/dislike, so 400 guests stays super lightweight!) and `forced_assignments` for counterfactual simulations.
+- `src/shaadi_solver/greedy_solver.py` & `validator.py` — Updated Greedy and the independent score calculator to use the exact same relationship rules as CP-SAT.
+- `src/shaadi_solver/reallocation.py` — Phase 2 live sessions can now add/edit/remove relationships on the fly and track before/after relationship scores.
+- `backend/app.py` — Added 5 new API routes (`/api/relationships/types`, `/api/relationships/graph`, `/api/relationships/demo-seed`, `/api/explain/guest`, `/api/explain/alternative`).
 
-### Web Server (`backend/`)
-- `app.py` — FastAPI server. Kept all Phase 1 URLs working and added 4 new Phase 2 URLs (listed below).
+### Jaipur-Themed Frontend (`frontend/src/`)
+- `components/SocialGraphPanel.jsx` *(NEW)* — Interactive circular social network (green = positive bonds, red = dislikes, dashed crimson = strict conflicts), search/family filter for big 400-guest weddings, form to add relationships/groups, and a **"Load Sample Social Ties"** button for quick demos.
+- `components/GuestExplainDrawer.jsx` *(NEW)* — Slide-out panel on the right when you click any seated guest, with tabs for **Why this seat?**, **Why was I moved?**, and **Why not another table?**.
+- `App.jsx`, `SeatingCanvas.jsx`, `ComparisonTable.jsx`, `Phase2Workspace.jsx` — Connected guest clicks, relationship scores, and the Jaipur Pink City theme (Image 9 Nimbu-Mirchi logo + Image 7 fixed background preserved).
 
-### Website UI (`frontend/`)
-- `src/App.jsx` — Added the **Phase 1 | Phase 2** switcher at the top. Phase 1 screen is untouched.
-- `src/components/Phase2Workspace.jsx` *(NEW)* — The Phase 2 screen with Before/After tables, colour-coded seats (Green = stayed, Blue = new, Amber = moved, Lock = locked, Grey = offline table), and comparison table.
-- `src/api.js` — Helper functions that send requests from React to FastAPI.
-
-### Tests, Benchmarks & Docs
-- `tests/test_phase2.py` *(NEW)* — 14 automated tests checking arrivals, cancellations, locks, table outages, rollbacks, duplicate events, and minimum movement.
-- `benchmarks/run_benchmarks.py` *(NEW)* — Script that times Greedy vs. CP-SAT from 10 up to 400 guests.
-- `docs/phase2_architecture.md` *(NEW)* — Detailed architecture diagram, math formulas, system design notes, and measured benchmark tables.
-- `README.md` — Updated project overview and commands.
+### New Docs (`docs/`)
+- `docs/SOCIAL_GRAPH_DESIGN.md` — How the sparse relationship graph & CP-SAT math work.
+- `docs/EXPLAINABLE_OPTIMISATION.md` — How the WHY Engine gives honest, verified explanations.
+- `docs/COUNTERFACTUAL_ENGINE.md` — How "Why not Table T?" tests alternative seats safely.
+- `docs/WHAT_IF_SIMULATION.md` — Ready-to-build blueprint for Phase 4B (multi-mode What-If Simulator & Infeasibility Fix Suggestions).
+- `docs/EXTENDED_SYSTEM_ARCHITECTURE.md` — Full architecture diagram, benchmark table (20–400 guests), and AWS Lambda Docker notes.
 
 ---
 
-## 6. Phase 2 API Endpoints (Simple Cheat Sheet)
+## 5. New Phase 4A API Cheat Sheet
 
-All Phase 1 endpoints (`/api/phase1/*`) still work exactly as before.
-
-1. **Get ready-made wedding scenarios (20, 50, 100, 400 guests):**
-   - `GET /api/phase2/scenarios`
-2. **Start a seating session (creates the first valid seating plan):**
-   - `POST /api/phase2/session/init`
-   - Body: `{"scenario_id": "p2_small_20", "mode": "lexicographic", "time_limit_seconds": 8.0}`
-   - Gives back a `session_id` + the initial seating plan.
-3. **Send a live wedding event (arrive, cancel, lock, disable table, add table):**
-   - `POST /api/phase2/session/{session_id}/event`
-   - Example body (add 5 unexpected guests):
-     ```json
-     {
-       "event_id": "click-001",
-       "event_type": "add_guests",
-       "payload": { "count": 5 },
-       "mode": "lexicographic"
-     }
-     ```
-   - Supported `event_type` values:
-     - `"add_guests"` (`{"count": 5}` or `{"guests": [...]}`)
-     - `"cancel_guest"` (`{"guest_id": 101}`)
-     - `"set_guest_lock"` (`{"guest_id": 101, "locked": true}`)
-     - `"set_table_availability"` (`{"table_id": 3, "available": false}`)
-     - `"add_table"` (`{"capacity": 10, "near_heater": true, "accessible": true}`)
-     - `"update_weights"` (`{"family_split": 100, "elderly_no_heater": 50, "guest_movement": 200}`)
-     - `"reoptimise"` (`{}`)
-   - Look at `committed` (`true`/`false`) and `rolled_back` (`true`/`false`) in the response to know if the change succeeded!
-4. **Reset back to the starting seating plan:**
-   - `POST /api/phase2/session/{session_id}/reset`
+1. `GET /api/relationships/types` — Lists all 9 relationship types and their default weights (`+10` down to `-10` + `strict_conflict`).
+2. `POST /api/relationships/graph` — Send `{ "problem": ..., "assignments": ... }` to get graph nodes, edges, density stats, and live compatibility scores.
+3. `POST /api/relationships/demo-seed` — Explicitly generates sample cross-family friendships & dislikes on a dataset for quick testing.
+4. `POST /api/explain/guest` — Send `{ "problem": ..., "assignments": ..., "guest_id": 101 }` to get `"Why this seat?"` (plus `"Why was I moved?"` if relocated).
+5. `POST /api/explain/alternative` — Send `{ "problem": ..., "assignments": ..., "guest_id": 101, "target_table_id": 3 }` to simulate forcing Guest 101 to Table 3 without changing saved state.
 
 ---
 
-## 7. Good Things to Know (Current Limitations)
+## 6. What the Next Teammate Should Build Next (Phase 4B)
 
-- **Sessions reset if you restart the server:** Right now active sessions are kept in Python memory (no database yet). That is completely normal for Phase 2.
-- **400 guests from scratch takes a few seconds:** Solving 400 guests from zero with a 4-second cap stops at `FEASIBLE` (still gets penalty `150` vs. Greedy's `8900`!). Once seated, dynamic updates on 400 guests finish in **~1 second** with proven `OPTIMAL`.
-- **Greedy is only a baseline:** If Greedy fails or moves extra people, don't assume the wedding is impossible — check CP-SAT.
-
----
-
-## 8. Checklist for the Next Developer (What To Do Next)
-
-1. Pull this branch (`git checkout feat/phase2-dynamic-reallocation`).
-2. Run `.venv/bin/pytest -v` to confirm all 33 tests pass on your machine.
-3. Start the server (`.venv/bin/uvicorn backend.app:app --port 8000`) and play with the **Phase 2** tab at `http://127.0.0.1:8000`.
-4. Open a Pull Request on GitHub from `feat/phase2-dynamic-reallocation` → `main` once the team reviews it.
-5. **For Phase 3 (AWS Deployment):** Package the Python solver + FastAPI into a Docker container for AWS Lambda (needed because `ortools` uses native C++ libraries), connect API Gateway, and optionally save sessions in DynamoDB if needed across multiple Lambda instances.
+1. Checkout `feat/phase4a-social-graph-why-engine` and run `.venv/bin/pytest -v` (51 passing tests).
+2. Read `docs/WHAT_IF_SIMULATION.md`.
+3. Build **Phase 4B**:
+   - **What-If Scenario Simulator UI & endpoint:** Run *Minimum Disruption*, *Social Compatibility*, and *Balanced* modes side-by-side on a temporary copy, compare trade-offs, and let the organiser click **Apply Scenario** when happy.
+   - **Verified Infeasibility Recommendations:** When CP-SAT says `INFEASIBLE`, test candidate fixes automatically (like *"Add 1 accessible table"* or *"Unlock Guest #104"*) before recommending them.

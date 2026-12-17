@@ -28,6 +28,7 @@ export default function SeatingCanvas({
   cpsat,
   activeView,
   onSelectView,
+  onInspectGuest,
 }) {
   const [hoveredGuest, setHoveredGuest] = useState(null)
   const [highlightedFamily, setHighlightedFamily] = useState(null)
@@ -169,7 +170,7 @@ export default function SeatingCanvas({
               Royal Darbar Seating Floor Plan
             </h2>
             <p className="text-[11px] text-[#7c5647] mt-0.5">
-              Colour-coded by family group. Hover any seat to highlight relatives and conflicts.
+              Colour-coded by family group. Hover any seat to highlight relatives; <strong>click any guest</strong> for &ldquo;Why this seat?&rdquo; &amp; counterfactuals.
             </p>
           </div>
         </div>
@@ -493,6 +494,9 @@ export default function SeatingCanvas({
                               guest && setHoveredGuest({ ...guest, tableId: table.id })
                             }
                             onMouseLeave={() => setHoveredGuest(null)}
+                            onClick={() =>
+                              guest && onInspectGuest && onInspectGuest(guest.id)
+                            }
                           >
                             {isSameFamily && (
                               <circle
@@ -663,11 +667,12 @@ export default function SeatingCanvas({
                             type="button"
                             onMouseEnter={() => setHoveredGuest({ ...g, tableId: table.id })}
                             onMouseLeave={() => setHoveredGuest(null)}
+                            onClick={() => onInspectGuest && onInspectGuest(g.id)}
                             style={{
                               borderColor: isConflict ? '#dc2626' : color,
                               opacity: isDimmed && !isConflict ? 0.35 : 1,
                             }}
-                            className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium bg-white text-slate-800 hover:shadow-xs transition ${
+                            className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium bg-white text-slate-800 hover:shadow-xs transition cursor-pointer ${
                               isConflict ? 'ring-2 ring-red-400 bg-red-50' : ''
                             }`}
                           >
@@ -744,7 +749,7 @@ export default function SeatingCanvas({
               </>
             ) : (
               <span className="text-slate-500">
-                Hover over any seat to view guest details, highlight their family group, and spot conflicts.
+                Hover over any seat to view guest details, or <strong>click any seated guest</strong> to open the WHY Engine &amp; Counterfactual Simulator.
               </span>
             )}
           </div>

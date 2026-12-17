@@ -1,0 +1,223 @@
+{
+  "static_scales": [
+    {
+      "guests": 20,
+      "tables": 3,
+      "table_capacity": 8,
+      "sparse_relationship_edges": 17,
+      "max_dense_pairs": 190,
+      "base_no_graph_cpsat": {
+        "status": "OPTIMAL",
+        "solve_time_ms": 9.02,
+        "num_variables": 74,
+        "num_constraints": 80,
+        "total_penalty": 200
+      },
+      "relationship_greedy": {
+        "status": "FEASIBLE",
+        "feasible": true,
+        "solve_time_ms": 0.34,
+        "total_penalty": 484,
+        "relationship_score": 20,
+        "positive_satisfied": "3/17",
+        "negative_avoided": "0/0",
+        "family_splits": 4
+      },
+      "relationship_cpsat": {
+        "status": "OPTIMAL",
+        "feasible": true,
+        "solve_time_ms": 9.9,
+        "num_variables": 91,
+        "num_constraints": 168,
+        "total_penalty": 246,
+        "relationship_score": 58,
+        "positive_satisfied": "9/17",
+        "negative_avoided": "0/0",
+        "family_splits": 2,
+        "optimality_gap": 0.0
+      },
+      "counterfactual_query": {
+        "classification": "INVALID_HARD_CONSTRAINT",
+        "solve_time_ms": 0.0
+      }
+    },
+    {
+      "guests": 50,
+      "tables": 6,
+      "table_capacity": 10,
+      "sparse_relationship_edges": 39,
+      "max_dense_pairs": 1225,
+      "base_no_graph_cpsat": {
+        "status": "OPTIMAL",
+        "solve_time_ms": 24.81,
+        "num_variables": 387,
+        "num_constraints": 401,
+        "total_penalty": 50
+      },
+      "relationship_greedy": {
+        "status": "FEASIBLE",
+        "feasible": true,
+        "solve_time_ms": 0.8,
+        "total_penalty": 1444,
+        "relationship_score": 26,
+        "positive_satisfied": "6/32",
+        "negative_avoided": "7/7",
+        "family_splits": 13
+      },
+      "relationship_cpsat": {
+        "status": "OPTIMAL",
+        "feasible": true,
+        "solve_time_ms": 123.2,
+        "num_variables": 426,
+        "num_constraints": 811,
+        "total_penalty": 172,
+        "relationship_score": 48,
+        "positive_satisfied": "8/32",
+        "negative_avoided": "7/7",
+        "family_splits": 0,
+        "optimality_gap": 0.0
+      },
+      "counterfactual_query": {
+        "classification": "EQUALLY_GOOD_ALTERNATIVE",
+        "solve_time_ms": 91.06
+      }
+    },
+    {
+      "guests": 100,
+      "tables": 11,
+      "table_capacity": 10,
+      "sparse_relationship_edges": 79,
+      "max_dense_pairs": 4950,
+      "base_no_graph_cpsat": {
+        "status": "OPTIMAL",
+        "solve_time_ms": 1010.04,
+        "num_variables": 1420,
+        "num_constraints": 1333,
+        "total_penalty": 100
+      },
+      "relationship_greedy": {
+        "status": "FEASIBLE",
+        "feasible": true,
+        "solve_time_ms": 2.08,
+        "total_penalty": 3116,
+        "relationship_score": 42,
+        "positive_satisfied": "7/66",
+        "negative_avoided": "13/13",
+        "family_splits": 28
+      },
+      "relationship_cpsat": {
+        "status": "FEASIBLE",
+        "feasible": true,
+        "solve_time_ms": 6072.11,
+        "num_variables": 1499,
+        "num_constraints": 2920,
+        "total_penalty": 402,
+        "relationship_score": 106,
+        "positive_satisfied": "20/66",
+        "negative_avoided": "13/13",
+        "family_splits": 0,
+        "optimality_gap": 0.5522
+      },
+      "counterfactual_query": {
+        "classification": "FEASIBLE_WORSE_OBJECTIVE",
+        "solve_time_ms": 3038.22
+      }
+    },
+    {
+      "guests": 200,
+      "tables": 22,
+      "table_capacity": 10,
+      "sparse_relationship_edges": 134,
+      "max_dense_pairs": 19900,
+      "base_no_graph_cpsat": {
+        "status": "OPTIMAL",
+        "solve_time_ms": 92.94,
+        "num_variables": 5452,
+        "num_constraints": 4904,
+        "total_penalty": 0
+      },
+      "relationship_greedy": {
+        "status": "FEASIBLE",
+        "feasible": true,
+        "solve_time_ms": 4.15,
+        "total_penalty": 5412,
+        "relationship_score": 50,
+        "positive_satisfied": "8/115",
+        "negative_avoided": "19/19",
+        "family_splits": 48
+      },
+      "relationship_cpsat": {
+        "status": "FEASIBLE",
+        "feasible": true,
+        "solve_time_ms": 6090.73,
+        "num_variables": 5586,
+        "num_constraints": 10206,
+        "total_penalty": 510,
+        "relationship_score": 152,
+        "positive_satisfied": "23/115",
+        "negative_avoided": "19/19",
+        "family_splits": 0,
+        "optimality_gap": 1.0
+      },
+      "counterfactual_query": {
+        "classification": "FEASIBLE_WORSE_OBJECTIVE",
+        "solve_time_ms": 3094.25
+      }
+    },
+    {
+      "guests": 400,
+      "tables": 44,
+      "table_capacity": 10,
+      "sparse_relationship_edges": 244,
+      "max_dense_pairs": 79800,
+      "base_no_graph_cpsat": {
+        "status": "OPTIMAL",
+        "solve_time_ms": 384.5,
+        "num_variables": 21815,
+        "num_constraints": 18640,
+        "total_penalty": 0
+      },
+      "relationship_greedy": {
+        "status": "FEASIBLE",
+        "feasible": true,
+        "solve_time_ms": 11.53,
+        "total_penalty": 10416,
+        "relationship_score": 52,
+        "positive_satisfied": "10/199",
+        "negative_avoided": "45/45",
+        "family_splits": 93
+      },
+      "relationship_cpsat": {
+        "status": "FEASIBLE",
+        "feasible": true,
+        "solve_time_ms": 6511.45,
+        "num_variables": 22059,
+        "num_constraints": 37604,
+        "total_penalty": 880,
+        "relationship_score": 288,
+        "positive_satisfied": "42/199",
+        "negative_avoided": "45/45",
+        "family_splits": 0,
+        "optimality_gap": 1.0
+      },
+      "counterfactual_query": {
+        "classification": "FEASIBLE_WORSE_OBJECTIVE",
+        "solve_time_ms": 3380.37
+      }
+    }
+  ],
+  "dynamic_reallocation_400_plus_5": {
+    "initial_guests": 400,
+    "added_guests": 5,
+    "committed": true,
+    "cpsat_status": "OPTIMAL",
+    "cpsat_time_ms": 580.15,
+    "guests_relocated": 0,
+    "guests_retained": 400,
+    "before_relationship_score": 236,
+    "after_relationship_score": 236,
+    "greedy_relocated": 3,
+    "greedy_penalty": 1982,
+    "cpsat_penalty": 1082
+  }
+}

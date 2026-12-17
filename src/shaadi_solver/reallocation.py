@@ -11,7 +11,8 @@ from .cpsat_solver import solve_cpsat
 from .generator import create_unexpected_guests
 from .greedy_solver import solve_greedy
 from .models import DiagnosticIssue, Guest, SeatingProblem, SeatingSolution, SolverWeights, Table
-from .validator import validate_hard_constraints
+from .relationships import RelationshipEdge, RelationshipGroup
+from .validator import evaluate_solution, validate_hard_constraints
 
 PHASE2_DEFAULT_WEIGHTS = SolverWeights(
     family_split=100,
@@ -68,6 +69,8 @@ class ReallocationResult:
     added_guest_ids: list[int] = field(default_factory=list)
     relocated_guest_ids: list[int] = field(default_factory=list)
     retained_guest_ids: list[int] = field(default_factory=list)
+    before_relationship_score: int = 0
+    after_relationship_score: int = 0
     diagnostics: list[DiagnosticIssue] = field(default_factory=list)
     unresolved_events: list[dict[str, Any]] = field(default_factory=list)
 
@@ -87,6 +90,8 @@ class ReallocationResult:
             "after_assignments": {
                 str(k): v for k, v in sorted(self.after_assignments.items())
             },
+            "before_relationship_score": self.before_relationship_score,
+            "after_relationship_score": self.after_relationship_score,
             "problem": self.committed_problem.to_dict(),
             "greedy": self.greedy,
             "cpsat": self.cpsat,
@@ -239,10 +244,14 @@ class ReallocationService:
                 added_guest_ids=list(cached["added_guest_ids"]),
                 relocated_guest_ids=list(cached["relocated_guest_ids"]),
                 retained_guest_ids=list(cached["retained_guest_ids"]),
+                before_relationship_score=int(cached.get("before_relationship_score", 0)),
+                after_relationship_score=int(cached.get("after_relationship_score", 0)),
                 unresolved_events=list(session.unresolved_events),
             )
 
         before_assignments = dict(session.assignments)
+        _, before_breakdown = evaluate_solution(session.problem, before_assignments)
+        before_rel_score = before_breakdown.relationship_score
 
         # 2. Copy-on-write candidate state (snapshot current valid seating into previous_table)
         candidate = copy.deepcopy(session.problem)
@@ -297,6 +306,21 @@ class ReallocationService:
             if mutation_error is None:
                 candidate.guests.extend(new_guest_objs)
                 added_guest_ids = [g.id for g in new_guest_objs]
+                raw_rels = payload.get("relationships")
+                if isinstance(raw_rels, list):
+                    known_ids = {g.id for g in candidate.guests}
+                    for rr in raw_rels:
+                        edge = RelationshipEdge.from_dict(rr)
+                        if (
+                            edge.guest_a != edge.guest_b
+                            and edge.guest_a in known_ids
+                            and edge.guest_b in known_ids
+                        ):
+                            pair = edge.canonical_pair()
+                            candidate.relationships = [
+                                r for r in candidate.relationships if r.canonical_pair() != pair
+                            ]
+                            candidate.relationships.append(edge)
 
         elif etype == "cancel_guest":
             gid = int(payload["guest_id"])
@@ -371,7 +395,58 @@ class ReallocationService:
                     payload.get("guest_movement", candidate.weights.guest_movement)
                 ),
                 vip_distance=int(payload.get("vip_distance", candidate.weights.vip_distance)),
+                warm_preference=int(
+                    payload.get("warm_preference", candidate.weights.warm_preference)
+                ),
+                relationship_scale=int(
+                    payload.get("relationship_scale", candidate.weights.relationship_scale)
+                ),
             )
+
+        elif etype == "upsert_relationship":
+            rel_data = dict(payload.get("relationship", payload))
+            edge = RelationshipEdge.from_dict(rel_data)
+            known_ids = {g.id for g in candidate.guests}
+            if edge.guest_a == edge.guest_b:
+                mutation_error = DiagnosticIssue(
+                    code="SELF_RELATIONSHIP",
+                    message=f"Guest {edge.guest_a} cannot have a relationship edge with themselves.",
+                    suggestion="Select two distinct guests.",
+                )
+            elif edge.guest_a not in known_ids or edge.guest_b not in known_ids:
+                mutation_error = DiagnosticIssue(
+                    code="UNKNOWN_GUEST",
+                    message="One or both guests in the relationship do not exist in the seating plan.",
+                    suggestion="Select existing guest IDs.",
+                )
+            else:
+                pair = edge.canonical_pair()
+                candidate.relationships = [
+                    r for r in candidate.relationships if r.canonical_pair() != pair
+                ]
+                candidate.relationships.append(edge)
+
+        elif etype == "remove_relationship":
+            ga = int(payload["guest_a"])
+            gb = int(payload["guest_b"])
+            pair = (ga, gb) if ga <= gb else (gb, ga)
+            candidate.relationships = [
+                r for r in candidate.relationships if r.canonical_pair() != pair
+            ]
+
+        elif etype == "upsert_relationship_group":
+            grp_data = dict(payload.get("group", payload))
+            grp = RelationshipGroup.from_dict(grp_data)
+            candidate.relationship_groups = [
+                g for g in candidate.relationship_groups if g.id != grp.id
+            ]
+            candidate.relationship_groups.append(grp)
+
+        elif etype == "remove_relationship_group":
+            gid_str = str(payload["group_id"])
+            candidate.relationship_groups = [
+                g for g in candidate.relationship_groups if g.id != gid_str
+            ]
 
         elif etype == "reoptimise":
             pass
@@ -380,7 +455,11 @@ class ReallocationService:
             mutation_error = DiagnosticIssue(
                 code="UNSUPPORTED_EVENT",
                 message=f"Unsupported event type: '{etype}'.",
-                suggestion="Use one of add_guests, cancel_guest, set_table_availability, add_table, set_guest_lock, update_weights, reoptimise.",
+                suggestion=(
+                    "Use one of add_guests, cancel_guest, set_table_availability, add_table, "
+                    "set_guest_lock, update_weights, upsert_relationship, remove_relationship, "
+                    "upsert_relationship_group, remove_relationship_group, reoptimise."
+                ),
             )
 
         if mutation_error is not None:
@@ -404,6 +483,8 @@ class ReallocationService:
                 before_assignments=before_assignments,
                 after_assignments=before_assignments,
                 committed_problem=copy.deepcopy(session.problem),
+                before_relationship_score=before_rel_score,
+                after_relationship_score=before_rel_score,
                 diagnostics=[mutation_error],
                 unresolved_events=list(session.unresolved_events),
             )
@@ -462,6 +543,8 @@ class ReallocationService:
                 greedy=greedy_payload,
                 cpsat=cpsat_payload,
                 added_guest_ids=added_guest_ids,
+                before_relationship_score=before_rel_score,
+                after_relationship_score=before_rel_score,
                 diagnostics=diags,
                 unresolved_events=list(session.unresolved_events),
             )
@@ -490,6 +573,7 @@ class ReallocationService:
             }
         )
 
+        after_rel_score = cpsat_sol.breakdown.relationship_score
         # Cache committed result for idempotent replay
         session.applied_events[event.event_id] = {
             "before_assignments": before_assignments,
@@ -499,6 +583,8 @@ class ReallocationService:
             "added_guest_ids": list(added_guest_ids),
             "relocated_guest_ids": list(relocated_ids),
             "retained_guest_ids": list(retained_ids),
+            "before_relationship_score": before_rel_score,
+            "after_relationship_score": after_rel_score,
         }
 
         return ReallocationResult(
@@ -521,5 +607,7 @@ class ReallocationService:
             added_guest_ids=added_guest_ids,
             relocated_guest_ids=relocated_ids,
             retained_guest_ids=retained_ids,
+            before_relationship_score=before_rel_score,
+            after_relationship_score=after_rel_score,
             unresolved_events=list(session.unresolved_events),
         )

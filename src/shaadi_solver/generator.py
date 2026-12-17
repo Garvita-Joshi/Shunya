@@ -5,6 +5,7 @@ from __future__ import annotations
 import random
 
 from .models import Guest, SeatingProblem, SolverWeights, Table
+from .relationships import RelationshipEdge, RelationshipGroup
 
 SURNAMES = [
     "Sharma", "Verma", "Kapoor", "Mehta", "Gupta", "Patel", "Nair", "Joshi",
@@ -23,12 +24,106 @@ FIRST_NAMES = [
 ELDER_PREFIXES = ["Dadi", "Dada", "Nani", "Nana", "Buaji", "Chacha", "Chachi", "Mausaji", "Mausiji", "Tauji"]
 
 
+def generate_social_relationships(
+    guests: list[Guest],
+    seed: int = 42,
+) -> tuple[list[RelationshipEdge], list[RelationshipGroup]]:
+    """Generate realistic sparse cross-family social ties for synthetic benchmarks and opt-in demos."""
+    rng = random.Random(seed + 7919)
+    active = [g for g in guests if not g.cancelled]
+    if len(active) < 4:
+        return [], []
+
+    existing_conflicts: set[tuple[int, int]] = set()
+    for g in active:
+        for cid in g.conflicts:
+            pair = (min(g.id, cid), max(g.id, cid))
+            existing_conflicts.add(pair)
+
+    edges: list[RelationshipEdge] = []
+    used_pairs: set[tuple[int, int]] = set(existing_conflicts)
+
+    # Create 1-3 small friend/colleague circles (size 3..4) across different families
+    groups: list[RelationshipGroup] = []
+    num_groups = max(1, min(4, len(active) // 25))
+    pool = list(active)
+    rng.shuffle(pool)
+    cursor = 0
+    group_Specs = [
+        ("GRP_COLLEGE", "College Batchmates", "close_friends"),
+        ("GRP_OFFICE", "Work Colleagues", "colleagues"),
+        ("GRP_COUSINS", "Cousin Circle", "extended_family"),
+        ("GRP_NEIGHBOURS", "Jaipur Neighbours", "acquaintances"),
+    ]
+    for idx in range(num_groups):
+        gid_str, g_name, g_type = group_Specs[idx % len(group_Specs)]
+        members: list[int] = []
+        seen_fams: set[str] = set()
+        while cursor < len(pool) and len(members) < 4:
+            cand = pool[cursor]
+            cursor += 1
+            if cand.family_id and cand.family_id in seen_fams:
+                continue
+            if any((min(cand.id, m), max(cand.id, m)) in existing_conflicts for m in members):
+                continue
+            members.append(cand.id)
+            if cand.family_id:
+                seen_fams.add(cand.family_id)
+        if len(members) >= 3:
+            groups.append(
+                RelationshipGroup(
+                    id=f"{gid_str}_{idx + 1}",
+                    name=g_name if idx == 0 else f"{g_name} {idx + 1}",
+                    relationship_type=g_type,
+                    member_ids=members,
+                )
+            )
+            for i in range(len(members)):
+                for j in range(i + 1, len(members)):
+                    used_pairs.add((min(members[i], members[j]), max(members[i], members[j])))
+
+    # Add sparse pairwise edges (~0.6 edges per guest: positive ties & soft dislikes)
+    target_edges = max(3, int(len(active) * 0.55))
+    weighted_types = [
+        ("close_friends", 0.30),
+        ("extended_family", 0.22),
+        ("colleagues", 0.18),
+        ("acquaintances", 0.10),
+        ("prefer_to_avoid", 0.12),
+        ("strong_dislike", 0.08),
+    ]
+    rel_names = [t for t, _ in weighted_types]
+    rel_probs = [p for _, p in weighted_types]
+
+    attempts = 0
+    while len(edges) < target_edges and attempts < target_edges * 12:
+        attempts += 1
+        ga, gb = rng.sample(active, 2)
+        if ga.family_id and ga.family_id == gb.family_id:
+            continue
+        pair = (min(ga.id, gb.id), max(ga.id, gb.id))
+        if pair in used_pairs:
+            continue
+        used_pairs.add(pair)
+        rtype = rng.choices(rel_names, weights=rel_probs, k=1)[0]
+        edges.append(
+            RelationshipEdge(
+                guest_a=pair[0],
+                guest_b=pair[1],
+                relationship_type=rtype,
+            )
+        )
+
+    return edges, groups
+
+
 def generate_wedding_scenario(
     num_guests: int = 50,
     num_tables: int = 6,
     table_capacity: int = 10,
     seed: int = 42,
     name: str = "",
+    include_relationships: bool = False,
 ) -> SeatingProblem:
     """Generate a deterministic, realistic Indian wedding seating scenario."""
     rng = random.Random(seed)
@@ -119,6 +214,11 @@ def generate_wedding_scenario(
         ga.conflicts.append(gb.id)
         gb.conflicts.append(ga.id)
 
+    relationships: list[RelationshipEdge] = []
+    relationship_groups: list[RelationshipGroup] = []
+    if include_relationships:
+        relationships, relationship_groups = generate_social_relationships(guests, seed=seed)
+
     return SeatingProblem(
         name=name or f"Synthetic Shaadi ({num_guests} guests, {num_tables} tables)",
         weights=SolverWeights(
@@ -129,6 +229,8 @@ def generate_wedding_scenario(
         ),
         guests=guests,
         tables=tables,
+        relationships=relationships,
+        relationship_groups=relationship_groups,
     )
 
 

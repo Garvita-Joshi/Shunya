@@ -21,9 +21,11 @@ import {
 } from './api'
 import ComparisonTable from './components/ComparisonTable'
 import DatasetModal from './components/DatasetModal'
+import GuestExplainDrawer from './components/GuestExplainDrawer'
 import InputEditor from './components/InputEditor'
 import Phase2Workspace from './components/Phase2Workspace'
 import SeatingCanvas from './components/SeatingCanvas'
+import SocialGraphPanel from './components/SocialGraphPanel'
 import ValidationPanel from './components/ValidationPanel'
 import {
   loadSavedCustomDatasets,
@@ -51,6 +53,7 @@ export default function App() {
   const [error, setError] = useState(null)
   const [toast, setToast] = useState(null)
   const [isDatasetModalOpen, setIsDatasetModalOpen] = useState(false)
+  const [explainedGuestId, setExplainedGuestId] = useState(null)
 
   // Used to hand off a newly uploaded/selected dataset directly into Phase 2
   const [pendingPhase2Dataset, setPendingPhase2Dataset] = useState(null)
@@ -736,6 +739,20 @@ export default function App() {
                 cpsat={cpsatResult}
                 activeView={activeView}
                 onSelectView={setActiveView}
+                onInspectGuest={(gid) => setExplainedGuestId(gid)}
+              />
+            )}
+
+            {/* 2b. Phase 4A Interactive Social Relationship Graph */}
+            {problem && (
+              <SocialGraphPanel
+                problem={problem}
+                assignments={(activeView === 'cpsat' ? cpsatResult : greedyResult)?.assignments || null}
+                greedyBreakdown={greedyResult?.breakdown || null}
+                cpsatBreakdown={cpsatResult?.breakdown || null}
+                onReplaceProblem={handleProblemChange}
+                onInspectGuest={(gid) => setExplainedGuestId(gid)}
+                disabled={runningAction !== null}
               />
             )}
 
@@ -817,6 +834,19 @@ export default function App() {
         onClose={() => setIsDatasetModalOpen(false)}
         activePhase={phaseTab}
         onLoadDataset={handleLoadNewDataset}
+      />
+
+      {/* Phase 4A WHY Engine & Counterfactual Side Drawer */}
+      <GuestExplainDrawer
+        isOpen={explainedGuestId !== null && phaseTab === 'phase1'}
+        onClose={() => setExplainedGuestId(null)}
+        problem={problem}
+        assignments={(activeView === 'cpsat' ? cpsatResult : greedyResult)?.assignments || {}}
+        guestId={explainedGuestId}
+        solverName={activeView === 'cpsat' ? 'CP-SAT' : 'Greedy'}
+        solverStatus={(activeView === 'cpsat' ? cpsatResult : greedyResult)?.status || 'UNKNOWN'}
+        mode="weighted"
+        onSelectGuest={(gid) => setExplainedGuestId(gid)}
       />
     </div>
   )

@@ -16,11 +16,18 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT_DIR / "src"))
 
 from shaadi_solver import (  # noqa: E402
+    DEFAULT_RELATIONSHIP_WEIGHTS,
     PHASE2_DEFAULT_WEIGHTS,
+    RELATIONSHIP_LABELS,
+    RELATIONSHIP_TYPES,
     ReallocationEvent,
     ReallocationService,
     SeatingProblem,
     SeatingSolution,
+    build_relationship_graph_payload,
+    explain_alternative_table,
+    explain_guest_seat,
+    explain_relocated_guest,
     solve_cpsat,
     solve_greedy,
     validate_and_diagnose,
@@ -28,6 +35,7 @@ from shaadi_solver import (  # noqa: E402
 )
 from shaadi_solver.generator import (  # noqa: E402
     create_unexpected_guests,
+    generate_social_relationships,
     generate_wedding_scenario,
 )
 from shaadi_solver.phase1_scenarios import (  # noqa: E402
@@ -40,8 +48,8 @@ DATA_DIR = ROOT_DIR / "data"
 
 app = FastAPI(
     title="Shaadi Seating Solver API",
-    description="Constraint Optimisation Engine (Google OR-Tools CP-SAT + Greedy Baseline)",
-    version="0.2.0",
+    description="Intelligent Explainable Constraint Optimisation Engine (OR-Tools CP-SAT + Greedy Baseline)",
+    version="0.4.0",
 )
 
 app.add_middleware(
@@ -287,6 +295,7 @@ class GenerateDatasetRequest(BaseModel):
     num_tables: int = Field(default=4, ge=1)
     table_capacity: int = Field(default=10, ge=2)
     seed: int = Field(default=42, ge=0, le=999999)
+    include_relationships: bool = Field(default=False)
 
 
 class ValidateDatasetRequest(BaseModel):
@@ -309,6 +318,8 @@ def _summarize_problem(problem: SeatingProblem) -> dict[str, Any]:
         "elderly_count": sum(1 for g in active if g.elderly),
         "wheelchair_count": sum(1 for g in active if g.wheelchair),
         "conflict_pairs": len(problem.symmetric_conflicts()),
+        "relationship_edges": len(problem.relationships),
+        "relationship_groups": len(problem.relationship_groups),
     }
 
 
@@ -321,6 +332,7 @@ def generate_custom_dataset(req: GenerateDatasetRequest) -> dict[str, Any]:
         seed=req.seed,
         name=req.name.strip()
         or f"Generated Shaadi ({req.num_guests} guests, {req.num_tables}×{req.table_capacity})",
+        include_relationships=req.include_relationships,
     )
     diagnostics = validate_and_diagnose(problem)
     return {
@@ -499,6 +511,152 @@ def reset_phase2_session(session_id: str, req: Phase2ResetRequest) -> dict[str, 
             session_id=session_id,
             mode=req.mode,
             time_limit_seconds=req.time_limit_seconds,
+        )
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+# ---------------------------------------------------------------------------
+# Phase 4A — Social Relationship Graph & Explainable WHY / Counterfactual APIs
+# ---------------------------------------------------------------------------
+
+
+def _parse_assignments_map(raw: Optional[dict[str, int]]) -> dict[int, int]:
+    if not raw:
+        return {}
+    return {int(k): int(v) for k, v in raw.items()}
+
+
+class RelationshipGraphRequest(BaseModel):
+    problem: dict[str, Any]
+    assignments: Optional[dict[str, int]] = None
+
+
+class SeedDemoRelationshipsRequest(BaseModel):
+    problem: dict[str, Any]
+    seed: int = Field(default=42, ge=0, le=999999)
+
+
+class GuestExplainRequest(BaseModel):
+    problem: dict[str, Any]
+    assignments: dict[str, int] = Field(default_factory=dict)
+    guest_id: int
+    solver_name: str = Field(default="CP-SAT")
+    solver_status: str = Field(default="OPTIMAL")
+    include_relocation: bool = Field(default=True)
+    mode: str = Field(default="lexicographic", pattern="^(weighted|lexicographic)$")
+    time_limit_seconds: float = Field(default=3.0, ge=0.2, le=30.0)
+
+
+class AlternativeExplainRequest(BaseModel):
+    problem: dict[str, Any]
+    assignments: dict[str, int] = Field(default_factory=dict)
+    guest_id: int
+    target_table_id: int
+    mode: str = Field(default="weighted", pattern="^(weighted|lexicographic)$")
+    time_limit_seconds: float = Field(default=3.0, ge=0.2, le=30.0)
+    baseline_solver_status: str = Field(default="OPTIMAL")
+
+
+@app.get("/api/relationships/types")
+def get_relationship_types() -> dict[str, Any]:
+    return {
+        "types": list(RELATIONSHIP_TYPES),
+        "default_weights": dict(DEFAULT_RELATIONSHIP_WEIGHTS),
+        "labels": dict(RELATIONSHIP_LABELS),
+    }
+
+
+@app.post("/api/relationships/graph")
+def inspect_relationship_graph(req: RelationshipGraphRequest) -> dict[str, Any]:
+    try:
+        problem = SeatingProblem.from_dict(req.problem)
+        assigns = _parse_assignments_map(req.assignments) if req.assignments is not None else None
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Invalid relationship graph payload: {exc}") from exc
+    return build_relationship_graph_payload(problem, assigns)
+
+
+@app.post("/api/relationships/demo-seed")
+def seed_demo_relationships(req: SeedDemoRelationshipsRequest) -> dict[str, Any]:
+    """Explicit organiser-invoked synthetic relationship generator for testing & demos."""
+    try:
+        problem = SeatingProblem.from_dict(copy.deepcopy(req.problem))
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Invalid problem payload: {exc}") from exc
+
+    edges, groups = generate_social_relationships(problem.guests, seed=req.seed)
+    existing_pairs = {r.canonical_pair() for r in problem.relationships}
+    for e in edges:
+        if e.canonical_pair() not in existing_pairs:
+            problem.relationships.append(e)
+            existing_pairs.add(e.canonical_pair())
+    existing_group_ids = {g.id for g in problem.relationship_groups}
+    for grp in groups:
+        if grp.id not in existing_group_ids:
+            problem.relationship_groups.append(grp)
+
+    return {
+        "problem": problem.to_dict(),
+        "graph": build_relationship_graph_payload(problem),
+    }
+
+
+@app.post("/api/explain/guest")
+def explain_guest_endpoint(req: GuestExplainRequest) -> dict[str, Any]:
+    """Stateless WHY Engine endpoint: 'Why this seat?' + 'Why was this guest moved?'."""
+    try:
+        problem = SeatingProblem.from_dict(req.problem)
+        assigns = _parse_assignments_map(req.assignments)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Invalid explanation payload: {exc}") from exc
+
+    try:
+        seat_exp = explain_guest_seat(
+            problem=problem,
+            assignments=assigns,
+            guest_id=req.guest_id,
+            solver_status=req.solver_status,
+            solver_name=req.solver_name,
+        )
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    relocation_exp = None
+    if req.include_relocation and seat_exp.get("relocated"):
+        relocation_exp = explain_relocated_guest(
+            problem=problem,
+            current_assignments=assigns,
+            guest_id=req.guest_id,
+            mode=req.mode,
+            time_limit_seconds=req.time_limit_seconds,
+            baseline_solver_status=req.solver_status,
+        )
+
+    return {
+        "seat_explanation": seat_exp,
+        "relocation_explanation": relocation_exp,
+    }
+
+
+@app.post("/api/explain/alternative")
+def explain_alternative_endpoint(req: AlternativeExplainRequest) -> dict[str, Any]:
+    """Stateless counterfactual endpoint: 'Why not Table T?' / 'What if Guest i sat at Table T?'."""
+    try:
+        problem = SeatingProblem.from_dict(req.problem)
+        assigns = _parse_assignments_map(req.assignments)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Invalid counterfactual payload: {exc}") from exc
+
+    try:
+        return explain_alternative_table(
+            problem=problem,
+            current_assignments=assigns,
+            guest_id=req.guest_id,
+            target_table_id=req.target_table_id,
+            mode=req.mode,
+            time_limit_seconds=req.time_limit_seconds,
+            baseline_solver_status=req.baseline_solver_status,
         )
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc

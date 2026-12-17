@@ -44,6 +44,10 @@ def solve_greedy(problem: SeatingProblem) -> SeatingSolution:
         conflict_adj[a].add(b)
         conflict_adj[b].add(a)
 
+    # Build sparse social relationship adjacency map (active guests only)
+    _, rel_adj, _ = problem.resolved_relationship_graph()
+    rel_scale = max(0, problem.weights.relationship_scale)
+
     families = problem.families()
     family_sizes = {fid: len(members) for fid, members in families.items()}
     family_tables: dict[str, set[int]] = defaultdict(set)
@@ -122,11 +126,28 @@ def solve_greedy(problem: SeatingProblem) -> SeatingSolution:
             if g.vip:
                 penalty += weights.vip_distance * t.distance_from_stage
 
+            # Social relationship compatibility with already-seated guests
+            guest_rels = rel_adj.get(g.id)
+            positive_friends_at_t = 0
+            if guest_rels and rel_scale > 0:
+                for other_id, rel in guest_rels.items():
+                    if rel.is_hard_conflict or other_id not in assignments:
+                        continue
+                    eff_w = rel.effective_objective_weight * rel_scale
+                    same_t = assignments[other_id] == t.id
+                    if eff_w > 0:
+                        if same_t:
+                            positive_friends_at_t += 1
+                        else:
+                            penalty += eff_w
+                    elif eff_w < 0 and same_t:
+                        penalty += abs(eff_w)
+
             # Tie-breakers:
-            # 1) prefer a table that already has family members
+            # 1) prefer a table that already has family members or positive social ties
             # 2) if starting a new family, prefer a table that fits the remaining family
             # 3) deterministic table ID
-            joins_family = 0 if (fam_id and t.id in existing_fam_tables) else 1
+            joins_family = 0 if ((fam_id and t.id in existing_fam_tables) or positive_friends_at_t > 0) else 1
             fits_family = (
                 0 if (fam_id and remaining_cap[t.id] >= remaining_fam_members) else 1
             )

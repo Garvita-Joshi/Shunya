@@ -133,6 +133,7 @@ export async function generateCustomDataset({
   numTables = 4,
   tableCapacity = 10,
   seed = 42,
+  includeRelationships = false,
 }) {
   const res = await fetch('/api/datasets/generate', {
     method: 'POST',
@@ -143,6 +144,7 @@ export async function generateCustomDataset({
       num_tables: Number(numTables),
       table_capacity: Number(tableCapacity),
       seed: Number(seed),
+      include_relationships: Boolean(includeRelationships),
     }),
   })
   if (!res.ok) {
@@ -161,6 +163,102 @@ export async function validateCustomDataset(problem) {
   if (!res.ok) {
     const err = await res.json().catch(() => ({}))
     throw new Error(err.detail || `Dataset validation failed (${res.status})`)
+  }
+  return res.json()
+}
+
+// ---------------------------------------------------------------------------
+// Phase 4A — Social Relationship Graph & WHY / Counterfactual Explanation API
+// ---------------------------------------------------------------------------
+
+export async function fetchRelationshipTypes() {
+  const res = await fetch('/api/relationships/types')
+  if (!res.ok) throw new Error(`Failed to fetch relationship types (${res.status})`)
+  return res.json()
+}
+
+export async function fetchRelationshipGraph(problem, assignments = null) {
+  const res = await fetch('/api/relationships/graph', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ problem, assignments }),
+  })
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}))
+    throw new Error(err.detail || `Failed to inspect relationship graph (${res.status})`)
+  }
+  return res.json()
+}
+
+export async function seedDemoRelationships(problem, seed = 42) {
+  const res = await fetch('/api/relationships/demo-seed', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ problem, seed }),
+  })
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}))
+    throw new Error(err.detail || `Failed to seed demo relationships (${res.status})`)
+  }
+  return res.json()
+}
+
+export async function fetchGuestExplanation({
+  problem,
+  assignments,
+  guestId,
+  solverName = 'CP-SAT',
+  solverStatus = 'OPTIMAL',
+  includeRelocation = true,
+  mode = 'lexicographic',
+  timeLimitSeconds = 3.0,
+}) {
+  const res = await fetch('/api/explain/guest', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      problem,
+      assignments: assignments || {},
+      guest_id: Number(guestId),
+      solver_name: solverName,
+      solver_status: solverStatus || 'UNKNOWN',
+      include_relocation: includeRelocation,
+      mode,
+      time_limit_seconds: timeLimitSeconds,
+    }),
+  })
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}))
+    throw new Error(err.detail || `Failed to explain guest seat (${res.status})`)
+  }
+  return res.json()
+}
+
+export async function fetchAlternativeExplanation({
+  problem,
+  assignments,
+  guestId,
+  targetTableId,
+  mode = 'weighted',
+  timeLimitSeconds = 3.0,
+  baselineSolverStatus = 'OPTIMAL',
+}) {
+  const res = await fetch('/api/explain/alternative', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      problem,
+      assignments: assignments || {},
+      guest_id: Number(guestId),
+      target_table_id: Number(targetTableId),
+      mode,
+      time_limit_seconds: timeLimitSeconds,
+      baseline_solver_status: baselineSolverStatus || 'OPTIMAL',
+    }),
+  })
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}))
+    throw new Error(err.detail || `Failed to run counterfactual simulation (${res.status})`)
   }
   return res.json()
 }

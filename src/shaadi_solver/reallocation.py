@@ -1,0 +1,525 @@
+"""Modular dynamic reallocation service with idempotency, atomic commit, and rollback."""
+
+from __future__ import annotations
+
+import copy
+import uuid
+from dataclasses import asdict, dataclass, field
+from typing import Any, Optional
+
+from .cpsat_solver import solve_cpsat
+from .generator import create_unexpected_guests
+from .greedy_solver import solve_greedy
+from .models import DiagnosticIssue, Guest, SeatingProblem, SeatingSolution, SolverWeights, Table
+from .validator import validate_hard_constraints
+
+PHASE2_DEFAULT_WEIGHTS = SolverWeights(
+    family_split=100,
+    elderly_no_heater=50,
+    guest_movement=200,
+    vip_distance=0,
+)
+
+
+def serialize_phase2_solution(
+    problem: SeatingProblem, solution: SeatingSolution
+) -> dict[str, Any]:
+    """Attach independent 7-constraint Phase 2 validation and metrics to any solver output."""
+    validation = validate_hard_constraints(
+        problem, solution.assignments, include_phase2=True
+    )
+    payload = solution.to_dict()
+    payload["validation"] = validation
+    payload["allocated_count"] = validation["allocated_count"]
+    payload["unallocated_guest_ids"] = validation["unallocated_guest_ids"]
+    payload["hard_violation_count"] = validation["total_violations"]
+    payload["proves_infeasibility"] = (
+        solution.solver_name == "CP-SAT" and solution.status == "INFEASIBLE"
+    )
+    return payload
+
+
+@dataclass
+class ReallocationEvent:
+    """Explicit event describing a dynamic wedding change."""
+
+    event_type: str
+    payload: dict[str, Any] = field(default_factory=dict)
+    event_id: str = field(default_factory=lambda: f"evt-{uuid.uuid4().hex[:10]}")
+
+
+@dataclass
+class ReallocationResult:
+    """Outcome of attempting to apply a dynamic event to a seating session."""
+
+    session_id: str
+    event_id: str
+    event_type: str
+    committed: bool
+    idempotent_replay: bool
+    rolled_back: bool
+    preserved_plan_valid_for_requested_change: bool
+    message: str
+    before_assignments: dict[int, int]
+    after_assignments: dict[int, int]
+    committed_problem: SeatingProblem
+    greedy: Optional[dict[str, Any]] = None
+    cpsat: Optional[dict[str, Any]] = None
+    added_guest_ids: list[int] = field(default_factory=list)
+    relocated_guest_ids: list[int] = field(default_factory=list)
+    retained_guest_ids: list[int] = field(default_factory=list)
+    diagnostics: list[DiagnosticIssue] = field(default_factory=list)
+    unresolved_events: list[dict[str, Any]] = field(default_factory=list)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "session_id": self.session_id,
+            "event_id": self.event_id,
+            "event_type": self.event_type,
+            "committed": self.committed,
+            "idempotent_replay": self.idempotent_replay,
+            "rolled_back": self.rolled_back,
+            "preserved_plan_valid_for_requested_change": self.preserved_plan_valid_for_requested_change,
+            "message": self.message,
+            "before_assignments": {
+                str(k): v for k, v in sorted(self.before_assignments.items())
+            },
+            "after_assignments": {
+                str(k): v for k, v in sorted(self.after_assignments.items())
+            },
+            "problem": self.committed_problem.to_dict(),
+            "greedy": self.greedy,
+            "cpsat": self.cpsat,
+            "added_guest_ids": list(self.added_guest_ids),
+            "relocated_guest_ids": list(self.relocated_guest_ids),
+            "retained_guest_ids": list(self.retained_guest_ids),
+            "diagnostics": [asdict(d) for d in self.diagnostics],
+            "unresolved_events": list(self.unresolved_events),
+        }
+
+
+@dataclass
+class SeatingSession:
+    """In-memory state for an active Phase 2 dynamic seating plan."""
+
+    session_id: str
+    initial_problem: SeatingProblem
+    initial_assignments: dict[int, int]
+    problem: SeatingProblem
+    assignments: dict[int, int]
+    applied_events: dict[str, dict[str, Any]] = field(default_factory=dict)
+    event_history: list[dict[str, Any]] = field(default_factory=list)
+    unresolved_events: list[dict[str, Any]] = field(default_factory=list)
+    arrival_counter: int = 0
+
+
+class ReallocationService:
+    """Manages Phase 2 seating sessions, idempotent event processing, and atomic commits."""
+
+    def __init__(self) -> None:
+        self._sessions: dict[str, SeatingSession] = {}
+
+    def get_session(self, session_id: str) -> SeatingSession:
+        if session_id not in self._sessions:
+            raise KeyError(f"Unknown seating session: {session_id}")
+        return self._sessions[session_id]
+
+    def create_session(
+        self,
+        problem: SeatingProblem,
+        mode: str = "lexicographic",
+        time_limit_seconds: float = 10.0,
+    ) -> tuple[SeatingSession, dict[str, Any]]:
+        """Solve an initial seating problem and create a tracked session if independently valid."""
+        initial_copy = copy.deepcopy(problem)
+        # Ensure clean initial weights if none specified
+        if initial_copy.weights is None:
+            initial_copy.weights = copy.deepcopy(PHASE2_DEFAULT_WEIGHTS)
+
+        greedy_sol = solve_greedy(initial_copy)
+        cpsat_sol = solve_cpsat(
+            initial_copy,
+            time_limit_seconds=time_limit_seconds,
+            mode=mode,
+        )
+
+        greedy_payload = serialize_phase2_solution(initial_copy, greedy_sol)
+        cpsat_payload = serialize_phase2_solution(initial_copy, cpsat_sol)
+
+        if not cpsat_payload["validation"]["all_passed"]:
+            raise ValueError(
+                f"Initial seating problem is not validly solvable (CP-SAT status: {cpsat_sol.status})."
+            )
+
+        # Record initial committed seating into previous_table for future dynamic events
+        committed_problem = copy.deepcopy(initial_copy)
+        for g in committed_problem.guests:
+            if not g.cancelled and g.id in cpsat_sol.assignments:
+                g.previous_table = cpsat_sol.assignments[g.id]
+                g.is_new = False
+
+        session_id = f"sess-{uuid.uuid4().hex[:10]}"
+        session = SeatingSession(
+            session_id=session_id,
+            initial_problem=copy.deepcopy(committed_problem),
+            initial_assignments=dict(cpsat_sol.assignments),
+            problem=committed_problem,
+            assignments=dict(cpsat_sol.assignments),
+        )
+        self._sessions[session_id] = session
+
+        return session, {
+            "session_id": session_id,
+            "problem": committed_problem.to_dict(),
+            "assignments": {str(k): v for k, v in sorted(session.assignments.items())},
+            "greedy": greedy_payload,
+            "cpsat": cpsat_payload,
+            "unresolved_events": [],
+        }
+
+    def reset_session(
+        self,
+        session_id: str,
+        mode: str = "lexicographic",
+        time_limit_seconds: float = 10.0,
+    ) -> dict[str, Any]:
+        """Restore a session cleanly to its initial valid committed arrangement."""
+        session = self.get_session(session_id)
+        session.problem = copy.deepcopy(session.initial_problem)
+        session.assignments = dict(session.initial_assignments)
+        session.applied_events.clear()
+        session.event_history.clear()
+        session.unresolved_events.clear()
+        session.arrival_counter = 0
+
+        # Recompute fresh baseline comparison metrics on initial state
+        eval_problem = copy.deepcopy(session.problem)
+        for g in eval_problem.guests:
+            g.previous_table = None
+        greedy_sol = solve_greedy(eval_problem)
+        cpsat_sol = solve_cpsat(
+            eval_problem, time_limit_seconds=time_limit_seconds, mode=mode
+        )
+        return {
+            "session_id": session.session_id,
+            "problem": session.problem.to_dict(),
+            "assignments": {str(k): v for k, v in sorted(session.assignments.items())},
+            "greedy": serialize_phase2_solution(eval_problem, greedy_sol),
+            "cpsat": serialize_phase2_solution(eval_problem, cpsat_sol),
+            "unresolved_events": [],
+        }
+
+    def apply_event(
+        self,
+        session_id: str,
+        event: ReallocationEvent,
+        mode: str = "lexicographic",
+        time_limit_seconds: float = 10.0,
+    ) -> ReallocationResult:
+        """Apply a dynamic event atomically with idempotency and rollback on validation failure."""
+        session = self.get_session(session_id)
+
+        # 1. Idempotency check: never apply the same committed event_id twice
+        if event.event_id in session.applied_events:
+            cached = session.applied_events[event.event_id]
+            return ReallocationResult(
+                session_id=session.session_id,
+                event_id=event.event_id,
+                event_type=event.event_type,
+                committed=True,
+                idempotent_replay=True,
+                rolled_back=False,
+                preserved_plan_valid_for_requested_change=True,
+                message=f"Event '{event.event_id}' was already applied; skipped duplicate execution.",
+                before_assignments=dict(cached["before_assignments"]),
+                after_assignments=dict(cached["after_assignments"]),
+                committed_problem=copy.deepcopy(session.problem),
+                greedy=cached["greedy"],
+                cpsat=cached["cpsat"],
+                added_guest_ids=list(cached["added_guest_ids"]),
+                relocated_guest_ids=list(cached["relocated_guest_ids"]),
+                retained_guest_ids=list(cached["retained_guest_ids"]),
+                unresolved_events=list(session.unresolved_events),
+            )
+
+        before_assignments = dict(session.assignments)
+
+        # 2. Copy-on-write candidate state (snapshot current valid seating into previous_table)
+        candidate = copy.deepcopy(session.problem)
+        for g in candidate.guests:
+            if not g.cancelled and g.id in before_assignments:
+                g.previous_table = before_assignments[g.id]
+            g.is_new = False
+
+        added_guest_ids: list[int] = []
+        mutation_error: Optional[DiagnosticIssue] = None
+
+        # 3. Apply requested event mutation to candidate copy ONLY
+        etype = event.event_type
+        payload = event.payload or {}
+
+        if etype == "add_guests":
+            raw_guests = payload.get("guests")
+            existing_ids = {g.id for g in candidate.guests}
+            new_guest_objs: list[Guest] = []
+
+            if raw_guests is not None:
+                seen_batch: set[int] = set()
+                for rg in raw_guests:
+                    g_obj = Guest.from_dict(rg)
+                    if g_obj.id in existing_ids or g_obj.id in seen_batch:
+                        mutation_error = DiagnosticIssue(
+                            code="DUPLICATE_GUEST_ID",
+                            message=f"Guest ID {g_obj.id} already exists in the seating plan.",
+                            suggestion="Provide a unique guest ID or use a distinct event.",
+                        )
+                        break
+                    seen_batch.add(g_obj.id)
+                    g_obj.previous_table = None
+                    g_obj.locked = False
+                    g_obj.cancelled = False
+                    g_obj.is_new = True
+                    new_guest_objs.append(g_obj)
+            else:
+                count = int(payload.get("count", 1))
+                seed = payload.get("seed")
+                if seed is None:
+                    session.arrival_counter += 1
+                    seed = 1000 + session.arrival_counter * 37
+                generated = create_unexpected_guests(
+                    candidate.guests, count=count, seed=int(seed)
+                )
+                for g_obj in generated:
+                    g_obj.previous_table = None
+                    g_obj.is_new = True
+                    new_guest_objs.append(g_obj)
+
+            if mutation_error is None:
+                candidate.guests.extend(new_guest_objs)
+                added_guest_ids = [g.id for g in new_guest_objs]
+
+        elif etype == "cancel_guest":
+            gid = int(payload["guest_id"])
+            target = next((g for g in candidate.guests if g.id == gid), None)
+            if target is None:
+                mutation_error = DiagnosticIssue(
+                    code="UNKNOWN_GUEST",
+                    message=f"Guest ID {gid} was not found in the seating plan.",
+                    suggestion="Select an existing active guest to cancel.",
+                )
+            elif target.cancelled:
+                mutation_error = DiagnosticIssue(
+                    code="ALREADY_CANCELLED",
+                    message=f"Guest ID {gid} ({target.name}) is already cancelled.",
+                    suggestion="No further action required.",
+                )
+            else:
+                target.cancelled = True
+                target.locked = False
+
+        elif etype == "set_table_availability":
+            tid = int(payload["table_id"])
+            available = bool(payload["available"])
+            table = next((t for t in candidate.tables if t.id == tid), None)
+            if table is None:
+                mutation_error = DiagnosticIssue(
+                    code="UNKNOWN_TABLE",
+                    message=f"Table {tid} was not found.",
+                    suggestion="Choose an existing table ID.",
+                )
+            else:
+                table.available = available
+
+        elif etype == "add_table":
+            t_data = dict(payload.get("table", payload))
+            existing_tids = {t.id for t in candidate.tables}
+            if "id" not in t_data or t_data["id"] is None:
+                t_data["id"] = max(existing_tids, default=0) + 1
+            new_table = Table.from_dict(t_data)
+            if new_table.id in existing_tids:
+                mutation_error = DiagnosticIssue(
+                    code="DUPLICATE_TABLE_ID",
+                    message=f"Table ID {new_table.id} already exists.",
+                    suggestion="Use a unique table ID.",
+                )
+            else:
+                candidate.tables.append(new_table)
+
+        elif etype == "set_guest_lock":
+            gid = int(payload["guest_id"])
+            locked = bool(payload["locked"])
+            target = next(
+                (g for g in candidate.guests if g.id == gid and not g.cancelled),
+                None,
+            )
+            if target is None:
+                mutation_error = DiagnosticIssue(
+                    code="UNKNOWN_ACTIVE_GUEST",
+                    message=f"Active guest ID {gid} was not found.",
+                    suggestion="Select an active seated guest to lock or unlock.",
+                )
+            else:
+                target.locked = locked
+
+        elif etype == "update_weights":
+            candidate.weights = SolverWeights(
+                family_split=int(payload.get("family_split", candidate.weights.family_split)),
+                elderly_no_heater=int(
+                    payload.get("elderly_no_heater", candidate.weights.elderly_no_heater)
+                ),
+                guest_movement=int(
+                    payload.get("guest_movement", candidate.weights.guest_movement)
+                ),
+                vip_distance=int(payload.get("vip_distance", candidate.weights.vip_distance)),
+            )
+
+        elif etype == "reoptimise":
+            pass
+
+        else:
+            mutation_error = DiagnosticIssue(
+                code="UNSUPPORTED_EVENT",
+                message=f"Unsupported event type: '{etype}'.",
+                suggestion="Use one of add_guests, cancel_guest, set_table_availability, add_table, set_guest_lock, update_weights, reoptimise.",
+            )
+
+        if mutation_error is not None:
+            unresolved_entry = {
+                "event_id": event.event_id,
+                "event_type": etype,
+                "reason": mutation_error.message,
+                "code": mutation_error.code,
+                "suggestion": mutation_error.suggestion,
+            }
+            session.unresolved_events.append(unresolved_entry)
+            return ReallocationResult(
+                session_id=session.session_id,
+                event_id=event.event_id,
+                event_type=etype,
+                committed=False,
+                idempotent_replay=False,
+                rolled_back=True,
+                preserved_plan_valid_for_requested_change=False,
+                message=f"Event rejected and rolled back: {mutation_error.message}",
+                before_assignments=before_assignments,
+                after_assignments=before_assignments,
+                committed_problem=copy.deepcopy(session.problem),
+                diagnostics=[mutation_error],
+                unresolved_events=list(session.unresolved_events),
+            )
+
+        # 4. Run BOTH state-aware Greedy and CP-SAT on identical candidate state
+        greedy_sol = solve_greedy(candidate)
+        cpsat_sol = solve_cpsat(
+            candidate,
+            time_limit_seconds=time_limit_seconds,
+            mode=mode,
+        )
+
+        greedy_payload = serialize_phase2_solution(candidate, greedy_sol)
+        cpsat_payload = serialize_phase2_solution(candidate, cpsat_sol)
+
+        # 5. Atomic commit ONLY after independent 7-constraint validation succeeds
+        cpsat_valid = bool(cpsat_payload["validation"]["all_passed"])
+        if not cpsat_valid:
+            diags = list(cpsat_sol.diagnostics)
+            reason = (
+                diags[0].message
+                if diags
+                else f"CP-SAT returned {cpsat_sol.status} and independent validation failed."
+            )
+            unresolved_entry = {
+                "event_id": event.event_id,
+                "event_type": etype,
+                "cpsat_status": cpsat_sol.status,
+                "reason": reason,
+                "suggestion": diags[0].suggestion if diags else "Adjust venue constraints and retry.",
+            }
+            session.unresolved_events.append(unresolved_entry)
+            session.event_history.append(
+                {
+                    "event_id": event.event_id,
+                    "event_type": etype,
+                    "committed": False,
+                    "cpsat_status": cpsat_sol.status,
+                }
+            )
+            return ReallocationResult(
+                session_id=session.session_id,
+                event_id=event.event_id,
+                event_type=etype,
+                committed=False,
+                idempotent_replay=False,
+                rolled_back=True,
+                preserved_plan_valid_for_requested_change=False,
+                message=(
+                    f"Reallocation failed (CP-SAT: {cpsat_sol.status}). "
+                    f"Last valid seating plan was preserved, but it does NOT reflect the requested '{etype}' change."
+                ),
+                before_assignments=before_assignments,
+                after_assignments=before_assignments,
+                committed_problem=copy.deepcopy(session.problem),
+                greedy=greedy_payload,
+                cpsat=cpsat_payload,
+                added_guest_ids=added_guest_ids,
+                diagnostics=diags,
+                unresolved_events=list(session.unresolved_events),
+            )
+
+        # Validation succeeded -> Atomic swap!
+        after_assignments = dict(cpsat_sol.assignments)
+        relocated_ids: list[int] = []
+        retained_ids: list[int] = []
+        for g in candidate.active_guests():
+            if g.previous_table is not None and g.id in after_assignments:
+                if after_assignments[g.id] != g.previous_table:
+                    relocated_ids.append(g.id)
+                else:
+                    retained_ids.append(g.id)
+
+        session.problem = candidate
+        session.assignments = after_assignments
+        session.event_history.append(
+            {
+                "event_id": event.event_id,
+                "event_type": etype,
+                "committed": True,
+                "cpsat_status": cpsat_sol.status,
+                "moved": len(relocated_ids),
+                "retained": len(retained_ids),
+            }
+        )
+
+        # Cache committed result for idempotent replay
+        session.applied_events[event.event_id] = {
+            "before_assignments": before_assignments,
+            "after_assignments": after_assignments,
+            "greedy": greedy_payload,
+            "cpsat": cpsat_payload,
+            "added_guest_ids": list(added_guest_ids),
+            "relocated_guest_ids": list(relocated_ids),
+            "retained_guest_ids": list(retained_ids),
+        }
+
+        return ReallocationResult(
+            session_id=session.session_id,
+            event_id=event.event_id,
+            event_type=etype,
+            committed=True,
+            idempotent_replay=False,
+            rolled_back=False,
+            preserved_plan_valid_for_requested_change=True,
+            message=(
+                f"Event '{etype}' committed (CP-SAT: {cpsat_sol.status}). "
+                f"Relocated: {len(relocated_ids)}, Retained: {len(retained_ids)}."
+            ),
+            before_assignments=before_assignments,
+            after_assignments=after_assignments,
+            committed_problem=copy.deepcopy(session.problem),
+            greedy=greedy_payload,
+            cpsat=cpsat_payload,
+            added_guest_ids=added_guest_ids,
+            relocated_guest_ids=relocated_ids,
+            retained_guest_ids=retained_ids,
+            unresolved_events=list(session.unresolved_events),
+        )

@@ -29,12 +29,12 @@ def solve_greedy(problem: SeatingProblem) -> SeatingSolution:
             diagnostics=issues,
         )
 
+    active_guests = problem.active_guests()
     avail_tables = problem.available_tables()
-    table_map = {t.id: t for t in avail_tables}
     remaining_cap = {t.id: t.capacity for t in avail_tables}
     table_occupants: dict[int, set[int]] = {t.id: set() for t in avail_tables}
 
-    # Build symmetric conflict adjacency map
+    # Build symmetric conflict adjacency map (active guests only)
     conflict_adj: dict[int, set[int]] = defaultdict(set)
     for a, b in problem.symmetric_conflicts():
         conflict_adj[a].add(b)
@@ -46,8 +46,8 @@ def solve_greedy(problem: SeatingProblem) -> SeatingSolution:
 
     assignments: dict[int, int] = {}
 
-    # 1. Place locked guests first
-    for g in problem.guests:
+    # 1. Place locked active guests first
+    for g in active_guests:
         if g.locked and g.previous_table is not None:
             tid = g.previous_table
             assignments[g.id] = tid
@@ -56,15 +56,19 @@ def solve_greedy(problem: SeatingProblem) -> SeatingSolution:
             if g.family_id in families:
                 family_tables[g.family_id].add(tid)
 
-    # 2. Order remaining guests: most constrained first (wheelchair, conflicts, elderly, previous seat, family)
-    unassigned = [g for g in problem.guests if g.id not in assignments]
+    # 2. Order remaining active guests: state-aware most-constrained-first
+    #    (wheelchair -> previously seated at available table -> conflict degree -> elderly -> family)
+    unassigned = [g for g in active_guests if g.id not in assignments]
 
     def guest_priority(g: Guest) -> tuple[int, int, int, int, int, str, int]:
+        has_valid_prev = (
+            g.previous_table is not None and g.previous_table in remaining_cap
+        )
         return (
             0 if g.wheelchair else 1,
+            0 if has_valid_prev else 1,
             -len(conflict_adj[g.id]),
             0 if g.elderly else 1,
-            0 if g.previous_table is not None else 1,
             -family_sizes.get(g.family_id or "", 0),
             g.family_id or "",
             g.id,
@@ -150,7 +154,7 @@ def solve_greedy(problem: SeatingProblem) -> SeatingSolution:
                     code="GREEDY_INCOMPLETE",
                     message=(
                         f"Greedy could not place {len(unplaced_guests)} guest(s): {names}. "
-                        f"Allocated {len(assignments)}/{len(problem.guests)} guests."
+                        f"Allocated {len(assignments)}/{len(active_guests)} active guests."
                     ),
                     suggestion=(
                         "Greedy failure does not prove the problem is infeasible. "
@@ -168,4 +172,5 @@ def solve_greedy(problem: SeatingProblem) -> SeatingSolution:
         solve_time_ms=elapsed_ms,
         breakdown=breakdown,
         hard_violations=violations,
+        objective_value=float(breakdown.total_penalty),
     )

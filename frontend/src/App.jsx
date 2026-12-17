@@ -8,6 +8,7 @@ import {
 } from './api'
 import ComparisonTable from './components/ComparisonTable'
 import InputEditor from './components/InputEditor'
+import Phase2Workspace from './components/Phase2Workspace'
 import SeatingCanvas from './components/SeatingCanvas'
 import ValidationPanel from './components/ValidationPanel'
 
@@ -16,6 +17,7 @@ function cloneProblem(p) {
 }
 
 export default function App() {
+  const [phaseTab, setPhaseTab] = useState('phase1')
   const [scenarios, setScenarios] = useState([])
   const [weights, setWeights] = useState({ family_split: 100, elderly_no_heater: 50 })
   const [selectedScenarioId, setSelectedScenarioId] = useState('basic_allocation')
@@ -176,49 +178,84 @@ export default function App() {
       {/* Minimal Header */}
       <header className="border-b border-zinc-200 bg-white">
         <div className="mx-auto max-w-6xl px-6 py-4 flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <h1 className="text-base font-semibold tracking-tight text-zinc-950">
-              Shaadi Seating Solver
-            </h1>
-            <p className="text-xs text-zinc-500 mt-0.5">
-              Phase 1 — Constraint Optimisation Testing
-            </p>
+          <div className="flex items-center gap-4">
+            <div>
+              <h1 className="text-base font-semibold tracking-tight text-zinc-950">
+                Shaadi Seating Solver
+              </h1>
+              <p className="text-xs text-zinc-500 mt-0.5">
+                {phaseTab === 'phase1'
+                  ? 'Phase 1 — Constraint Optimisation Testing'
+                  : 'Phase 2 — Dynamic Reallocation & Minimum Movement'}
+              </p>
+            </div>
+
+            <div className="inline-flex rounded-md border border-zinc-200 bg-zinc-50 p-0.5 text-xs">
+              <button
+                type="button"
+                onClick={() => setPhaseTab('phase1')}
+                className={`rounded px-3 py-1 font-medium transition ${
+                  phaseTab === 'phase1'
+                    ? 'bg-white text-zinc-900 shadow-xs border border-zinc-200'
+                    : 'text-zinc-500 hover:text-zinc-900'
+                }`}
+              >
+                Phase 1
+              </button>
+              <button
+                type="button"
+                onClick={() => setPhaseTab('phase2')}
+                className={`rounded px-3 py-1 font-medium transition ${
+                  phaseTab === 'phase2'
+                    ? 'bg-white text-zinc-900 shadow-xs border border-zinc-200'
+                    : 'text-zinc-500 hover:text-zinc-900'
+                }`}
+              >
+                Phase 2
+              </button>
+            </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <select
-              aria-label="Test scenario"
-              value={selectedScenarioId}
-              onChange={(e) => loadScenario(e.target.value)}
-              className="rounded-md border border-zinc-300 bg-white px-3 py-1.5 text-xs text-zinc-800 focus:border-indigo-500 focus:outline-none max-w-xs sm:max-w-sm"
-            >
-              {scenarios.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.title}
-                </option>
-              ))}
-            </select>
+          {phaseTab === 'phase1' && (
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                aria-label="Test scenario"
+                value={selectedScenarioId}
+                onChange={(e) => loadScenario(e.target.value)}
+                className="rounded-md border border-zinc-300 bg-white px-3 py-1.5 text-xs text-zinc-800 focus:border-indigo-500 focus:outline-none max-w-xs sm:max-w-sm"
+              >
+                {scenarios.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.title}
+                  </option>
+                ))}
+              </select>
 
-            <button
-              type="button"
-              onClick={handleLoadSample}
-              className="rounded-md border border-zinc-300 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50 transition"
-            >
-              Load sample data
-            </button>
+              <button
+                type="button"
+                onClick={handleLoadSample}
+                className="rounded-md border border-zinc-300 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50 transition"
+              >
+                Load sample data
+              </button>
 
-            <button
-              type="button"
-              onClick={handleReset}
-              className="inline-flex items-center gap-1 rounded-md border border-zinc-300 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50 transition"
-            >
-              <RotateCcw className="h-3.5 w-3.5" /> Reset
-            </button>
-          </div>
+              <button
+                type="button"
+                onClick={handleReset}
+                className="inline-flex items-center gap-1 rounded-md border border-zinc-300 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50 transition"
+              >
+                <RotateCcw className="h-3.5 w-3.5" /> Reset
+              </button>
+            </div>
+          )}
         </div>
       </header>
 
       <main className="mx-auto max-w-6xl px-6 py-6 space-y-6">
+        {phaseTab === 'phase2' ? (
+          <Phase2Workspace />
+        ) : (
+          <>
         {selectedScenario && (
           <div className="rounded-lg border border-zinc-200 bg-white px-5 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
             <div>
@@ -356,6 +393,8 @@ export default function App() {
             <ComparisonTable greedy={greedyResult} cpsat={cpsatResult} />
           </div>
         </div>
+          </>
+        )}
       </main>
     </div>
   )

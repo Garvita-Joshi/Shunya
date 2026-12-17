@@ -124,8 +124,8 @@ def generate_wedding_scenario(
         weights=SolverWeights(
             family_split=100,
             elderly_no_heater=50,
-            guest_movement=80,
-            vip_distance=5,
+            guest_movement=200,
+            vip_distance=0,
         ),
         guests=guests,
         tables=tables,

@@ -11,6 +11,14 @@ from .models import (
     SolverWeights,
     Table,
 )
+from .reallocation import (
+    PHASE2_DEFAULT_WEIGHTS,
+    ReallocationEvent,
+    ReallocationResult,
+    ReallocationService,
+    SeatingSession,
+    serialize_phase2_solution,
+)
 from .validator import (
     evaluate_solution,
     validate_and_diagnose,
@@ -20,12 +28,18 @@ from .validator import (
 __all__ = [
     "DiagnosticIssue",
     "Guest",
+    "PHASE2_DEFAULT_WEIGHTS",
+    "ReallocationEvent",
+    "ReallocationResult",
+    "ReallocationService",
     "ScoreBreakdown",
     "SeatingProblem",
+    "SeatingSession",
     "SeatingSolution",
     "SolverWeights",
     "Table",
     "evaluate_solution",
+    "serialize_phase2_solution",
     "solve_cpsat",
     "solve_greedy",
     "validate_and_diagnose",

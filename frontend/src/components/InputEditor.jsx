@@ -29,6 +29,9 @@ export default function InputEditor({
   const [showJson, setShowJson] = useState(false)
   const [guestSearch, setGuestSearch] = useState('')
   const [guestFilter, setGuestFilter] = useState('all') // 'all' | 'elderly' | 'wheelchair' | 'conflicts'
+  const [guestPage, setGuestPage] = useState(0)
+  const [tablePage, setTablePage] = useState(0)
+  const PAGE_SIZE = 50
 
   const [quickGuestCount, setQuickGuestCount] = useState(problem.guests.length)
   const [quickTableCount, setQuickTableCount] = useState(problem.tables.length)
@@ -44,6 +47,8 @@ export default function InputEditor({
     setQuickTableCap(problem.tables[0]?.capacity ?? 5)
     setGuestSearch('')
     setGuestFilter('all')
+    setGuestPage(0)
+    setTablePage(0)
   }
 
   const updateGuestById = (guestId, patch) => {
@@ -52,7 +57,7 @@ export default function InputEditor({
   }
 
   const addGuest = () => {
-    const nextId = Math.max(100, ...problem.guests.map((g) => g.id)) + 1
+    const nextId = problem.guests.reduce((max, g) => (g.id > max ? g.id : max), 100) + 1
     onChangeProblem({
       ...problem,
       guests: [
@@ -85,7 +90,7 @@ export default function InputEditor({
   }
 
   const addTable = () => {
-    const nextId = Math.max(0, ...problem.tables.map((t) => t.id)) + 1
+    const nextId = problem.tables.reduce((max, t) => (t.id > max ? t.id : max), 0) + 1
     onChangeProblem({
       ...problem,
       tables: [
@@ -111,9 +116,9 @@ export default function InputEditor({
   const handleApplyDimensions = (e) => {
     e.preventDefault()
     onResizeProblem({
-      guestCount: Math.max(1, Math.min(400, Number(quickGuestCount) || 1)),
-      tableCount: Math.max(1, Math.min(60, Number(quickTableCount) || 1)),
-      tableCapacity: Math.max(1, Math.min(30, Number(quickTableCap) || 1)),
+      guestCount: Math.max(1, Number(quickGuestCount) || 1),
+      tableCount: Math.max(1, Number(quickTableCount) || 1),
+      tableCapacity: Math.max(1, Number(quickTableCap) || 1),
     })
   }
 
@@ -219,7 +224,6 @@ export default function InputEditor({
               <input
                 type="number"
                 min="1"
-                max="400"
                 value={quickGuestCount}
                 onChange={(e) => setQuickGuestCount(e.target.value)}
                 className="w-24 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-mono text-slate-900 focus:border-indigo-500 focus:outline-none"
@@ -232,7 +236,6 @@ export default function InputEditor({
               <input
                 type="number"
                 min="1"
-                max="60"
                 value={quickTableCount}
                 onChange={(e) => setQuickTableCount(e.target.value)}
                 className="w-24 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-mono text-slate-900 focus:border-indigo-500 focus:outline-none"
@@ -245,7 +248,6 @@ export default function InputEditor({
               <input
                 type="number"
                 min="1"
-                max="30"
                 value={quickTableCap}
                 onChange={(e) => setQuickTableCap(e.target.value)}
                 className="w-24 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-mono text-slate-900 focus:border-indigo-500 focus:outline-none"
@@ -295,7 +297,10 @@ export default function InputEditor({
                       type="text"
                       placeholder="Search name, ID, family..."
                       value={guestSearch}
-                      onChange={(e) => setGuestSearch(e.target.value)}
+                      onChange={(e) => {
+                        setGuestSearch(e.target.value)
+                        setGuestPage(0)
+                      }}
                       className="w-44 sm:w-52 rounded-lg border border-slate-200 bg-slate-50 pl-8 pr-2.5 py-1 text-xs text-slate-800 placeholder:text-slate-400 focus:border-indigo-500 focus:bg-white focus:outline-none"
                     />
                   </div>
@@ -309,7 +314,10 @@ export default function InputEditor({
                       <button
                         key={f.id}
                         type="button"
-                        onClick={() => setGuestFilter(f.id)}
+                        onClick={() => {
+                          setGuestFilter(f.id)
+                          setGuestPage(0)
+                        }}
                         className={`rounded-md px-2 py-0.5 font-medium transition ${
                           guestFilter === f.id
                             ? 'bg-white text-indigo-700 shadow-2xs'
@@ -353,7 +361,9 @@ export default function InputEditor({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {filteredGuests.map((g) => (
+                  {filteredGuests
+                    .slice(guestPage * PAGE_SIZE, (guestPage + 1) * PAGE_SIZE)
+                    .map((g) => (
                     <tr key={g.id} className="hover:bg-indigo-50/25 transition">
                       <td className="px-4 py-1.5 font-mono text-slate-500">#{g.id}</td>
                       <td className="px-3 py-1.5">
@@ -459,6 +469,36 @@ export default function InputEditor({
                   )}
                 </tbody>
               </table>
+              {filteredGuests.length > PAGE_SIZE && (
+                <div className="sticky bottom-0 border-t border-slate-200 bg-slate-50 px-4 py-2 flex items-center justify-between text-[11px] text-slate-600">
+                  <span className="font-mono">
+                    Showing {guestPage * PAGE_SIZE + 1}–
+                    {Math.min((guestPage + 1) * PAGE_SIZE, filteredGuests.length)} of{' '}
+                    {filteredGuests.length} guests
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={guestPage === 0}
+                      onClick={() => setGuestPage((p) => Math.max(0, p - 1))}
+                      className="rounded border border-slate-300 bg-white px-2 py-0.5 font-semibold disabled:opacity-40"
+                    >
+                      Prev
+                    </button>
+                    <span className="font-mono px-1">
+                      {guestPage + 1}/{Math.ceil(filteredGuests.length / PAGE_SIZE)}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={(guestPage + 1) * PAGE_SIZE >= filteredGuests.length}
+                      onClick={() => setGuestPage((p) => p + 1)}
+                      className="rounded border border-slate-300 bg-white px-2 py-0.5 font-semibold disabled:opacity-40"
+                    >
+                      Next
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
@@ -478,14 +518,17 @@ export default function InputEditor({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {problem.tables.map((t, idx) => (
+                  {problem.tables
+                    .slice(tablePage * PAGE_SIZE, (tablePage + 1) * PAGE_SIZE)
+                    .map((t, pageIdx) => {
+                      const idx = tablePage * PAGE_SIZE + pageIdx
+                      return (
                     <tr key={t.id} className="hover:bg-indigo-50/25 transition">
                       <td className="px-4 py-2 font-mono font-semibold text-slate-800">T{t.id}</td>
                       <td className="px-3 py-1.5">
                         <input
                           type="number"
                           min="0"
-                          max="30"
                           value={t.capacity}
                           onChange={(e) =>
                             updateTable(idx, { capacity: Math.max(0, Number(e.target.value) || 0) })
@@ -521,7 +564,6 @@ export default function InputEditor({
                         <input
                           type="number"
                           min="0"
-                          max="10"
                           placeholder="auto"
                           value={t.wheelchair_spots ?? ''}
                           onChange={(e) =>
@@ -544,9 +586,40 @@ export default function InputEditor({
                         </button>
                       </td>
                     </tr>
-                  ))}
+                      )
+                    })}
                 </tbody>
               </table>
+              {problem.tables.length > PAGE_SIZE && (
+                <div className="sticky bottom-0 border-t border-slate-200 bg-slate-50 px-4 py-2 flex items-center justify-between text-[11px] text-slate-600">
+                  <span className="font-mono">
+                    Showing {tablePage * PAGE_SIZE + 1}–
+                    {Math.min((tablePage + 1) * PAGE_SIZE, problem.tables.length)} of{' '}
+                    {problem.tables.length} tables
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={tablePage === 0}
+                      onClick={() => setTablePage((p) => Math.max(0, p - 1))}
+                      className="rounded border border-slate-300 bg-white px-2 py-0.5 font-semibold disabled:opacity-40"
+                    >
+                      Prev
+                    </button>
+                    <span className="font-mono px-1">
+                      {tablePage + 1}/{Math.ceil(problem.tables.length / PAGE_SIZE)}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={(tablePage + 1) * PAGE_SIZE >= problem.tables.length}
+                      onClick={() => setTablePage((p) => p + 1)}
+                      className="rounded border border-slate-300 bg-white px-2 py-0.5 font-semibold disabled:opacity-40"
+                    >
+                      Next
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
@@ -568,12 +641,17 @@ export default function InputEditor({
 
             {showJson && (
               <div className="border-t border-slate-200 bg-slate-950 p-4 overflow-x-auto max-h-80 overflow-y-auto">
+                {problem.guests.length > 100 && (
+                  <div className="mb-2 text-[11px] text-amber-300 font-mono">
+                    Preview truncated to first 100 guests &amp; 50 tables (use Export JSON for all {problem.guests.length} guests).
+                  </div>
+                )}
                 <pre className="text-[11px] leading-relaxed font-mono text-slate-200">
                   {JSON.stringify(
                     {
                       name: problem.name,
-                      guests: problem.guests,
-                      tables: problem.tables,
+                      guests: problem.guests.slice(0, 100),
+                      tables: problem.tables.slice(0, 50),
                     },
                     null,
                     2

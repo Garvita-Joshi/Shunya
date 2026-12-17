@@ -254,8 +254,8 @@ def validate_and_diagnose(problem: SeatingProblem) -> list[DiagnosticIssue]:
     # Check conflicts among locked guests on the same table
     conflicts = problem.symmetric_conflicts()
     for a, b in conflicts:
-        ga = problem.guest_map()[a]
-        gb = problem.guest_map()[b]
+        ga = guest_map_diag[a]
+        gb = guest_map_diag[b]
         if (
             ga.locked
             and gb.locked

@@ -174,3 +174,30 @@ def test_custom_dataset_generate_validate_and_solve():
     assert p2_res.status_code == 200
     assert p2_res.json()["cpsat"]["allocated_count"] == 24
 
+
+def test_mega_wedding_2000_guests_api_generate_and_phase2():
+    gen_res = client.post(
+        "/api/datasets/generate",
+        json={
+            "name": "Royal Wedding 2200",
+            "num_guests": 2200,
+            "num_tables": 245,
+            "table_capacity": 10,
+            "seed": 2200,
+        },
+    )
+    assert gen_res.status_code == 200
+    body = gen_res.json()
+    assert body["summary"]["guest_count"] == 2200
+    assert body["summary"]["table_count"] == 245
+
+    p2_res = client.post(
+        "/api/phase2/session/init",
+        json={"problem": body["problem"], "mode": "lexicographic", "time_limit_seconds": 8.0},
+    )
+    assert p2_res.status_code == 200
+    init_body = p2_res.json()
+    assert init_body["cpsat"]["feasible"] is True
+    assert init_body["cpsat"]["validation"]["all_passed"] is True
+    assert init_body["cpsat"]["allocated_count"] == 2200
+

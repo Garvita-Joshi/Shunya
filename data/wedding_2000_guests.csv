@@ -1,0 +1,2001 @@
+id,name,family_id,grandparent,elderly,wheelchair,space_required,prefers_warm,vip,conflicts
+101,Mahesh Sharma,F01,false,false,false,1,true,true,1444
+102,Sunita Sharma,F01,false,false,false,1,false,true,
+103,Shruti Sharma,F01,false,false,false,1,false,false,
+104,Arjun Sharma,F01,false,false,false,1,false,false,
+105,Tanya Sharma,F01,false,false,false,1,false,false,
+106,Yash Verma,F02,false,false,false,1,false,true,
+107,Dev Verma,F02,false,false,false,1,false,true,
+108,Mohan Verma,F02,false,false,false,1,true,false,
+109,Tauji Aarav Kapoor,F03,false,true,false,1,true,true,
+110,Pranav Kapoor,F03,false,false,false,1,false,true,1970
+111,Rohan Mehta,F04,false,false,false,1,false,false,
+112,Kamala Mehta,F04,false,false,false,1,false,false,
+113,Vivek Mehta,F04,false,false,false,1,false,false,
+114,Kamala Gupta,F05,false,false,false,1,false,false,
+115,Samir Gupta,F05,false,false,false,1,true,false,500
+116,Nana Sunita Patel,F06,true,true,false,1,true,false,
+117,Tanya Patel,F06,false,false,false,1,false,false,
+118,Isha Patel,F06,false,false,false,1,false,false,
+119,Yash Patel,F06,false,false,false,1,false,false,
+120,Rohan Patel,F06,false,false,false,1,false,false,
+121,Rhea Mehta,,false,false,false,1,false,false,
+122,Rohan Nair,F07,false,false,false,1,true,false,
+123,Kabir Nair,F07,false,false,false,1,false,false,
+124,Dadi Aarav Joshi,F08,false,true,true,2,true,false,
+125,Neha Joshi,F08,false,false,false,1,false,false,
+126,Diya Joshi,F08,false,false,false,1,false,false,161;1984
+127,Arjun Joshi,F08,false,false,false,1,false,false,
+128,Suresh Joshi,F08,false,false,false,1,false,false,
+129,Rekha Agarwal,,false,false,false,1,true,false,
+130,Shruti Bhatia,,false,false,false,1,false,false,
+131,Deepak Malhotra,F09,false,false,false,1,false,false,
+132,Pooja Malhotra,F09,false,false,false,1,false,false,
+133,Ananya Malhotra,F09,false,false,false,1,false,false,
+134,Chachi Maya Singhania,F10,true,true,false,1,true,false,
+135,Tanya Singhania,F10,false,false,false,1,false,false,
+136,Nani Sneha Bansal,F11,false,true,false,1,true,false,
+137,Maya Bansal,F11,false,false,false,1,false,false,
+138,Ritika Bansal,F11,false,false,false,1,false,false,
+139,Nani Vivek Chopra,F12,false,true,false,1,true,false,1485
+140,Nisha Chopra,F12,false,false,false,1,false,false,
+141,Diya Chopra,F12,false,false,false,1,false,false,909
+142,Priya Chopra,F12,false,false,false,1,false,false,
+143,Tanya Desai,F13,false,false,false,1,true,false,
+144,Rajesh Desai,F13,false,false,false,1,false,false,
+145,Amit Desai,F13,false,false,false,1,false,false,
+146,Mohan Desai,F13,false,false,false,1,false,false,
+147,Chachi Harish Kulkarni,F14,true,true,true,2,true,false,
+148,Nikhil Kulkarni,F14,false,false,false,1,false,false,
+149,Ritika Kulkarni,F14,false,false,false,1,false,false,153
+150,Rohan Iyer,,false,false,false,1,true,false,
+151,Suresh Reddy,F15,false,false,false,1,false,false,
+152,Kiran Reddy,F15,false,false,false,1,false,false,
+153,Amit Reddy,F15,false,false,false,1,false,false,149
+154,Rohan Reddy,F15,false,false,false,1,false,false,
+155,Harish Iyer,F16,false,false,false,1,false,false,
+156,Ritika Iyer,F16,false,false,false,1,false,false,1047
+157,Aditi Iyer,F16,false,false,false,1,true,false,
+158,Maya Iyer,F16,false,false,false,1,false,false,
+159,Tauji Kavya Bhatia,F17,false,true,false,1,true,false,
+160,Diya Bhatia,F17,false,false,false,1,false,false,
+161,Yash Bhatia,F17,false,false,false,1,false,false,126
+162,Dadi Samir Agarwal,F18,false,true,false,1,true,false,
+163,Neha Agarwal,F18,false,false,false,1,false,false,164
+164,Dadi Vikram Chatterjee,F19,true,true,false,1,true,false,163
+165,Rekha Chatterjee,F19,false,false,false,1,false,false,
+166,Isha Singhania,,false,false,false,1,false,false,
+167,Vivek Sen,F20,false,false,false,1,false,false,
+168,Kiran Sen,F20,false,false,false,1,false,false,469
+169,Kabir Rao,F21,false,false,false,1,false,false,426
+170,Rohan Rao,F21,false,false,false,1,false,false,
+171,Meera Rao,F21,false,false,false,1,true,false,
+172,Ananya Rao,F21,false,false,false,1,false,false,
+173,Meera Rao,F21,false,false,false,1,false,false,
+174,Dada Pooja Trivedi,F22,false,true,false,1,true,false,
+175,Sneha Trivedi,F22,false,false,false,1,false,false,
+176,Maya Trivedi,F22,false,false,false,1,false,false,
+177,Vikram Trivedi,F22,false,false,false,1,false,false,
+178,Vikram Sharma,F23,false,false,false,1,true,false,
+179,Kiran Sharma,F23,false,false,false,1,false,false,
+180,Suresh Sharma,F23,false,false,false,1,false,false,1211;691
+181,Sneha Sharma,F23,false,false,false,1,false,false,
+182,Priya Verma,F24,false,false,false,1,false,false,
+183,Nikhil Verma,F24,false,false,false,1,false,false,
+184,Nana Ritika Kapoor,F25,false,true,true,2,true,false,
+185,Geeta Kapoor,F25,false,false,false,1,true,false,1994
+186,Aarav Kapoor,F25,false,false,false,1,false,false,
+187,Pooja Kapoor,F25,false,false,false,1,false,false,
+188,Geeta Mehta,F26,false,false,false,1,false,false,
+189,Pooja Mehta,F26,false,false,false,1,false,false,
+190,Rekha Mehta,F26,false,false,false,1,false,false,414
+191,Siddharth Gupta,F27,false,false,false,1,false,false,
+192,Diya Gupta,F27,false,false,false,1,true,false,
+193,Kiran Gupta,F27,false,false,false,1,false,false,
+194,Pooja Gupta,F27,false,false,false,1,false,false,
+195,Dev Mehta,,false,false,false,1,false,false,
+196,Shruti Patel,F28,false,false,false,1,false,false,
+197,Isha Patel,F28,false,false,false,1,false,false,1247
+198,Meera Patel,F28,false,false,false,1,false,false,
+199,Arjun Patel,F28,false,false,false,1,true,false,
+200,Rhea Nair,F29,false,false,false,1,false,false,
+201,Kavya Nair,F29,false,false,false,1,false,false,
+202,Aarav Nair,F29,false,false,false,1,false,false,
+203,Chachi Siddharth Joshi,F30,true,true,false,1,true,false,1793;1242
+204,Kamala Joshi,F30,false,false,false,1,false,false,
+205,Vivek Joshi,F30,false,false,false,1,false,false,1858
+206,Deepak Joshi,F30,false,false,false,1,true,false,
+207,Rajesh Joshi,F30,false,false,false,1,false,false,
+208,Nana Maya Malhotra,F31,false,true,false,1,true,false,
+209,Rajesh Malhotra,F31,false,false,false,1,false,false,1805
+210,Mahesh Malhotra,F31,false,false,false,1,false,false,
+211,Pooja Singhania,F32,false,false,false,1,false,false,
+212,Mahesh Singhania,F32,false,false,false,1,false,false,
+213,Aditi Singhania,F32,false,false,false,1,true,false,
+214,Kiran Singhania,F32,false,false,false,1,false,false,989
+215,Buaji Sunita Bansal,F33,true,true,true,2,true,false,1217
+216,Rhea Bansal,F33,false,false,false,1,false,false,
+217,Diya Bansal,F33,false,false,false,1,false,false,1643
+218,Pooja Chopra,F34,false,false,false,1,false,false,
+219,Tanya Chopra,F34,false,false,false,1,false,false,
+220,Kiran Chopra,F34,false,false,false,1,true,false,1438
+221,Diya Chopra,F34,false,false,false,1,false,false,
+222,Yash Chopra,F34,false,false,false,1,false,false,
+223,Nana Geeta Desai,F35,false,true,false,1,true,false,
+224,Nisha Desai,F35,false,false,false,1,false,false,
+225,Maya Desai,F35,false,false,false,1,false,false,270
+226,Dev Desai,F35,false,false,false,1,false,false,621
+227,Mausiji Diya Kulkarni,F36,true,true,false,1,true,false,
+228,Yash Kulkarni,F36,false,false,false,1,false,false,
+229,Mohan Kulkarni,F36,false,false,false,1,false,false,
+230,Priya Kulkarni,F36,false,false,false,1,false,false,766
+231,Neha Kulkarni,F36,false,false,false,1,false,false,
+232,Dada Pooja Reddy,F37,false,true,true,2,true,false,
+233,Rohan Reddy,F37,false,false,false,1,false,false,
+234,Mahesh Reddy,F37,false,false,false,1,true,false,
+235,Ananya Reddy,F37,false,false,false,1,false,false,
+236,Priya Reddy,F37,false,false,false,1,false,false,
+237,Geeta Iyer,F38,false,false,false,1,false,false,
+238,Nikhil Iyer,F38,false,false,false,1,false,false,
+239,Shruti Iyer,F38,false,false,false,1,false,false,
+240,Kabir Iyer,F38,false,false,false,1,false,false,
+241,Sneha Bhatia,F39,false,false,false,1,true,false,
+242,Maya Bhatia,F39,false,false,false,1,false,false,
+243,Pooja Bhatia,F39,false,false,false,1,false,false,1214
+244,Nikhil Bhatia,F39,false,false,false,1,false,false,440
+245,Nisha Bhatia,F39,false,false,false,1,false,false,
+246,Vivek Sharma,,false,false,false,1,false,false,1147
+247,Aarav Agarwal,F40,false,false,false,1,false,false,
+248,Diya Agarwal,F40,false,false,false,1,true,false,
+249,Kiran Agarwal,F40,false,false,false,1,false,false,1710
+250,Neha Agarwal,F40,false,false,false,1,false,false,
+251,Suresh Chatterjee,F41,false,false,false,1,false,false,2073
+252,Tanya Chatterjee,F41,false,false,false,1,false,false,
+253,Nikhil Chatterjee,F41,false,false,false,1,false,false,
+254,Tanya Chatterjee,F41,false,false,false,1,false,false,
+255,Pranav Chatterjee,F41,false,false,false,1,true,false,
+256,Nana Sneha Sen,F42,false,true,false,1,true,false,
+257,Deepak Sen,F42,false,false,false,1,false,false,
+258,Rajesh Sen,F42,false,false,false,1,false,false,
+259,Rhea Sen,F42,false,false,false,1,false,false,
+260,Deepak Sen,F42,false,false,false,1,false,false,
+261,Sneha Bhatia,,false,false,false,1,false,false,
+262,Sunita Rao,F43,false,false,false,1,true,false,
+263,Aditi Rao,F43,false,false,false,1,false,false,
+264,Siddharth Rao,F43,false,false,false,1,false,false,889
+265,Samir Rao,F43,false,false,false,1,false,false,
+266,Geeta Rao,F43,false,false,false,1,false,false,
+267,Harish Trivedi,F44,false,false,false,1,false,false,
+268,Vivek Trivedi,F44,false,false,false,1,false,false,
+269,Harish Trivedi,F44,false,false,false,1,true,false,
+270,Diya Sharma,F45,false,false,false,1,false,false,225
+271,Kavya Sharma,F45,false,false,false,1,false,false,
+272,Kabir Sharma,F45,false,false,false,1,false,false,
+273,Yash Verma,,false,false,false,1,false,false,
+274,Sneha Verma,F46,false,false,false,1,false,false,
+275,Mohan Verma,F46,false,false,false,1,false,false,733
+276,Kavya Verma,F46,false,false,false,1,true,false,
+277,Aditi Verma,F46,false,false,false,1,false,false,
+278,Rhea Verma,F46,false,false,false,1,false,false,1529
+279,Mausiji Sunita Kapoor,F47,false,true,false,1,true,false,
+280,Ritika Kapoor,F47,false,false,false,1,false,false,
+281,Nisha Kapoor,F47,false,false,false,1,false,false,
+282,Vikram Kapoor,F47,false,false,false,1,false,false,
+283,Geeta Kapoor,F47,false,false,false,1,true,false,
+284,Nana Isha Mehta,F48,true,true,false,1,true,false,
+285,Nikhil Mehta,F48,false,false,false,1,false,false,
+286,Chacha Kabir Gupta,F49,false,true,false,1,true,false,
+287,Ananya Gupta,F49,false,false,false,1,false,false,2000
+288,Sunita Gupta,F49,false,false,false,1,false,false,
+289,Amit Gupta,F49,false,false,false,1,false,false,
+290,Vivek Gupta,F49,false,false,false,1,true,false,
+291,Samir Patel,F50,false,false,false,1,false,false,
+292,Mahesh Patel,F50,false,false,false,1,false,false,
+293,Nisha Patel,F50,false,false,false,1,false,false,
+294,Kiran Nair,,false,false,false,1,false,true,
+295,Rekha Gupta,,false,false,false,1,false,false,1222
+296,Ananya Iyer,,false,false,false,1,false,false,
+297,Buaji Meera Nair,F51,false,true,false,1,true,false,
+298,Mahesh Nair,F51,false,false,false,1,false,false,
+299,Geeta Joshi,F52,false,false,false,1,false,false,
+300,Kavya Joshi,F52,false,false,false,1,false,false,
+301,Neha Malhotra,F53,false,false,false,1,false,false,
+302,Vikram Malhotra,F53,false,false,false,1,false,false,
+303,Meera Malhotra,F53,false,false,false,1,false,false,1577
+304,Dev Malhotra,F53,false,false,false,1,true,false,
+305,Kiran Singhania,F54,false,false,false,1,false,false,
+306,Aarav Singhania,F54,false,false,false,1,false,false,
+307,Rekha Singhania,F54,false,false,false,1,false,false,
+308,Nani Kabir Bansal,F55,true,true,false,1,true,false,
+309,Mohan Bansal,F55,false,false,false,1,false,false,1009
+310,Nikhil Chopra,F56,false,false,false,1,false,false,447
+311,Maya Chopra,F56,false,false,false,1,true,false,1792;374
+312,Amit Chopra,F56,false,false,false,1,false,false,
+313,Buaji Amit Desai,F57,true,true,true,2,true,false,
+314,Deepak Desai,F57,false,false,false,1,false,false,798
+315,Chacha Dev Kulkarni,F58,false,true,false,1,true,false,
+316,Vivek Kulkarni,F58,false,false,false,1,false,false,
+317,Mahesh Kulkarni,F58,false,false,false,1,false,false,2087
+318,Rajesh Kulkarni,F58,false,false,false,1,true,false,
+319,Aarav Kulkarni,F58,false,false,false,1,false,false,
+320,Sunita Trivedi,,false,false,false,1,false,false,
+321,Dadi Nisha Reddy,F59,false,true,false,1,true,false,484
+322,Shruti Reddy,F59,false,false,false,1,false,false,353
+323,Amit Reddy,F59,false,false,false,1,false,false,
+324,Vikram Reddy,F59,false,false,false,1,false,false,
+325,Yash Reddy,F59,false,false,false,1,true,false,
+326,Kavya Desai,,false,false,false,1,false,false,
+327,Suresh Iyer,F60,false,false,false,1,false,false,
+328,Kamala Iyer,F60,false,false,false,1,false,false,
+329,Nikhil Iyer,F60,false,false,false,1,false,false,
+330,Neha Iyer,F60,false,false,false,1,false,false,
+331,Harish Iyer,F60,false,false,false,1,false,false,
+332,Dada Tanya Bhatia,F61,true,true,false,1,true,false,
+333,Ananya Bhatia,F61,false,false,false,1,false,false,
+334,Neha Bhatia,F61,false,false,false,1,false,false,
+335,Geeta Bhatia,F61,false,false,false,1,false,false,
+336,Kabir Agarwal,F62,false,false,false,1,false,false,
+337,Nisha Agarwal,F62,false,false,false,1,false,false,1987
+338,Kabir Agarwal,F62,false,false,false,1,false,false,
+339,Tanya Agarwal,F62,false,false,false,1,true,false,
+340,Mahesh Chatterjee,F63,false,false,false,1,false,false,
+341,Vikram Chatterjee,F63,false,false,false,1,false,false,
+342,Kamala Chatterjee,F63,false,false,false,1,false,false,737
+343,Nani Vivek Sen,F64,true,true,true,2,true,false,
+344,Pranav Sen,F64,false,false,false,1,false,false,
+345,Rajesh Sen,F64,false,false,false,1,false,false,
+346,Rohan Sen,F64,false,false,false,1,true,false,
+347,Rajesh Sen,F64,false,false,false,1,false,false,
+348,Nani Siddharth Rao,F65,false,true,true,2,true,false,1071
+349,Dev Rao,F65,false,false,false,1,false,false,756
+350,Buaji Diya Trivedi,F66,true,true,false,1,true,false,793
+351,Rhea Trivedi,F66,false,false,false,1,false,false,
+352,Meera Trivedi,F66,false,false,false,1,false,false,
+353,Tauji Kabir Sharma,F67,true,true,true,2,true,false,322;2075;1381;749
+354,Yash Sharma,F67,false,false,false,1,false,false,
+355,Rajesh Sharma,F67,false,false,false,1,false,false,
+356,Sneha Sharma,F67,false,false,false,1,false,false,1566
+357,Harish Sharma,F67,false,false,false,1,false,false,
+358,Buaji Amit Verma,F68,false,true,false,1,true,false,
+359,Priya Verma,F68,false,false,false,1,false,false,
+360,Pranav Verma,F68,false,false,false,1,true,false,
+361,Pranav Verma,F68,false,false,false,1,false,false,1093
+362,Meera Verma,F68,false,false,false,1,false,false,
+363,Dada Vikram Kapoor,F69,false,true,false,1,true,false,
+364,Dev Kapoor,F69,false,false,false,1,false,false,
+365,Mahesh Bhatia,,false,false,false,1,false,false,
+366,Mausiji Siddharth Mehta,F70,false,true,true,2,true,false,
+367,Arjun Mehta,F70,false,false,false,1,true,false,
+368,Nisha Iyer,,false,false,false,1,false,false,
+369,Priya Gupta,F71,false,false,false,1,false,false,
+370,Rhea Gupta,F71,false,false,false,1,false,false,
+371,Mohan Gupta,F71,false,false,false,1,false,false,
+372,Arjun Patel,F72,false,false,false,1,false,false,
+373,Maya Patel,F72,false,false,false,1,false,false,
+374,Maya Mehta,,false,false,false,1,true,false,311;1223
+375,Aditi Sen,,false,true,false,1,true,false,
+376,Geeta Nair,F73,false,false,false,1,false,false,1758
+377,Meera Nair,F73,false,false,false,1,false,false,
+378,Deepak Nair,F73,false,false,false,1,false,false,
+379,Mahesh Nair,F73,false,false,false,1,false,false,
+380,Chachi Rohan Joshi,F74,true,true,false,1,true,false,
+381,Amit Joshi,F74,false,false,false,1,true,false,
+382,Mahesh Rao,,false,false,false,1,false,false,
+383,Mausiji Aarav Malhotra,F75,true,true,false,1,true,false,
+384,Shruti Malhotra,F75,false,false,false,1,false,false,1310
+385,Mahesh Singhania,F76,false,false,false,1,false,false,
+386,Rekha Singhania,F76,false,false,false,1,false,false,
+387,Geeta Singhania,F76,false,false,false,1,false,false,1815
+388,Rajesh Singhania,F76,false,false,false,1,true,false,938;577
+389,Sunita Singhania,F76,false,false,false,1,false,false,
+390,Kamala Singhania,,false,false,false,1,false,false,
+391,Dadi Yash Bansal,F77,true,true,true,2,true,false,
+392,Priya Bansal,F77,false,false,false,1,false,false,
+393,Deepak Bansal,F77,false,false,false,1,false,false,
+394,Arjun Chopra,F78,false,false,false,1,false,false,
+395,Vikram Chopra,F78,false,false,false,1,true,false,
+396,Isha Chopra,F78,false,false,false,1,false,false,
+397,Tauji Nikhil Desai,F79,true,true,true,2,true,false,
+398,Geeta Desai,F79,false,false,false,1,false,false,
+399,Vikram Desai,F79,false,false,false,1,false,false,
+400,Ritika Desai,F79,false,false,false,1,false,false,
+401,Ananya Desai,F79,false,false,false,1,false,false,
+402,Sunita Kulkarni,F80,false,false,false,1,true,false,
+403,Arjun Kulkarni,F80,false,false,false,1,false,false,
+404,Yash Agarwal,,false,false,false,1,false,false,1115
+405,Vivek Kapoor,,false,false,false,1,false,false,
+406,Mausaji Mahesh Reddy,F81,false,true,false,1,true,false,
+407,Geeta Reddy,F81,false,false,false,1,false,false,
+408,Shruti Reddy,F81,false,false,false,1,false,false,
+409,Pranav Reddy,F81,false,false,false,1,true,false,
+410,Mausaji Pooja Iyer,F82,true,true,false,1,true,false,1805
+411,Sneha Iyer,F82,false,false,false,1,false,false,1989
+412,Tauji Ananya Bhatia,F83,false,true,false,1,true,false,
+413,Samir Bhatia,F83,false,false,false,1,false,false,
+414,Mahesh Bhatia,F83,false,false,false,1,false,false,190
+415,Geeta Bhatia,F83,false,false,false,1,false,false,1816;985
+416,Tanya Bhatia,F83,false,false,false,1,true,false,
+417,Buaji Deepak Agarwal,F84,true,true,true,2,true,false,682
+418,Priya Agarwal,F84,false,false,false,1,false,false,2042
+419,Rajesh Chatterjee,F85,false,false,false,1,false,false,
+420,Mahesh Chatterjee,F85,false,false,false,1,false,false,
+421,Tanya Chatterjee,F85,false,false,false,1,false,false,
+422,Shruti Chatterjee,F85,false,false,false,1,false,false,
+423,Ananya Sharma,,false,false,false,1,true,false,
+424,Mohan Sen,F86,false,false,false,1,false,false,
+425,Kiran Sen,F86,false,false,false,1,false,false,
+426,Siddharth Sen,F86,false,false,false,1,false,false,169
+427,Kiran Rao,F87,false,false,false,1,false,false,
+428,Maya Rao,F87,false,false,false,1,false,false,
+429,Yash Rao,F87,false,false,false,1,false,false,
+430,Arjun Trivedi,F88,false,false,false,1,true,false,
+431,Yash Trivedi,F88,false,false,false,1,false,false,1618
+432,Rekha Sharma,F89,false,false,false,1,false,false,
+433,Pooja Sharma,F89,false,false,false,1,false,false,
+434,Kabir Sharma,F89,false,false,false,1,false,false,
+435,Dada Harish Verma,F90,false,true,false,1,true,false,
+436,Pranav Verma,F90,false,false,false,1,false,false,
+437,Neha Verma,F90,false,false,false,1,true,false,
+438,Mohan Verma,F90,false,false,false,1,false,false,
+439,Mohan Verma,F90,false,false,false,1,false,false,
+440,Deepak Chopra,,false,false,false,1,false,false,244
+441,Mahesh Nair,,false,false,false,1,false,false,
+442,Dada Pooja Kapoor,F91,false,true,false,1,true,false,
+443,Suresh Kapoor,F91,false,false,false,1,false,false,
+444,Dada Tanya Mehta,F92,false,true,false,1,true,false,
+445,Kamala Mehta,F92,false,false,false,1,false,false,833
+446,Amit Mehta,F92,false,false,false,1,false,false,
+447,Vikram Mehta,F92,false,false,false,1,false,false,1707;310
+448,Aditi Mehta,F92,false,false,false,1,false,false,
+449,Nana Rhea Gupta,F93,true,true,true,2,true,false,
+450,Ritika Gupta,F93,false,false,false,1,false,false,
+451,Nikhil Patel,F94,false,false,false,1,true,false,803
+452,Aarav Patel,F94,false,false,false,1,false,false,
+453,Shruti Patel,F94,false,false,false,1,false,false,
+454,Vikram Patel,F94,false,false,false,1,false,false,
+455,Sneha Nair,F95,false,false,false,1,false,false,1241
+456,Maya Nair,F95,false,false,false,1,false,false,
+457,Dadi Pooja Joshi,F96,false,true,false,1,true,false,
+458,Shruti Joshi,F96,false,false,false,1,true,false,
+459,Dev Joshi,F96,false,false,false,1,false,false,1423
+460,Buaji Rhea Malhotra,F97,false,true,true,2,true,false,
+461,Vikram Malhotra,F97,false,false,false,1,false,false,
+462,Nisha Singhania,F98,false,false,false,1,false,false,
+463,Ritika Singhania,F98,false,false,false,1,false,false,
+464,Suresh Bansal,F99,false,false,false,1,false,false,1366
+465,Kamala Bansal,F99,false,false,false,1,true,false,
+466,Sneha Bansal,F99,false,false,false,1,false,false,1452
+467,Sneha Bansal,F99,false,false,false,1,false,false,530
+468,Yash Bansal,F99,false,false,false,1,false,false,
+469,Mahesh Rao,,false,true,false,1,true,false,168
+470,Aditi Chopra,F100,false,false,false,1,false,false,
+471,Nikhil Chopra,F100,false,false,false,1,false,false,
+472,Yash Chopra,F100,false,false,false,1,true,false,
+473,Amit Chopra,F100,false,false,false,1,false,false,
+474,Rohan Desai,F101,false,false,false,1,false,false,
+475,Aditi Desai,F101,false,false,false,1,false,false,
+476,Nikhil Desai,F101,false,false,false,1,false,false,
+477,Pooja Desai,F101,false,false,false,1,false,false,
+478,Geeta Bhatia,,false,false,false,1,false,false,1780
+479,Nisha Kulkarni,F102,false,false,false,1,true,false,
+480,Aarav Kulkarni,F102,false,false,false,1,false,false,
+481,Chachi Amit Reddy,F103,true,true,true,2,true,false,1294
+482,Arjun Reddy,F103,false,false,false,1,false,false,
+483,Tanya Reddy,F103,false,false,false,1,false,false,
+484,Kavya Reddy,F103,false,false,false,1,false,false,321
+485,Maya Reddy,F103,false,false,false,1,false,false,
+486,Sunita Gupta,,false,false,false,1,true,false,
+487,Dada Tanya Iyer,F104,true,true,true,2,true,false,1771
+488,Isha Iyer,F104,false,false,false,1,false,false,
+489,Dev Iyer,F104,false,false,false,1,false,false,1478
+490,Sneha Agarwal,,false,false,false,1,false,false,1986
+491,Suresh Bhatia,F105,false,false,false,1,false,false,756
+492,Rohan Bhatia,F105,false,false,false,1,false,false,
+493,Mohan Bhatia,F105,false,false,false,1,true,false,1783
+494,Shruti Agarwal,F106,false,false,false,1,false,false,
+495,Deepak Agarwal,F106,false,false,false,1,false,false,1764
+496,Arjun Agarwal,F106,false,false,false,1,false,false,
+497,Dev Rao,,false,false,false,1,false,true,
+498,Mahesh Chatterjee,F107,false,false,false,1,false,false,1350
+499,Maya Chatterjee,F107,false,false,false,1,false,false,
+500,Dada Dev Sen,F108,true,true,false,1,true,false,115
+501,Kiran Sen,F108,false,false,false,1,false,false,2091
+502,Kiran Reddy,,false,false,false,1,false,false,
+503,Vivek Rao,F109,false,false,false,1,false,false,
+504,Kavya Rao,F109,false,false,false,1,false,false,
+505,Nikhil Rao,F109,false,false,false,1,false,false,1538
+506,Pooja Trivedi,F110,false,false,false,1,false,false,
+507,Mahesh Trivedi,F110,false,false,false,1,true,false,
+508,Amit Trivedi,F110,false,false,false,1,false,false,
+509,Nikhil Trivedi,F110,false,false,false,1,false,false,
+510,Kavya Chopra,,false,false,false,1,false,false,
+511,Dadi Harish Sharma,F111,false,true,false,1,true,false,
+512,Nisha Sharma,F111,false,false,false,1,false,false,
+513,Ananya Sharma,F111,false,false,false,1,false,false,
+514,Aarav Sharma,F111,false,false,false,1,true,false,
+515,Nikhil Sharma,F111,false,false,false,1,false,false,572
+516,Kavya Verma,F112,false,false,false,1,false,false,
+517,Suresh Verma,F112,false,false,false,1,false,false,
+518,Pooja Verma,F112,false,false,false,1,false,false,
+519,Geeta Malhotra,,false,true,false,1,true,false,
+520,Tauji Isha Kapoor,F113,false,true,false,1,true,false,1222
+521,Nikhil Kapoor,F113,false,false,false,1,true,false,
+522,Maya Kapoor,F113,false,false,false,1,false,false,997
+523,Pranav Kapoor,F113,false,false,false,1,false,false,
+524,Rekha Kapoor,F113,false,false,false,1,false,false,983
+525,Nana Samir Mehta,F114,true,true,true,2,true,false,
+526,Kiran Mehta,F114,false,false,false,1,false,false,
+527,Aarav Mehta,F114,false,false,false,1,false,false,
+528,Ritika Mehta,F114,false,false,false,1,true,false,
+529,Meera Mehta,F114,false,false,false,1,false,false,
+530,Isha Gupta,F115,false,false,false,1,false,false,467
+531,Rekha Gupta,F115,false,false,false,1,false,false,
+532,Ritika Gupta,F115,false,false,false,1,false,false,
+533,Mohan Gupta,F115,false,false,false,1,false,false,
+534,Siddharth Gupta,F115,false,false,false,1,false,false,840
+535,Mausiji Vivek Patel,F116,true,true,true,2,true,false,1268
+536,Samir Patel,F116,false,false,false,1,false,false,1652
+537,Nisha Patel,F116,false,false,false,1,false,false,
+538,Arjun Kapoor,,false,false,false,1,false,false,
+539,Mausaji Kabir Nair,F117,true,true,false,1,true,false,
+540,Samir Nair,F117,false,false,false,1,false,false,
+541,Ritika Nair,F117,false,false,false,1,false,false,
+542,Mahesh Nair,F117,false,false,false,1,true,false,
+543,Dev Nair,F117,false,false,false,1,false,false,
+544,Yash Bhatia,,false,false,false,1,false,false,
+545,Vivek Reddy,,false,false,false,1,false,false,
+546,Dada Maya Joshi,F118,false,true,false,1,true,false,
+547,Ritika Joshi,F118,false,false,false,1,false,false,2064
+548,Rekha Joshi,F118,false,false,false,1,false,false,
+549,Maya Malhotra,F119,false,false,false,1,true,false,
+550,Priya Malhotra,F119,false,false,false,1,false,false,
+551,Kavya Chopra,,false,false,false,1,false,false,
+552,Shruti Kulkarni,,false,false,false,1,false,false,
+553,Chachi Rajesh Singhania,F120,true,true,true,2,true,false,
+554,Shruti Singhania,F120,false,false,false,1,false,false,
+555,Pooja Singhania,F120,false,false,false,1,false,false,
+556,Deepak Gupta,,false,false,false,1,true,false,
+557,Chacha Mohan Bansal,F121,true,true,false,1,true,false,
+558,Samir Bansal,F121,false,false,false,1,false,false,
+559,Rhea Bansal,F121,false,false,false,1,false,false,
+560,Priya Bansal,F121,false,false,false,1,false,false,
+561,Mohan Bansal,F121,false,false,false,1,false,false,
+562,Buaji Maya Chopra,F122,false,true,false,1,true,false,2012
+563,Pooja Chopra,F122,false,false,false,1,true,false,
+564,Mausaji Amit Desai,F123,false,true,false,1,true,false,
+565,Siddharth Desai,F123,false,false,false,1,false,false,
+566,Nikhil Desai,F123,false,false,false,1,false,false,
+567,Rhea Kulkarni,F124,false,false,false,1,false,false,
+568,Mahesh Kulkarni,F124,false,false,false,1,false,false,
+569,Mohan Kulkarni,F124,false,false,false,1,false,false,
+570,Kamala Kulkarni,F124,false,false,false,1,true,false,
+571,Harish Kulkarni,F124,false,false,false,1,false,false,
+572,Aditi Reddy,F125,false,false,false,1,false,false,1454;515
+573,Kavya Reddy,F125,false,false,false,1,false,false,
+574,Buaji Dev Iyer,F126,false,true,false,1,true,false,
+575,Deepak Iyer,F126,false,false,false,1,false,false,
+576,Ananya Iyer,F126,false,false,false,1,false,false,
+577,Maya Iyer,F126,false,false,false,1,true,false,1489;388
+578,Nisha Iyer,F126,false,false,false,1,false,false,
+579,Nani Harish Bhatia,F127,false,true,false,1,true,false,
+580,Kavya Bhatia,F127,false,false,false,1,false,false,
+581,Dev Bhatia,F127,false,false,false,1,false,false,684
+582,Deepak Bhatia,F127,false,false,false,1,false,false,
+583,Pooja Bhatia,F127,false,false,false,1,false,false,
+584,Dev Verma,,false,false,false,1,true,false,
+585,Rekha Agarwal,F128,false,false,false,1,false,false,
+586,Maya Agarwal,F128,false,false,false,1,false,false,
+587,Dada Samir Chatterjee,F129,true,true,false,1,true,false,
+588,Nisha Chatterjee,F129,false,false,false,1,false,false,
+589,Yash Chatterjee,F129,false,false,false,1,false,false,
+590,Nisha Chatterjee,F129,false,false,false,1,false,false,
+591,Sunita Chatterjee,F129,false,false,false,1,true,false,
+592,Nikhil Bhatia,,false,false,false,1,false,false,
+593,Chacha Rekha Sen,F130,true,true,false,1,true,false,
+594,Neha Sen,F130,false,false,false,1,false,false,1420
+595,Priya Sen,F130,false,false,false,1,false,false,1325
+596,Suresh Sen,F130,false,false,false,1,false,false,
+597,Sneha Rao,,false,false,false,1,false,false,
+598,Deepak Rao,F131,false,false,false,1,true,false,
+599,Kavya Rao,F131,false,false,false,1,false,false,
+600,Shruti Rao,F131,false,false,false,1,false,false,
+601,Pooja Trivedi,F132,false,false,false,1,false,false,
+602,Suresh Trivedi,F132,false,false,false,1,false,false,
+603,Sunita Trivedi,F132,false,false,false,1,false,false,2006
+604,Tanya Trivedi,F132,false,false,false,1,false,false,
+605,Sneha Trivedi,F132,false,false,false,1,true,false,
+606,Mausiji Pooja Sharma,F133,false,true,false,1,true,false,
+607,Kamala Sharma,F133,false,false,false,1,false,false,
+608,Rekha Joshi,,false,false,false,1,false,false,
+609,Suresh Verma,F134,false,false,false,1,false,false,671
+610,Ritika Verma,F134,false,false,false,1,false,false,1069
+611,Tanya Verma,F134,false,false,false,1,false,false,
+612,Rekha Verma,F134,false,false,false,1,true,false,
+613,Shruti Verma,F134,false,false,false,1,false,false,
+614,Dadi Harish Kapoor,F135,true,true,false,1,true,false,
+615,Geeta Kapoor,F135,false,false,false,1,false,false,
+616,Mausiji Aarav Mehta,F136,false,true,false,1,true,false,
+617,Aarav Mehta,F136,false,false,false,1,false,false,
+618,Rajesh Gupta,F137,false,false,false,1,false,false,
+619,Sunita Gupta,F137,false,false,false,1,true,false,
+620,Suresh Gupta,F137,false,false,false,1,false,false,
+621,Amit Gupta,F137,false,false,false,1,false,false,226
+622,Sneha Gupta,F137,false,false,false,1,false,false,
+623,Deepak Patel,F138,false,false,false,1,false,false,
+624,Meera Patel,F138,false,false,false,1,false,false,1088
+625,Rhea Patel,F138,false,false,false,1,false,false,
+626,Aditi Desai,,false,false,false,1,true,false,
+627,Ananya Sharma,,false,true,false,1,true,false,
+628,Rekha Nair,F139,false,false,false,1,false,false,
+629,Suresh Nair,F139,false,false,false,1,false,false,
+630,Nani Kiran Joshi,F140,false,true,true,2,true,false,
+631,Kiran Joshi,F140,false,false,false,1,false,false,
+632,Rhea Joshi,F140,false,false,false,1,false,false,
+633,Meera Joshi,F140,false,false,false,1,true,false,1874
+634,Kavya Joshi,F140,false,false,false,1,false,false,
+635,Sunita Mehta,,true,true,false,1,true,false,
+636,Maya Malhotra,F141,false,false,false,1,false,false,1145
+637,Nisha Malhotra,F141,false,false,false,1,false,false,
+638,Ananya Malhotra,F141,false,false,false,1,false,false,
+639,Chacha Kamala Singhania,F142,false,true,false,1,true,false,
+640,Mahesh Singhania,F142,false,false,false,1,true,false,
+641,Arjun Singhania,F142,false,false,false,1,false,false,
+642,Samir Singhania,F142,false,false,false,1,false,false,
+643,Siddharth Bansal,F143,false,false,false,1,false,false,
+644,Sunita Bansal,F143,false,false,false,1,false,false,
+645,Rajesh Bansal,F143,false,false,false,1,false,false,
+646,Meera Bansal,F143,false,false,false,1,false,false,
+647,Pooja Chopra,F144,false,false,false,1,true,false,
+648,Deepak Chopra,F144,false,false,false,1,false,false,
+649,Kavya Chopra,F144,false,false,false,1,false,false,
+650,Pooja Chopra,F144,false,false,false,1,false,false,
+651,Yash Desai,F145,false,false,false,1,false,false,1131
+652,Rhea Desai,F145,false,false,false,1,false,false,
+653,Chachi Tanya Kulkarni,F146,true,true,true,2,true,false,
+654,Diya Kulkarni,F146,false,false,false,1,true,false,
+655,Rhea Kulkarni,F146,false,false,false,1,false,false,
+656,Rhea Reddy,F147,false,false,false,1,false,false,1640
+657,Siddharth Reddy,F147,false,false,false,1,false,false,
+658,Isha Chatterjee,,false,false,false,1,false,false,1794
+659,Vivek Gupta,,false,false,false,1,false,false,
+660,Nana Ritika Iyer,F148,false,true,false,1,true,false,1699
+661,Suresh Iyer,F148,false,false,false,1,true,false,700
+662,Kiran Bhatia,F149,false,false,false,1,false,false,1241
+663,Amit Bhatia,F149,false,false,false,1,false,false,2075
+664,Deepak Bhatia,F149,false,false,false,1,false,false,
+665,Vivek Bhatia,F149,false,false,false,1,false,false,
+666,Pranav Agarwal,F150,false,false,false,1,false,false,
+667,Vikram Agarwal,F150,false,false,false,1,false,false,
+668,Kamala Agarwal,F150,false,false,false,1,true,false,
+669,Rhea Agarwal,F150,false,false,false,1,false,false,
+670,Neha Agarwal,F150,false,false,false,1,false,false,1058
+671,Pooja Iyer,,false,false,false,1,false,false,609
+672,Ananya Verma,,false,false,false,1,false,false,
+673,Mahesh Chatterjee,F151,false,false,false,1,false,false,
+674,Kavya Chatterjee,F151,false,false,false,1,false,false,
+675,Rohan Chatterjee,F151,false,false,false,1,true,false,1329
+676,Aditi Chatterjee,F151,false,false,false,1,false,false,
+677,Mausiji Sneha Sen,F152,true,true,true,2,true,false,
+678,Kiran Sen,F152,false,false,false,1,false,false,
+679,Deepak Rao,F153,false,false,false,1,false,false,
+680,Neha Rao,F153,false,false,false,1,false,false,
+681,Shruti Rao,F153,false,false,false,1,false,false,
+682,Kavya Rao,F153,false,false,false,1,true,false,417
+683,Aarav Rao,F153,false,false,false,1,false,false,
+684,Sneha Trivedi,F154,false,false,false,1,false,false,581
+685,Kamala Trivedi,F154,false,false,false,1,false,false,
+686,Aarav Trivedi,F154,false,false,false,1,false,false,
+687,Kavya Trivedi,F154,false,false,false,1,false,false,1703
+688,Suresh Joshi,,false,false,false,1,false,false,
+689,Mohan Sharma,F155,false,false,false,1,true,false,
+690,Kavya Sharma,F155,false,false,false,1,false,false,
+691,Samir Sharma,F155,false,false,false,1,false,false,180
+692,Pooja Sharma,F155,false,false,false,1,false,false,
+693,Rhea Sharma,,false,false,false,1,false,false,
+694,Nana Sunita Verma,F156,false,true,false,1,true,false,
+695,Rhea Verma,F156,false,false,false,1,false,false,
+696,Nikhil Verma,F156,false,false,false,1,true,false,1692
+697,Mahesh Verma,F156,false,false,false,1,false,false,
+698,Tauji Maya Kapoor,F157,true,true,false,1,true,false,1350
+699,Arjun Kapoor,F157,false,false,false,1,false,false,1958
+700,Ritika Kapoor,F157,false,false,false,1,false,false,661
+701,Ananya Kapoor,F157,false,false,false,1,false,false,
+702,Neha Kapoor,F157,false,false,false,1,false,false,
+703,Ritika Mehta,F158,false,false,false,1,true,false,
+704,Rajesh Mehta,F158,false,false,false,1,false,false,
+705,Diya Gupta,F159,false,false,false,1,false,false,
+706,Isha Gupta,F159,false,false,false,1,false,false,
+707,Nisha Patel,F160,false,false,false,1,false,false,
+708,Rekha Patel,F160,false,false,false,1,false,false,
+709,Aarav Patel,F160,false,false,false,1,false,false,
+710,Geeta Patel,F160,false,false,false,1,true,false,
+711,Neha Patel,F160,false,false,false,1,false,false,
+712,Pranav Nair,F161,false,false,false,1,false,false,1499
+713,Neha Nair,F161,false,false,false,1,false,false,
+714,Rekha Nair,F161,false,false,false,1,false,false,
+715,Geeta Nair,F161,false,false,false,1,false,false,1475
+716,Amit Joshi,F162,false,false,false,1,false,false,
+717,Rohan Joshi,F162,false,false,false,1,true,false,
+718,Sneha Singhania,,false,false,false,1,false,false,1996
+719,Dadi Kabir Malhotra,F163,true,true,false,1,true,false,
+720,Kiran Malhotra,F163,false,false,false,1,false,false,
+721,Siddharth Malhotra,F163,false,false,false,1,false,false,
+722,Kabir Malhotra,F163,false,false,false,1,false,false,
+723,Vivek Malhotra,,false,false,false,1,false,true,
+724,Nikhil Singhania,F164,false,false,false,1,true,false,1456
+725,Ritika Singhania,F164,false,false,false,1,false,false,
+726,Shruti Bansal,F165,false,false,false,1,false,false,
+727,Neha Bansal,F165,false,false,false,1,false,false,
+728,Kabir Bansal,F165,false,false,false,1,false,false,
+729,Ritika Bansal,F165,false,false,false,1,false,false,
+730,Vikram Bansal,F165,false,false,false,1,false,false,
+731,Ritika Chopra,F166,false,false,false,1,true,false,
+732,Vikram Chopra,F166,false,false,false,1,false,false,
+733,Tauji Vikram Desai,F167,false,true,false,1,true,false,275
+734,Harish Desai,F167,false,false,false,1,false,false,
+735,Aditi Desai,F167,false,false,false,1,false,false,
+736,Meera Kulkarni,F168,false,false,false,1,false,false,
+737,Samir Kulkarni,F168,false,false,false,1,false,false,342
+738,Rohan Kulkarni,F168,false,false,false,1,true,false,
+739,Mahesh Kulkarni,F168,false,false,false,1,false,false,
+740,Kabir Kulkarni,F168,false,false,false,1,false,false,
+741,Pranav Reddy,F169,false,false,false,1,false,false,
+742,Pranav Reddy,F169,false,false,false,1,false,false,
+743,Sneha Reddy,F169,false,false,false,1,false,false,
+744,Kavya Reddy,F169,false,false,false,1,false,false,
+745,Vikram Reddy,F169,false,false,false,1,true,false,
+746,Chacha Mahesh Iyer,F170,true,true,false,1,true,false,1674
+747,Sunita Iyer,F170,false,false,false,1,false,false,
+748,Suresh Iyer,F170,false,false,false,1,false,false,
+749,Rekha Iyer,F170,false,false,false,1,false,false,1628;353
+750,Pooja Iyer,F170,false,false,false,1,false,false,1800
+751,Kamala Bhatia,F171,false,false,false,1,false,false,949
+752,Nikhil Bhatia,F171,false,false,false,1,true,false,
+753,Kabir Bhatia,F171,false,false,false,1,false,false,763
+754,Maya Trivedi,,false,true,false,1,true,false,
+755,Aarav Agarwal,F172,false,false,false,1,false,false,
+756,Nikhil Agarwal,F172,false,false,false,1,false,false,491;349
+757,Isha Agarwal,F172,false,false,false,1,false,false,
+758,Samir Agarwal,F172,false,false,false,1,false,false,
+759,Buaji Priya Chatterjee,F173,false,true,false,1,true,false,
+760,Amit Chatterjee,F173,false,false,false,1,false,false,
+761,Aditi Chatterjee,F173,false,false,false,1,false,false,1231
+762,Mohan Chatterjee,F173,false,false,false,1,false,false,
+763,Maya Chatterjee,F173,false,false,false,1,false,false,753
+764,Kiran Bansal,,false,false,false,1,false,false,
+765,Tauji Suresh Sen,F174,false,true,false,1,true,false,
+766,Nisha Sen,F174,false,false,false,1,true,false,230
+767,Dev Sen,F174,false,false,false,1,false,false,
+768,Rekha Rao,F175,false,false,false,1,false,false,
+769,Arjun Rao,F175,false,false,false,1,false,false,
+770,Pooja Rao,F175,false,false,false,1,false,false,
+771,Maya Rao,F175,false,false,false,1,false,false,1477
+772,Diya Rao,F175,false,false,false,1,false,false,
+773,Sneha Trivedi,F176,false,false,false,1,true,false,
+774,Rajesh Trivedi,F176,false,false,false,1,false,false,
+775,Meera Trivedi,F176,false,false,false,1,false,false,
+776,Nisha Trivedi,F176,false,false,false,1,false,false,
+777,Pranav Trivedi,F176,false,false,false,1,false,false,
+778,Nani Isha Sharma,F177,false,true,false,1,true,false,1454
+779,Mahesh Sharma,F177,false,false,false,1,false,false,
+780,Rajesh Sharma,F177,false,false,false,1,true,false,
+781,Ananya Sharma,F177,false,false,false,1,false,false,
+782,Tanya Sharma,F177,false,false,false,1,false,false,
+783,Nani Sneha Verma,F178,false,true,false,1,true,false,
+784,Rhea Verma,F178,false,false,false,1,false,false,1484
+785,Siddharth Verma,F178,false,false,false,1,false,false,
+786,Siddharth Kapoor,F179,false,false,false,1,false,false,
+787,Deepak Kapoor,F179,false,false,false,1,true,false,
+788,Diya Kapoor,F179,false,false,false,1,false,false,
+789,Diya Kapoor,F179,false,false,false,1,false,false,
+790,Arjun Kapoor,F179,false,false,false,1,false,false,
+791,Sneha Chatterjee,,false,false,false,1,false,false,
+792,Aditi Gupta,,false,false,false,1,false,false,
+793,Siddharth Kapoor,,false,true,false,1,true,false,350
+794,Mohan Sharma,,false,false,false,1,true,false,
+795,Mausiji Ananya Mehta,F180,false,true,false,1,true,false,1480
+796,Geeta Mehta,F180,false,false,false,1,false,false,
+797,Rajesh Mehta,F180,false,false,false,1,false,false,908
+798,Rekha Gupta,F181,false,false,false,1,false,false,314
+799,Shruti Gupta,F181,false,false,false,1,false,false,
+800,Deepak Gupta,F181,false,false,false,1,false,false,
+801,Suresh Gupta,F181,false,false,false,1,true,false,
+802,Kamala Patel,F182,false,false,false,1,false,false,
+803,Aarav Patel,F182,false,false,false,1,false,false,451
+804,Chachi Sunita Nair,F183,false,true,false,1,true,false,
+805,Aditi Nair,F183,false,false,false,1,false,false,
+806,Siddharth Nair,F183,false,false,false,1,false,false,1670
+807,Kabir Nair,F183,false,false,false,1,false,false,
+808,Aditi Nair,F183,false,false,false,1,true,false,1768
+809,Aditi Joshi,F184,false,false,false,1,false,false,
+810,Pranav Joshi,F184,false,false,false,1,false,false,
+811,Arjun Joshi,F184,false,false,false,1,false,false,
+812,Arjun Malhotra,F185,false,false,false,1,false,false,
+813,Samir Malhotra,F185,false,false,false,1,false,false,
+814,Kabir Malhotra,F185,false,false,false,1,false,false,
+815,Nana Diya Singhania,F186,true,true,true,2,true,false,
+816,Arjun Singhania,F186,false,false,false,1,false,false,
+817,Mausaji Mohan Bansal,F187,false,true,false,1,true,false,
+818,Harish Bansal,F187,false,false,false,1,false,false,
+819,Sneha Chopra,F188,false,false,false,1,false,false,
+820,Nisha Chopra,F188,false,false,false,1,false,false,
+821,Mohan Chopra,F188,false,false,false,1,false,false,
+822,Mahesh Desai,F189,false,false,false,1,true,false,
+823,Sunita Desai,F189,false,false,false,1,false,false,
+824,Dev Desai,F189,false,false,false,1,false,false,
+825,Kavya Sen,,false,false,false,1,false,false,
+826,Tauji Siddharth Kulkarni,F190,false,true,true,2,true,false,
+827,Rekha Kulkarni,F190,false,false,false,1,false,false,
+828,Meera Kulkarni,F190,false,false,false,1,false,false,
+829,Isha Kulkarni,F190,false,false,false,1,true,false,
+830,Vivek Reddy,F191,false,false,false,1,false,false,
+831,Ananya Reddy,F191,false,false,false,1,false,false,
+832,Ritika Reddy,F191,false,false,false,1,false,false,1412
+833,Nikhil Iyer,F192,false,false,false,1,false,false,445
+834,Arjun Iyer,F192,false,false,false,1,false,false,
+835,Ritika Iyer,F192,false,false,false,1,false,false,
+836,Kabir Iyer,F192,false,false,false,1,true,false,
+837,Aarav Iyer,F192,false,false,false,1,false,false,
+838,Diya Rao,,false,false,false,1,false,false,
+839,Buaji Nikhil Bhatia,F193,true,true,false,1,true,false,
+840,Pooja Bhatia,F193,false,false,false,1,false,false,534
+841,Kamala Bhatia,F193,false,false,false,1,false,false,
+842,Kavya Bhatia,F193,false,false,false,1,false,false,
+843,Sneha Agarwal,F194,false,false,false,1,true,false,
+844,Kabir Agarwal,F194,false,false,false,1,false,false,
+845,Buaji Samir Chatterjee,F195,true,true,false,1,true,false,
+846,Aarav Chatterjee,F195,false,false,false,1,false,false,
+847,Rajesh Chatterjee,F195,false,false,false,1,false,false,
+848,Rekha Chatterjee,F195,false,false,false,1,false,false,
+849,Pooja Chatterjee,F195,false,false,false,1,false,false,
+850,Chacha Sneha Sen,F196,false,true,false,1,true,false,
+851,Mohan Sen,F196,false,false,false,1,false,false,
+852,Neha Sen,F196,false,false,false,1,false,false,
+853,Sunita Sen,F196,false,false,false,1,false,false,
+854,Aditi Sen,F196,false,false,false,1,false,false,
+855,Rohan Rao,F197,false,false,false,1,false,false,
+856,Meera Rao,F197,false,false,false,1,false,false,
+857,Nikhil Rao,F197,false,false,false,1,true,false,
+858,Meera Rao,F197,false,false,false,1,false,false,
+859,Chacha Vivek Trivedi,F198,false,true,false,1,true,false,919;1425
+860,Shruti Trivedi,F198,false,false,false,1,false,false,
+861,Kamala Trivedi,F198,false,false,false,1,false,false,1004
+862,Rajesh Trivedi,F198,false,false,false,1,false,false,
+863,Samir Sharma,F199,false,false,false,1,false,false,
+864,Geeta Sharma,F199,false,false,false,1,true,false,
+865,Mahesh Sharma,F199,false,false,false,1,false,false,
+866,Nisha Sharma,F199,false,false,false,1,false,false,
+867,Buaji Samir Verma,F200,false,true,false,1,true,false,
+868,Arjun Verma,F200,false,false,false,1,false,false,
+869,Priya Verma,F200,false,false,false,1,false,false,
+870,Yash Verma,F200,false,false,false,1,false,false,
+871,Meera Kapoor,F201,false,false,false,1,true,false,1883
+872,Neha Kapoor,F201,false,false,false,1,false,false,
+873,Pooja Kapoor,F201,false,false,false,1,false,false,
+874,Buaji Shruti Mehta,F202,false,true,false,1,true,false,
+875,Priya Mehta,F202,false,false,false,1,false,false,
+876,Deepak Gupta,F203,false,false,false,1,false,false,
+877,Tanya Gupta,F203,false,false,false,1,false,false,
+878,Maya Gupta,F203,false,false,false,1,true,false,
+879,Mohan Gupta,F203,false,false,false,1,false,false,1503
+880,Tanya Gupta,F203,false,false,false,1,false,false,
+881,Nani Sunita Patel,F204,true,true,false,1,true,false,1922
+882,Pranav Patel,F204,false,false,false,1,false,false,
+883,Nani Rekha Nair,F205,false,true,false,1,true,false,
+884,Tanya Nair,F205,false,false,false,1,false,false,
+885,Siddharth Nair,F205,false,false,false,1,true,false,
+886,Arjun Nair,F205,false,false,false,1,false,false,1457
+887,Nikhil Nair,F205,false,false,false,1,false,false,
+888,Tauji Maya Joshi,F206,false,true,true,2,true,false,
+889,Suresh Joshi,F206,false,false,false,1,false,false,264
+890,Rajesh Joshi,F206,false,false,false,1,false,false,
+891,Pooja Joshi,F206,false,false,false,1,false,false,
+892,Dev Joshi,F206,false,false,false,1,true,false,
+893,Harish Malhotra,F207,false,false,false,1,false,false,
+894,Priya Malhotra,F207,false,false,false,1,false,false,
+895,Priya Malhotra,F207,false,false,false,1,false,false,
+896,Chacha Nisha Singhania,F208,true,true,false,1,true,false,
+897,Kavya Singhania,F208,false,false,false,1,false,false,
+898,Suresh Singhania,F208,false,false,false,1,false,false,
+899,Rekha Singhania,F208,false,false,false,1,true,false,
+900,Nisha Singhania,F208,false,false,false,1,false,false,
+901,Diya Bansal,F209,false,false,false,1,false,false,
+902,Meera Bansal,F209,false,false,false,1,false,false,
+903,Mohan Bansal,F209,false,false,false,1,false,false,
+904,Isha Bansal,F209,false,false,false,1,false,false,
+905,Nana Siddharth Chopra,F210,true,true,false,1,true,false,
+906,Aarav Chopra,F210,false,false,false,1,true,false,
+907,Yash Chopra,F210,false,false,false,1,false,false,
+908,Dadi Rekha Desai,F211,true,true,false,1,true,false,797
+909,Rajesh Desai,F211,false,false,false,1,false,false,141
+910,Yash Desai,F211,false,false,false,1,false,false,
+911,Chacha Arjun Kulkarni,F212,true,true,false,1,true,false,
+912,Shruti Kulkarni,F212,false,false,false,1,false,false,
+913,Rohan Kulkarni,F212,false,false,false,1,true,false,
+914,Deepak Kulkarni,F212,false,false,false,1,false,false,
+915,Buaji Siddharth Reddy,F213,false,true,false,1,true,false,
+916,Kavya Reddy,F213,false,false,false,1,false,false,1195
+917,Amit Reddy,F213,false,false,false,1,false,false,
+918,Mahesh Reddy,F213,false,false,false,1,false,false,
+919,Geeta Reddy,F213,false,false,false,1,false,false,859
+920,Rajesh Iyer,F214,false,false,false,1,true,false,
+921,Kiran Iyer,F214,false,false,false,1,false,false,
+922,Isha Iyer,F214,false,false,false,1,false,false,
+923,Rhea Iyer,F214,false,false,false,1,false,false,
+924,Kamala Iyer,F214,false,false,false,1,false,false,
+925,Samir Bhatia,F215,false,false,false,1,false,false,1784
+926,Samir Bhatia,F215,false,false,false,1,false,false,
+927,Rohan Bhatia,F215,false,false,false,1,true,false,
+928,Kavya Bhatia,F215,false,false,false,1,false,false,1201
+929,Shruti Desai,,false,false,false,1,false,false,
+930,Dadi Ananya Agarwal,F216,false,true,true,2,true,false,
+931,Maya Agarwal,F216,false,false,false,1,false,false,1093
+932,Vikram Agarwal,F216,false,false,false,1,false,false,
+933,Vikram Agarwal,F216,false,false,false,1,false,false,
+934,Dev Chatterjee,F217,false,false,false,1,true,false,
+935,Aarav Chatterjee,F217,false,false,false,1,false,false,
+936,Mausiji Mohan Sen,F218,false,true,false,1,true,false,
+937,Kiran Sen,F218,false,false,false,1,false,false,2066
+938,Kavya Sen,F218,false,false,false,1,false,false,388
+939,Nikhil Sen,F218,false,false,false,1,false,false,
+940,Dev Rao,F219,false,false,false,1,false,false,
+941,Aditi Rao,F219,false,false,false,1,true,false,
+942,Maya Rao,F219,false,false,false,1,false,false,1650
+943,Deepak Rao,F219,false,false,false,1,false,false,
+944,Mausaji Kavya Trivedi,F220,false,true,true,2,true,false,
+945,Suresh Trivedi,F220,false,false,false,1,false,false,
+946,Sunita Sharma,F221,false,false,false,1,false,false,1295
+947,Aditi Sharma,F221,false,false,false,1,false,false,2034
+948,Rajesh Sharma,F221,false,false,false,1,true,false,1735
+949,Rekha Sharma,F221,false,false,false,1,false,false,1280;751
+950,Vivek Sharma,F221,false,false,false,1,false,false,
+951,Aarav Bhatia,,false,false,false,1,false,false,
+952,Mausaji Vikram Verma,F222,false,true,false,1,true,false,1137
+953,Arjun Verma,F222,false,false,false,1,false,false,
+954,Ananya Verma,F222,false,false,false,1,false,false,
+955,Harish Verma,F222,false,false,false,1,true,false,
+956,Kiran Verma,F222,false,false,false,1,false,false,
+957,Mausaji Nikhil Kapoor,F223,true,true,true,2,true,false,1031
+958,Dev Kapoor,F223,false,false,false,1,false,false,
+959,Ritika Kapoor,F223,false,false,false,1,false,false,
+960,Siddharth Mehta,F224,false,false,false,1,false,false,
+961,Meera Mehta,F224,false,false,false,1,false,false,
+962,Meera Mehta,F224,false,false,false,1,true,false,
+963,Ritika Mehta,F224,false,false,false,1,false,false,
+964,Samir Mehta,F224,false,false,false,1,false,false,
+965,Vivek Gupta,F225,false,false,false,1,false,false,
+966,Suresh Gupta,F225,false,false,false,1,false,false,
+967,Diya Gupta,F225,false,false,false,1,false,false,
+968,Chachi Meera Patel,F226,true,true,false,1,true,false,1884
+969,Sunita Patel,F226,false,false,false,1,true,false,
+970,Maya Patel,F226,false,false,false,1,false,false,
+971,Dadi Rekha Nair,F227,true,true,false,1,true,false,
+972,Mahesh Nair,F227,false,false,false,1,false,false,
+973,Vikram Nair,F227,false,false,false,1,false,false,
+974,Vivek Nair,F227,false,false,false,1,false,false,1948
+975,Deepak Nair,F227,false,false,false,1,false,false,1952
+976,Nisha Joshi,F228,false,false,false,1,true,false,
+977,Deepak Joshi,F228,false,false,false,1,false,false,1919
+978,Mohan Joshi,F228,false,false,false,1,false,false,
+979,Meera Joshi,F228,false,false,false,1,false,false,2000
+980,Nani Ritika Malhotra,F229,true,true,false,1,true,false,
+981,Sneha Malhotra,F229,false,false,false,1,false,false,
+982,Chachi Mohan Singhania,F230,false,true,false,1,true,false,
+983,Meera Singhania,F230,false,false,false,1,true,false,524
+984,Mohan Singhania,F230,false,false,false,1,false,false,
+985,Dev Singhania,F230,false,false,false,1,false,false,415
+986,Kamala Bansal,F231,false,false,false,1,false,false,
+987,Arjun Bansal,F231,false,false,false,1,false,false,
+988,Rekha Chopra,F232,false,false,false,1,false,false,
+989,Tanya Chopra,F232,false,false,false,1,false,false,214
+990,Maya Chopra,F232,false,false,false,1,true,false,
+991,Pranav Chopra,F232,false,false,false,1,false,false,
+992,Neha Desai,F233,false,false,false,1,false,false,
+993,Mohan Desai,F233,false,false,false,1,false,false,
+994,Dev Desai,F233,false,false,false,1,false,false,
+995,Aditi Agarwal,,false,false,false,1,false,false,1746;1274
+996,Dada Neha Kulkarni,F234,false,true,true,2,true,false,
+997,Kamala Kulkarni,F234,false,false,false,1,true,false,522
+998,Rajesh Reddy,F235,false,false,false,1,false,false,
+999,Sunita Reddy,F235,false,false,false,1,false,false,1386
+1000,Nikhil Reddy,F235,false,false,false,1,false,false,
+1001,Siddharth Reddy,F235,false,false,false,1,false,false,
+1002,Shruti Iyer,F236,false,false,false,1,false,false,
+1003,Kabir Iyer,F236,false,false,false,1,false,false,
+1004,Meera Bhatia,F237,false,false,false,1,true,false,861
+1005,Mohan Bhatia,F237,false,false,false,1,false,false,
+1006,Mohan Bhatia,F237,false,false,false,1,false,false,
+1007,Siddharth Bhatia,F237,false,false,false,1,false,false,
+1008,Vikram Bhatia,,false,false,false,1,false,true,
+1009,Mausiji Rekha Agarwal,F238,false,true,false,1,true,false,309
+1010,Pranav Agarwal,F238,false,false,false,1,false,false,
+1011,Pooja Agarwal,F238,false,false,false,1,true,false,
+1012,Maya Agarwal,F238,false,false,false,1,false,false,
+1013,Diya Agarwal,F238,false,false,false,1,false,false,
+1014,Rajesh Reddy,,false,false,false,1,false,false,
+1015,Dadi Aarav Chatterjee,F239,false,true,false,1,true,false,
+1016,Kiran Chatterjee,F239,false,false,false,1,false,false,
+1017,Suresh Chatterjee,F239,false,false,false,1,false,false,
+1018,Kavya Chatterjee,F239,false,false,false,1,true,false,
+1019,Harish Sen,F240,false,false,false,1,false,false,
+1020,Ritika Sen,F240,false,false,false,1,false,false,
+1021,Isha Sen,F240,false,false,false,1,false,false,1841
+1022,Kamala Sen,F240,false,false,false,1,false,false,
+1023,Dadi Aditi Rao,F241,false,true,false,1,true,false,
+1024,Nisha Rao,F241,false,false,false,1,false,false,
+1025,Dev Rao,F241,false,false,false,1,true,false,
+1026,Rajesh Rao,F241,false,false,false,1,false,false,
+1027,Nikhil Rao,F241,false,false,false,1,false,false,
+1028,Rajesh Chatterjee,,false,false,false,1,false,false,
+1029,Dadi Rhea Trivedi,F242,false,true,false,1,true,false,
+1030,Harish Trivedi,F242,false,false,false,1,false,false,1051
+1031,Neha Trivedi,F242,false,false,false,1,false,false,2081;957
+1032,Chacha Shruti Sharma,F243,false,true,true,2,true,false,
+1033,Meera Sharma,F243,false,false,false,1,false,false,
+1034,Aarav Verma,F244,false,false,false,1,false,false,
+1035,Kamala Verma,F244,false,false,false,1,false,false,
+1036,Suresh Verma,F244,false,false,false,1,false,false,1820
+1037,Meera Verma,F244,false,false,false,1,false,false,
+1038,Mausaji Siddharth Kapoor,F245,false,true,false,1,true,false,
+1039,Geeta Kapoor,F245,false,false,false,1,true,false,
+1040,Siddharth Kapoor,F245,false,false,false,1,false,false,1775
+1041,Arjun Mehta,F246,false,false,false,1,false,false,
+1042,Arjun Mehta,F246,false,false,false,1,false,false,
+1043,Kabir Gupta,F247,false,false,false,1,false,false,
+1044,Dev Gupta,F247,false,false,false,1,false,false,
+1045,Samir Gupta,F247,false,false,false,1,false,false,
+1046,Kabir Gupta,F247,false,false,false,1,true,false,
+1047,Mahesh Patel,F248,false,false,false,1,false,false,156
+1048,Suresh Patel,F248,false,false,false,1,false,false,
+1049,Diya Patel,F248,false,false,false,1,false,false,
+1050,Chacha Yash Nair,F249,false,true,true,2,true,false,
+1051,Tanya Nair,F249,false,false,false,1,false,false,1692;1030
+1052,Mohan Nair,F249,false,false,false,1,false,false,
+1053,Nisha Joshi,F250,false,false,false,1,true,false,
+1054,Geeta Joshi,F250,false,false,false,1,false,false,
+1055,Sneha Malhotra,F251,false,false,false,1,false,false,
+1056,Siddharth Malhotra,F251,false,false,false,1,false,false,1978;1076
+1057,Nana Ananya Singhania,F252,true,true,true,2,true,false,
+1058,Vivek Singhania,F252,false,false,false,1,false,false,670
+1059,Nikhil Singhania,F252,false,false,false,1,false,false,
+1060,Rohan Singhania,F252,false,false,false,1,true,false,
+1061,Meera Sharma,,false,false,false,1,false,false,
+1062,Rohan Trivedi,,false,false,false,1,false,false,
+1063,Nani Kabir Bansal,F253,true,true,true,2,true,false,
+1064,Tanya Bansal,F253,false,false,false,1,false,false,
+1065,Amit Bansal,F253,false,false,false,1,false,false,
+1066,Shruti Chopra,F254,false,false,false,1,false,false,
+1067,Deepak Chopra,F254,false,false,false,1,true,false,
+1068,Maya Chopra,F254,false,false,false,1,false,false,
+1069,Ananya Chopra,F254,false,false,false,1,false,false,610
+1070,Aarav Desai,F255,false,false,false,1,false,false,
+1071,Tanya Desai,F255,false,false,false,1,false,false,348
+1072,Geeta Desai,F255,false,false,false,1,false,false,
+1073,Nisha Desai,F255,false,false,false,1,false,false,
+1074,Kavya Desai,F255,false,false,false,1,true,false,1538
+1075,Meera Kulkarni,,false,false,false,1,false,false,2028
+1076,Dada Yash Kulkarni,F256,true,true,false,1,true,false,1174;1056
+1077,Tanya Kulkarni,F256,false,false,false,1,false,false,
+1078,Mausiji Arjun Reddy,F257,false,true,false,1,true,false,1729
+1079,Dev Reddy,F257,false,false,false,1,false,false,
+1080,Aditi Reddy,F257,false,false,false,1,false,false,
+1081,Shruti Reddy,F257,false,false,false,1,true,false,
+1082,Tauji Maya Iyer,F258,true,true,false,1,true,false,
+1083,Aditi Iyer,F258,false,false,false,1,false,false,
+1084,Ritika Iyer,F258,false,false,false,1,false,false,
+1085,Mausiji Rajesh Bhatia,F259,true,true,true,2,true,false,
+1086,Meera Bhatia,F259,false,false,false,1,false,false,
+1087,Sneha Bhatia,F259,false,false,false,1,false,false,
+1088,Rajesh Bhatia,F259,false,false,false,1,true,false,624
+1089,Nana Ritika Agarwal,F260,false,true,false,1,true,false,
+1090,Rekha Agarwal,F260,false,false,false,1,false,false,
+1091,Siddharth Agarwal,F260,false,false,false,1,false,false,
+1092,Meera Trivedi,,false,false,false,1,false,false,
+1093,Neha Chatterjee,F261,false,false,false,1,false,false,931;361
+1094,Priya Chatterjee,F261,false,false,false,1,false,false,
+1095,Vikram Chatterjee,F261,false,false,false,1,true,false,
+1096,Rekha Sen,F262,false,false,false,1,false,false,
+1097,Aarav Sen,F262,false,false,false,1,false,false,
+1098,Geeta Sen,F262,false,false,false,1,false,false,
+1099,Harish Sen,F262,false,false,false,1,false,false,
+1100,Mahesh Rao,F263,false,false,false,1,false,false,
+1101,Kavya Rao,F263,false,false,false,1,false,false,
+1102,Chachi Amit Trivedi,F264,false,true,true,2,true,false,
+1103,Rohan Trivedi,F264,false,false,false,1,false,false,
+1104,Suresh Trivedi,F264,false,false,false,1,false,false,1282
+1105,Nana Deepak Sharma,F265,true,true,true,2,true,false,
+1106,Vivek Sharma,F265,false,false,false,1,false,false,
+1107,Suresh Sharma,F265,false,false,false,1,false,false,
+1108,Mausaji Dev Verma,F266,false,true,false,1,true,false,
+1109,Ananya Verma,F266,false,false,false,1,true,false,
+1110,Dev Verma,F266,false,false,false,1,false,false,
+1111,Sunita Verma,F266,false,false,false,1,false,false,
+1112,Chacha Kiran Kapoor,F267,true,true,false,1,true,false,
+1113,Rohan Kapoor,F267,false,false,false,1,false,false,
+1114,Kiran Kapoor,F267,false,false,false,1,false,false,
+1115,Nana Maya Mehta,F268,true,true,false,1,true,false,404
+1116,Ritika Mehta,F268,false,false,false,1,true,false,
+1117,Kabir Mehta,F268,false,false,false,1,false,false,2099
+1118,Kamala Mehta,F268,false,false,false,1,false,false,1541
+1119,Mahesh Gupta,F269,false,false,false,1,false,false,
+1120,Kabir Gupta,F269,false,false,false,1,false,false,1352
+1121,Neha Gupta,F269,false,false,false,1,false,false,
+1122,Sunita Gupta,F269,false,false,false,1,false,false,
+1123,Chacha Amit Patel,F270,false,true,false,1,true,false,
+1124,Nikhil Patel,F270,false,false,false,1,false,false,
+1125,Diya Patel,F270,false,false,false,1,false,false,
+1126,Rajesh Nair,F271,false,false,false,1,false,false,
+1127,Priya Nair,F271,false,false,false,1,false,false,1685
+1128,Shruti Nair,F271,false,false,false,1,false,false,
+1129,Vikram Nair,F271,false,false,false,1,false,false,
+1130,Neha Nair,F271,false,false,false,1,true,false,
+1131,Buaji Kabir Joshi,F272,false,true,false,1,true,false,651;1299
+1132,Neha Joshi,F272,false,false,false,1,false,false,
+1133,Kamala Joshi,F272,false,false,false,1,false,false,
+1134,Vivek Joshi,F272,false,false,false,1,false,false,1707
+1135,Samir Malhotra,F273,false,false,false,1,false,false,1900
+1136,Diya Malhotra,F273,false,false,false,1,false,false,
+1137,Isha Malhotra,F273,false,false,false,1,true,false,1926;952
+1138,Samir Malhotra,F273,false,false,false,1,false,false,
+1139,Tanya Malhotra,F273,false,false,false,1,false,false,
+1140,Siddharth Singhania,F274,false,false,false,1,false,false,
+1141,Ritika Singhania,F274,false,false,false,1,false,false,
+1142,Nikhil Desai,,false,false,false,1,false,false,
+1143,Mausiji Mohan Bansal,F275,true,true,true,2,true,false,
+1144,Kamala Bansal,F275,false,false,false,1,true,false,
+1145,Vikram Bansal,F275,false,false,false,1,false,false,636
+1146,Ananya Bansal,F275,false,false,false,1,false,false,
+1147,Harish Bansal,F275,false,false,false,1,false,false,246
+1148,Rohan Chopra,F276,false,false,false,1,false,false,
+1149,Ananya Chopra,F276,false,false,false,1,false,false,
+1150,Shruti Agarwal,,false,true,false,1,true,false,
+1151,Nana Rajesh Desai,F277,true,true,false,1,true,false,
+1152,Amit Desai,F277,false,false,false,1,false,false,
+1153,Ritika Desai,F277,false,false,false,1,false,false,
+1154,Shruti Desai,F277,false,false,false,1,false,false,
+1155,Rajesh Desai,F277,false,false,false,1,false,false,
+1156,Mausiji Suresh Kulkarni,F278,false,true,true,2,true,false,
+1157,Arjun Kulkarni,F278,false,false,false,1,false,false,
+1158,Suresh Kulkarni,F278,false,false,false,1,true,false,
+1159,Samir Kulkarni,F278,false,false,false,1,false,false,
+1160,Diya Kulkarni,F278,false,false,false,1,false,false,
+1161,Diya Reddy,F279,false,false,false,1,false,false,
+1162,Amit Reddy,F279,false,false,false,1,false,false,
+1163,Chachi Shruti Iyer,F280,true,true,false,1,true,false,
+1164,Pooja Iyer,F280,false,false,false,1,false,false,
+1165,Dadi Suresh Bhatia,F281,false,true,false,1,true,false,1449
+1166,Deepak Bhatia,F281,false,false,false,1,false,false,
+1167,Neha Agarwal,F282,false,false,false,1,false,false,
+1168,Nikhil Agarwal,F282,false,false,false,1,false,false,
+1169,Meera Agarwal,F282,false,false,false,1,false,false,
+1170,Pranav Agarwal,F282,false,false,false,1,false,false,
+1171,Ananya Agarwal,F282,false,false,false,1,false,false,
+1172,Dadi Deepak Chatterjee,F283,true,true,false,1,true,false,
+1173,Neha Chatterjee,F283,false,false,false,1,false,false,1831
+1174,Mausiji Rhea Sen,F284,false,true,true,2,true,false,1076
+1175,Kabir Sen,F284,false,false,false,1,false,false,
+1176,Aditi Sen,F284,false,false,false,1,false,false,1678
+1177,Arjun Rao,F285,false,false,false,1,false,false,1240
+1178,Siddharth Rao,F285,false,false,false,1,false,false,
+1179,Sunita Rao,F285,false,false,false,1,true,false,
+1180,Nani Priya Trivedi,F286,false,true,false,1,true,false,
+1181,Sunita Trivedi,F286,false,false,false,1,false,false,
+1182,Pranav Trivedi,F286,false,false,false,1,false,false,
+1183,Chacha Amit Sharma,F287,false,true,false,1,true,false,
+1184,Samir Sharma,F287,false,false,false,1,false,false,
+1185,Geeta Sharma,F287,false,false,false,1,false,false,
+1186,Ananya Sharma,F287,false,false,false,1,true,false,
+1187,Aditi Verma,F288,false,false,false,1,false,false,
+1188,Amit Verma,F288,false,false,false,1,false,false,1277
+1189,Mahesh Verma,F288,false,false,false,1,false,false,
+1190,Dev Verma,F288,false,false,false,1,false,false,
+1191,Rhea Verma,F288,false,false,false,1,false,false,
+1192,Dev Kapoor,F289,false,false,false,1,false,false,
+1193,Maya Kapoor,F289,false,false,false,1,true,false,
+1194,Chachi Yash Mehta,F290,false,true,false,1,true,false,
+1195,Rajesh Mehta,F290,false,false,false,1,false,false,916
+1196,Geeta Mehta,F290,false,false,false,1,false,false,
+1197,Vivek Mehta,F290,false,false,false,1,false,false,
+1198,Pranav Mehta,F290,false,false,false,1,false,false,
+1199,Rajesh Gupta,F291,false,false,false,1,false,false,
+1200,Arjun Gupta,F291,false,false,false,1,true,false,
+1201,Sneha Gupta,F291,false,false,false,1,false,false,928
+1202,Kamala Gupta,F291,false,false,false,1,false,false,
+1203,Chachi Neha Patel,F292,false,true,false,1,true,false,1223
+1204,Vivek Patel,F292,false,false,false,1,false,false,
+1205,Diya Patel,F292,false,false,false,1,false,false,2045
+1206,Ananya Patel,F292,false,false,false,1,false,false,
+1207,Nani Priya Nair,F293,false,true,false,1,true,false,
+1208,Kabir Nair,F293,false,false,false,1,false,false,
+1209,Dev Nair,F293,false,false,false,1,false,false,
+1210,Kavya Nair,F293,false,false,false,1,false,false,
+1211,Rekha Joshi,,false,false,false,1,false,false,180
+1212,Chachi Arjun Joshi,F294,false,true,false,1,true,false,
+1213,Maya Joshi,F294,false,false,false,1,false,false,
+1214,Nisha Joshi,F294,false,false,false,1,true,false,243;1806;1915
+1215,Aditi Joshi,F294,false,false,false,1,false,false,
+1216,Mausaji Harish Malhotra,F295,false,true,false,1,true,false,
+1217,Aditi Malhotra,F295,false,false,false,1,false,false,215
+1218,Nikhil Malhotra,F295,false,false,false,1,false,false,
+1219,Arjun Singhania,F296,false,false,false,1,false,false,
+1220,Yash Singhania,F296,false,false,false,1,false,false,
+1221,Tanya Singhania,F296,false,false,false,1,true,false,
+1222,Rohan Singhania,F296,false,false,false,1,false,false,520;295
+1223,Meera Bansal,F297,false,false,false,1,false,false,1203;374
+1224,Rajesh Bansal,F297,false,false,false,1,false,false,
+1225,Priya Bansal,F297,false,false,false,1,false,false,
+1226,Pooja Bansal,F297,false,false,false,1,false,false,
+1227,Priya Bansal,F297,false,false,false,1,false,false,
+1228,Sneha Chopra,F298,false,false,false,1,true,false,
+1229,Tanya Chopra,F298,false,false,false,1,false,false,
+1230,Nikhil Chopra,F298,false,false,false,1,false,false,
+1231,Suresh Chopra,F298,false,false,false,1,false,false,761
+1232,Diya Chopra,F298,false,false,false,1,false,false,
+1233,Kabir Joshi,,false,false,false,1,false,false,
+1234,Rajesh Desai,F299,false,false,false,1,false,false,
+1235,Vikram Desai,F299,false,false,false,1,true,false,
+1236,Rekha Desai,F299,false,false,false,1,false,false,
+1237,Kavya Desai,F299,false,false,false,1,false,false,
+1238,Vivek Desai,F299,false,false,false,1,false,false,
+1239,Buaji Kamala Kulkarni,F300,false,true,false,1,true,false,
+1240,Ananya Kulkarni,F300,false,false,false,1,false,false,1177
+1241,Pooja Kulkarni,F300,false,false,false,1,false,false,455;662
+1242,Kamala Kulkarni,F300,false,false,false,1,true,false,203
+1243,Dev Reddy,F301,false,false,false,1,false,false,
+1244,Isha Reddy,F301,false,false,false,1,false,false,
+1245,Suresh Reddy,F301,false,false,false,1,false,false,
+1246,Ananya Reddy,F301,false,false,false,1,false,false,
+1247,Kiran Reddy,F301,false,false,false,1,false,false,197
+1248,Ananya Iyer,F302,false,false,false,1,false,false,
+1249,Arjun Iyer,F302,false,false,false,1,true,false,
+1250,Mahesh Mehta,,false,false,false,1,false,false,
+1251,Mohan Bhatia,F303,false,false,false,1,false,false,
+1252,Rohan Bhatia,F303,false,false,false,1,false,false,
+1253,Kamala Bhatia,F303,false,false,false,1,false,false,
+1254,Geeta Bhatia,F303,false,false,false,1,false,false,
+1255,Dadi Vivek Agarwal,F304,false,true,false,1,true,false,
+1256,Shruti Agarwal,F304,false,false,false,1,true,false,
+1257,Amit Agarwal,F304,false,false,false,1,false,false,
+1258,Siddharth Agarwal,F304,false,false,false,1,false,false,
+1259,Rajesh Agarwal,F304,false,false,false,1,false,false,
+1260,Ritika Chatterjee,F305,false,false,false,1,false,false,
+1261,Priya Chatterjee,F305,false,false,false,1,false,false,
+1262,Kamala Chatterjee,F305,false,false,false,1,false,false,
+1263,Buaji Kabir Sen,F306,false,true,false,1,true,false,
+1264,Yash Sen,F306,false,false,false,1,false,false,
+1265,Vivek Sen,F306,false,false,false,1,false,false,
+1266,Aditi Sen,F306,false,false,false,1,false,false,
+1267,Rhea Sen,F306,false,false,false,1,false,false,
+1268,Sunita Rao,F307,false,false,false,1,false,false,535
+1269,Ananya Rao,F307,false,false,false,1,false,false,
+1270,Kavya Rao,F307,false,false,false,1,true,false,
+1271,Isha Rao,F307,false,false,false,1,false,false,
+1272,Nani Arjun Trivedi,F308,false,true,false,1,true,false,
+1273,Harish Trivedi,F308,false,false,false,1,false,false,
+1274,Tanya Trivedi,F308,false,false,false,1,false,false,995
+1275,Rekha Trivedi,F308,false,false,false,1,false,false,
+1276,Deepak Sharma,F309,false,false,false,1,false,false,1767
+1277,Amit Sharma,F309,false,false,false,1,true,false,1188
+1278,Mausaji Rhea Verma,F310,false,true,false,1,true,false,
+1279,Priya Verma,F310,false,false,false,1,false,false,
+1280,Aarav Verma,F310,false,false,false,1,false,false,949
+1281,Maya Kapoor,F311,false,false,false,1,false,false,1534
+1282,Tanya Kapoor,F311,false,false,false,1,false,false,1104
+1283,Vikram Kapoor,F311,false,false,false,1,false,false,
+1284,Aarav Kapoor,F311,false,false,false,1,true,false,
+1285,Nani Rohan Mehta,F312,false,true,false,1,true,false,
+1286,Ritika Mehta,F312,false,false,false,1,false,false,
+1287,Dev Mehta,F312,false,false,false,1,false,false,1839
+1288,Ritika Mehta,F312,false,false,false,1,false,false,
+1289,Geeta Mehta,F312,false,false,false,1,false,false,
+1290,Priya Kulkarni,,false,false,false,1,false,false,
+1291,Nana Kiran Gupta,F313,false,true,false,1,true,false,
+1292,Pranav Gupta,F313,false,false,false,1,false,false,
+1293,Harish Gupta,F313,false,false,false,1,false,false,
+1294,Nikhil Patel,F314,false,false,false,1,false,false,481
+1295,Meera Patel,F314,false,false,false,1,false,false,1822;946
+1296,Pranav Patel,F314,false,false,false,1,false,false,
+1297,Kavya Patel,F314,false,false,false,1,false,false,
+1298,Chacha Kamala Nair,F315,true,true,false,1,true,false,
+1299,Meera Nair,F315,false,false,false,1,false,false,1131
+1300,Tauji Mohan Joshi,F316,false,true,false,1,true,false,
+1301,Shruti Joshi,F316,false,false,false,1,false,false,
+1302,Kavya Joshi,F316,false,false,false,1,false,false,
+1303,Aarav Joshi,F316,false,false,false,1,false,false,
+1304,Meera Joshi,F316,false,false,false,1,false,false,
+1305,Dadi Rajesh Malhotra,F317,true,true,true,2,true,false,
+1306,Aarav Malhotra,F317,false,false,false,1,false,false,
+1307,Aarav Malhotra,F317,false,false,false,1,false,false,
+1308,Shruti Malhotra,F317,false,false,false,1,false,false,
+1309,Rohan Malhotra,,false,false,false,1,false,false,
+1310,Maya Singhania,F318,false,false,false,1,false,false,384
+1311,Sneha Singhania,F318,false,false,false,1,false,false,
+1312,Sneha Singhania,F318,false,false,false,1,true,false,1614
+1313,Rajesh Singhania,F318,false,false,false,1,false,false,
+1314,Samir Singhania,F318,false,false,false,1,false,false,1751
+1315,Ritika Bansal,F319,false,false,false,1,false,false,
+1316,Ritika Bansal,F319,false,false,false,1,false,false,
+1317,Shruti Bansal,F319,false,false,false,1,false,false,
+1318,Mausaji Yash Chopra,F320,false,true,false,1,true,false,
+1319,Kamala Chopra,F320,false,false,false,1,true,false,
+1320,Mausaji Kavya Desai,F321,false,true,true,2,true,false,
+1321,Shruti Desai,F321,false,false,false,1,false,false,1769
+1322,Priya Desai,F321,false,false,false,1,false,false,
+1323,Rhea Kulkarni,F322,false,false,false,1,false,false,
+1324,Aditi Kulkarni,F322,false,false,false,1,false,false,
+1325,Nisha Kulkarni,F322,false,false,false,1,false,false,595
+1326,Mausaji Kavya Reddy,F323,false,true,false,1,true,false,
+1327,Rhea Reddy,F323,false,false,false,1,false,false,
+1328,Dev Reddy,F323,false,false,false,1,false,false,
+1329,Harish Iyer,F324,false,false,false,1,false,false,1830;675
+1330,Rhea Iyer,F324,false,false,false,1,false,false,
+1331,Rhea Iyer,F324,false,false,false,1,false,false,
+1332,Harish Iyer,F324,false,false,false,1,false,false,
+1333,Suresh Bhatia,F325,false,false,false,1,true,false,
+1334,Rekha Bhatia,F325,false,false,false,1,false,false,
+1335,Suresh Bhatia,F325,false,false,false,1,false,false,
+1336,Vivek Bhatia,F325,false,false,false,1,false,false,
+1337,Amit Bhatia,F325,false,false,false,1,false,false,
+1338,Chacha Samir Agarwal,F326,false,true,false,1,true,false,
+1339,Kiran Agarwal,F326,false,false,false,1,false,false,
+1340,Mahesh Agarwal,F326,false,false,false,1,true,false,1826
+1341,Sneha Agarwal,F326,false,false,false,1,false,false,
+1342,Ananya Agarwal,F326,false,false,false,1,false,false,
+1343,Mohan Chatterjee,F327,false,false,false,1,false,false,
+1344,Neha Chatterjee,F327,false,false,false,1,false,false,
+1345,Kabir Sen,F328,false,false,false,1,false,false,
+1346,Arjun Sen,F328,false,false,false,1,false,false,
+1347,Aarav Rao,F329,false,false,false,1,true,false,
+1348,Ritika Rao,F329,false,false,false,1,false,false,
+1349,Kavya Rao,F329,false,false,false,1,false,false,
+1350,Ritika Rao,F329,false,false,false,1,false,false,498;698
+1351,Dadi Rhea Trivedi,F330,true,true,true,2,true,false,
+1352,Yash Trivedi,F330,false,false,false,1,false,false,1812;1120
+1353,Geeta Trivedi,F330,false,false,false,1,false,false,1557
+1354,Aditi Trivedi,F330,false,false,false,1,true,false,
+1355,Amit Trivedi,F330,false,false,false,1,false,false,2018
+1356,Diya Sharma,F331,false,false,false,1,false,false,
+1357,Yash Sharma,F331,false,false,false,1,false,false,2073;1724
+1358,Geeta Sharma,F331,false,false,false,1,false,false,
+1359,Samir Sharma,F331,false,false,false,1,false,false,
+1360,Chacha Kavya Verma,F332,false,true,false,1,true,false,
+1361,Ritika Verma,F332,false,false,false,1,true,false,1432
+1362,Priya Verma,F332,false,false,false,1,false,false,
+1363,Samir Verma,F332,false,false,false,1,false,false,2070
+1364,Rhea Sharma,,false,false,false,1,false,true,
+1365,Kamala Kapoor,F333,false,false,false,1,false,false,2066
+1366,Vikram Kapoor,F333,false,false,false,1,false,false,464
+1367,Samir Kapoor,F333,false,false,false,1,false,false,
+1368,Rekha Kapoor,F333,false,false,false,1,true,false,
+1369,Kavya Kapoor,F333,false,false,false,1,false,false,
+1370,Rhea Bhatia,,false,false,false,1,false,false,
+1371,Mausaji Samir Mehta,F334,false,true,false,1,true,false,
+1372,Aarav Mehta,F334,false,false,false,1,false,false,
+1373,Shruti Mehta,F334,false,false,false,1,false,false,
+1374,Arjun Mehta,F334,false,false,false,1,false,false,
+1375,Rohan Gupta,F335,false,false,false,1,true,false,1411;1623
+1376,Rhea Gupta,F335,false,false,false,1,false,false,
+1377,Nikhil Gupta,F335,false,false,false,1,false,false,
+1378,Sunita Patel,F336,false,false,false,1,false,false,
+1379,Pranav Patel,F336,false,false,false,1,false,false,
+1380,Aditi Nair,F337,false,false,false,1,false,false,
+1381,Kavya Nair,F337,false,false,false,1,false,false,353
+1382,Chacha Harish Joshi,F338,true,true,false,1,true,false,
+1383,Priya Joshi,F338,false,false,false,1,false,false,
+1384,Meera Joshi,F338,false,false,false,1,false,false,
+1385,Sneha Malhotra,F339,false,false,false,1,false,false,
+1386,Arjun Malhotra,F339,false,false,false,1,false,false,999
+1387,Dev Singhania,F340,false,false,false,1,false,false,
+1388,Yash Singhania,F340,false,false,false,1,false,false,
+1389,Deepak Singhania,F340,false,false,false,1,true,false,
+1390,Isha Singhania,F340,false,false,false,1,false,false,
+1391,Tauji Nisha Bansal,F341,true,true,false,1,true,false,
+1392,Nisha Bansal,F341,false,false,false,1,false,false,
+1393,Tanya Bansal,F341,false,false,false,1,false,false,
+1394,Vivek Bansal,F341,false,false,false,1,false,false,1976
+1395,Dadi Rhea Chopra,F342,false,true,false,1,true,false,
+1396,Ritika Chopra,F342,false,false,false,1,true,false,
+1397,Chachi Sunita Desai,F343,true,true,false,1,true,false,
+1398,Suresh Desai,F343,false,false,false,1,false,false,
+1399,Nana Vivek Kulkarni,F344,false,true,false,1,true,false,
+1400,Siddharth Kulkarni,F344,false,false,false,1,false,false,
+1401,Nikhil Kulkarni,F344,false,false,false,1,false,false,
+1402,Deepak Kulkarni,F344,false,false,false,1,false,false,
+1403,Pooja Kulkarni,F344,false,false,false,1,true,false,
+1404,Nana Ritika Reddy,F345,false,true,false,1,true,false,
+1405,Deepak Reddy,F345,false,false,false,1,false,false,
+1406,Priya Verma,,false,false,false,1,false,false,
+1407,Dadi Harish Iyer,F346,false,true,false,1,true,false,
+1408,Priya Iyer,F346,false,false,false,1,false,false,
+1409,Yash Iyer,F346,false,false,false,1,false,false,
+1410,Aditi Iyer,F346,false,false,false,1,true,false,
+1411,Dada Diya Bhatia,F347,false,true,false,1,true,false,1375
+1412,Priya Bhatia,F347,false,false,false,1,false,false,832
+1413,Harish Sen,,false,false,false,1,false,false,
+1414,Nana Aarav Agarwal,F348,false,true,false,1,true,false,
+1415,Kabir Agarwal,F348,false,false,false,1,false,false,1763
+1416,Priya Agarwal,F348,false,false,false,1,false,false,
+1417,Rhea Chatterjee,F349,false,false,false,1,true,false,
+1418,Sneha Chatterjee,F349,false,false,false,1,false,false,
+1419,Rhea Chatterjee,F349,false,false,false,1,false,false,
+1420,Diya Chatterjee,F349,false,false,false,1,false,false,594
+1421,Tanya Chatterjee,F349,false,false,false,1,false,false,
+1422,Pooja Sen,F350,false,false,false,1,false,false,
+1423,Kamala Sen,F350,false,false,false,1,false,false,459
+1424,Kiran Sen,F350,false,false,false,1,true,false,
+1425,Nikhil Sen,F350,false,false,false,1,false,false,859
+1426,Sneha Agarwal,,false,false,false,1,false,false,
+1427,Kavya Rao,F351,false,false,false,1,false,false,
+1428,Dev Rao,F351,false,false,false,1,false,false,
+1429,Suresh Trivedi,F352,false,false,false,1,false,false,
+1430,Vivek Trivedi,F352,false,false,false,1,false,false,
+1431,Arjun Trivedi,F352,false,false,false,1,true,false,
+1432,Sunita Sharma,F353,false,false,false,1,false,false,1361
+1433,Amit Sharma,F353,false,false,false,1,false,false,
+1434,Neha Verma,F354,false,false,false,1,false,false,
+1435,Aarav Verma,F354,false,false,false,1,false,false,
+1436,Rajesh Verma,F354,false,false,false,1,false,false,
+1437,Kiran Kapoor,F355,false,false,false,1,false,false,
+1438,Ananya Kapoor,F355,false,false,false,1,true,false,220
+1439,Dev Kapoor,F355,false,false,false,1,false,false,
+1440,Sneha Mehta,F356,false,false,false,1,false,false,
+1441,Yash Mehta,F356,false,false,false,1,false,false,
+1442,Mahesh Mehta,F356,false,false,false,1,false,false,
+1443,Nisha Mehta,F356,false,false,false,1,false,false,
+1444,Kabir Mehta,F356,false,false,false,1,false,false,101
+1445,Vivek Gupta,F357,false,false,false,1,true,false,
+1446,Tanya Gupta,F357,false,false,false,1,false,false,
+1447,Aarav Gupta,F357,false,false,false,1,false,false,
+1448,Kabir Gupta,F357,false,false,false,1,false,false,1488
+1449,Siddharth Patel,F358,false,false,false,1,false,false,1165
+1450,Rekha Patel,F358,false,false,false,1,false,false,
+1451,Rohan Patel,F358,false,false,false,1,false,false,1522
+1452,Nana Vikram Nair,F359,false,true,true,2,true,false,466
+1453,Dev Nair,F359,false,false,false,1,false,false,
+1454,Nikhil Nair,F359,false,false,false,1,false,false,572;778
+1455,Kavya Joshi,F360,false,false,false,1,false,false,
+1456,Mohan Joshi,F360,false,false,false,1,false,false,724
+1457,Mahesh Malhotra,F361,false,false,false,1,false,false,886
+1458,Siddharth Malhotra,F361,false,false,false,1,false,false,
+1459,Kamala Singhania,F362,false,false,false,1,true,false,
+1460,Pranav Singhania,F362,false,false,false,1,false,false,
+1461,Mohan Singhania,F362,false,false,false,1,false,false,
+1462,Suresh Singhania,F362,false,false,false,1,false,false,
+1463,Sneha Bansal,F363,false,false,false,1,false,false,
+1464,Dev Bansal,F363,false,false,false,1,false,false,
+1465,Mohan Bansal,F363,false,false,false,1,false,false,
+1466,Vivek Bansal,F363,false,false,false,1,true,false,
+1467,Ritika Bansal,F363,false,false,false,1,false,false,
+1468,Dadi Diya Chopra,F364,false,true,true,2,true,false,
+1469,Tanya Chopra,F364,false,false,false,1,false,false,
+1470,Ritika Chopra,F364,false,false,false,1,false,false,
+1471,Dadi Deepak Desai,F365,false,true,false,1,true,false,
+1472,Rajesh Desai,F365,false,false,false,1,false,false,
+1473,Amit Desai,F365,false,false,false,1,true,false,2040
+1474,Aarav Kulkarni,F366,false,false,false,1,false,false,
+1475,Rekha Kulkarni,F366,false,false,false,1,false,false,715
+1476,Neha Kulkarni,F366,false,false,false,1,false,false,
+1477,Yash Kulkarni,F366,false,false,false,1,false,false,771
+1478,Geeta Kulkarni,F366,false,false,false,1,false,false,489
+1479,Aditi Reddy,F367,false,false,false,1,false,false,
+1480,Meera Reddy,F367,false,false,false,1,true,false,795
+1481,Sneha Reddy,F367,false,false,false,1,false,false,
+1482,Chacha Priya Iyer,F368,false,true,false,1,true,false,
+1483,Meera Iyer,F368,false,false,false,1,false,false,
+1484,Tanya Iyer,F368,false,false,false,1,false,false,784
+1485,Rajesh Iyer,F368,false,false,false,1,false,false,139
+1486,Yash Iyer,F368,false,false,false,1,false,false,
+1487,Tauji Suresh Bhatia,F369,true,true,false,1,true,false,
+1488,Arjun Bhatia,F369,false,false,false,1,false,false,1448
+1489,Geeta Bhatia,F369,false,false,false,1,false,false,577
+1490,Kamala Bhatia,F369,false,false,false,1,false,false,
+1491,Ritika Bhatia,F369,false,false,false,1,false,false,1497
+1492,Meera Agarwal,F370,false,false,false,1,false,false,
+1493,Dev Agarwal,F370,false,false,false,1,false,false,
+1494,Diya Agarwal,F370,false,false,false,1,true,false,
+1495,Harish Agarwal,F370,false,false,false,1,false,false,
+1496,Kiran Chatterjee,F371,false,false,false,1,false,false,
+1497,Kamala Chatterjee,F371,false,false,false,1,false,false,1491
+1498,Rekha Chatterjee,F371,false,false,false,1,false,false,
+1499,Yash Sen,F372,false,false,false,1,false,false,712
+1500,Vikram Sen,F372,false,false,false,1,false,false,
+1501,Rajesh Gupta,,false,false,false,1,true,false,
+1502,Samir Desai,,false,false,false,1,false,true,
+1503,Kamala Rao,F373,false,false,false,1,false,false,879
+1504,Shruti Rao,F373,false,false,false,1,false,false,
+1505,Mausaji Maya Trivedi,F374,true,true,false,1,true,false,
+1506,Shruti Trivedi,F374,false,false,false,1,false,false,
+1507,Amit Trivedi,F374,false,false,false,1,false,false,
+1508,Kamala Trivedi,F374,false,false,false,1,true,false,
+1509,Rekha Trivedi,F374,false,false,false,1,false,false,
+1510,Amit Sharma,F375,false,false,false,1,false,false,
+1511,Deepak Sharma,F375,false,false,false,1,false,false,
+1512,Harish Verma,F376,false,false,false,1,false,false,
+1513,Maya Verma,F376,false,false,false,1,false,false,
+1514,Kabir Verma,F376,false,false,false,1,false,false,
+1515,Arjun Verma,F376,false,false,false,1,true,false,
+1516,Mausiji Pranav Kapoor,F377,false,true,false,1,true,false,
+1517,Kiran Kapoor,F377,false,false,false,1,false,false,1763
+1518,Nisha Kapoor,F377,false,false,false,1,false,false,
+1519,Rajesh Gupta,,false,false,false,1,false,false,
+1520,Mausiji Vivek Mehta,F378,true,true,false,1,true,false,
+1521,Nikhil Mehta,F378,false,false,false,1,false,false,
+1522,Mausaji Siddharth Gupta,F379,false,true,false,1,true,false,1451
+1523,Suresh Gupta,F379,false,false,false,1,false,false,
+1524,Rekha Patel,F380,false,false,false,1,false,false,
+1525,Aditi Patel,F380,false,false,false,1,false,false,1946
+1526,Nani Geeta Nair,F381,true,true,false,1,true,false,
+1527,Kamala Nair,F381,false,false,false,1,false,false,
+1528,Diya Nair,F381,false,false,false,1,false,false,
+1529,Samir Nair,F381,false,false,false,1,true,false,278
+1530,Dev Nair,F381,false,false,false,1,false,false,
+1531,Nana Vikram Joshi,F382,false,true,false,1,true,false,
+1532,Ritika Joshi,F382,false,false,false,1,false,false,
+1533,Kamala Joshi,F382,false,false,false,1,false,false,
+1534,Harish Malhotra,F383,false,false,false,1,false,false,1281
+1535,Rekha Malhotra,F383,false,false,false,1,false,false,
+1536,Harish Malhotra,F383,false,false,false,1,true,false,
+1537,Deepak Singhania,F384,false,false,false,1,false,false,
+1538,Maya Singhania,F384,false,false,false,1,false,false,1074;505
+1539,Yash Singhania,F384,false,false,false,1,false,false,
+1540,Siddharth Bansal,F385,false,false,false,1,false,false,
+1541,Vikram Bansal,F385,false,false,false,1,false,false,1118
+1542,Mahesh Bansal,F385,false,false,false,1,false,false,
+1543,Mahesh Bansal,F385,false,false,false,1,true,false,
+1544,Dadi Shruti Chopra,F386,true,true,false,1,true,false,
+1545,Yash Chopra,F386,false,false,false,1,false,false,
+1546,Ananya Chopra,F386,false,false,false,1,false,false,
+1547,Aditi Chopra,F386,false,false,false,1,false,false,
+1548,Mausiji Yash Desai,F387,false,true,false,1,true,false,
+1549,Tanya Desai,F387,false,false,false,1,false,false,
+1550,Maya Desai,F387,false,false,false,1,true,false,
+1551,Isha Desai,F387,false,false,false,1,false,false,
+1552,Sneha Desai,F387,false,false,false,1,false,false,
+1553,Mohan Kulkarni,F388,false,false,false,1,false,false,
+1554,Kabir Kulkarni,F388,false,false,false,1,false,false,
+1555,Sneha Kulkarni,F388,false,false,false,1,false,false,
+1556,Neha Kulkarni,F388,false,false,false,1,false,false,
+1557,Kiran Kulkarni,F388,false,false,false,1,true,false,1353
+1558,Rhea Reddy,F389,false,false,false,1,false,false,1696
+1559,Kiran Reddy,F389,false,false,false,1,false,false,
+1560,Deepak Reddy,F389,false,false,false,1,false,false,
+1561,Kavya Iyer,F390,false,false,false,1,false,false,
+1562,Pranav Iyer,F390,false,false,false,1,false,false,
+1563,Rohan Iyer,F390,false,false,false,1,false,false,
+1564,Kavya Iyer,F390,false,false,false,1,true,false,
+1565,Dev Desai,,false,false,false,1,false,false,
+1566,Aarav Bhatia,F391,false,false,false,1,false,false,356
+1567,Meera Bhatia,F391,false,false,false,1,false,false,
+1568,Rhea Bhatia,F391,false,false,false,1,false,false,
+1569,Mohan Bhatia,F391,false,false,false,1,false,false,1805
+1570,Buaji Sunita Agarwal,F392,false,true,true,2,true,false,1827
+1571,Arjun Agarwal,F392,false,false,false,1,true,false,
+1572,Diya Agarwal,F392,false,false,false,1,false,false,1629
+1573,Kamala Agarwal,F392,false,false,false,1,false,false,
+1574,Geeta Verma,,false,false,false,1,false,false,
+1575,Arjun Singhania,,false,false,false,1,false,false,
+1576,Tauji Kavya Chatterjee,F393,false,true,false,1,true,false,
+1577,Vikram Chatterjee,F393,false,false,false,1,false,false,303
+1578,Amit Chatterjee,F393,false,false,false,1,true,false,
+1579,Shruti Chatterjee,F393,false,false,false,1,false,false,
+1580,Neha Chatterjee,F393,false,false,false,1,false,false,
+1581,Tauji Ananya Sen,F394,false,true,false,1,true,false,
+1582,Kamala Sen,F394,false,false,false,1,false,false,
+1583,Pooja Sen,F394,false,false,false,1,false,false,
+1584,Mahesh Sen,F394,false,false,false,1,false,false,
+1585,Tanya Sen,F394,false,false,false,1,true,false,
+1586,Nana Vikram Rao,F395,true,true,false,1,true,false,
+1587,Arjun Rao,F395,false,false,false,1,false,false,
+1588,Aarav Rao,F395,false,false,false,1,false,false,1781
+1589,Amit Rao,F395,false,false,false,1,false,false,
+1590,Priya Rao,F395,false,false,false,1,false,false,
+1591,Nikhil Trivedi,F396,false,false,false,1,false,false,
+1592,Yash Trivedi,F396,false,false,false,1,true,false,
+1593,Ritika Trivedi,F396,false,false,false,1,false,false,
+1594,Isha Trivedi,F396,false,false,false,1,false,false,
+1595,Pooja Trivedi,F396,false,false,false,1,false,false,2014
+1596,Deepak Sharma,F397,false,false,false,1,false,false,
+1597,Dev Sharma,F397,false,false,false,1,false,false,
+1598,Yash Sharma,F397,false,false,false,1,false,false,
+1599,Kabir Sharma,F397,false,false,false,1,true,false,
+1600,Diya Iyer,,false,false,false,1,false,false,
+1601,Ritika Verma,F398,false,false,false,1,false,false,
+1602,Ananya Verma,F398,false,false,false,1,false,false,
+1603,Kabir Kapoor,F399,false,false,false,1,false,false,
+1604,Nisha Kapoor,F399,false,false,false,1,false,false,
+1605,Rajesh Mehta,F400,false,false,false,1,false,false,
+1606,Siddharth Mehta,F400,false,false,false,1,true,false,
+1607,Arjun Mehta,F400,false,false,false,1,false,false,
+1608,Priya Mehta,F400,false,false,false,1,false,false,
+1609,Kabir Iyer,,false,false,false,1,false,true,
+1610,Maya Gupta,F401,false,false,false,1,false,false,
+1611,Priya Gupta,F401,false,false,false,1,false,false,1997
+1612,Aditi Gupta,F401,false,false,false,1,false,false,
+1613,Ritika Patel,F402,false,false,false,1,true,false,
+1614,Priya Patel,F402,false,false,false,1,false,false,1312
+1615,Pooja Patel,F402,false,false,false,1,false,false,
+1616,Siddharth Patel,F402,false,false,false,1,false,false,
+1617,Nana Dev Nair,F403,true,true,true,2,true,false,
+1618,Sunita Nair,F403,false,false,false,1,false,false,1876;431
+1619,Rajesh Nair,F403,false,false,false,1,false,false,
+1620,Shruti Nair,F403,false,false,false,1,true,false,
+1621,Nani Mohan Joshi,F404,false,true,false,1,true,false,
+1622,Ritika Joshi,F404,false,false,false,1,false,false,
+1623,Deepak Joshi,F404,false,false,false,1,false,false,1375
+1624,Suresh Joshi,F404,false,false,false,1,false,false,
+1625,Sneha Joshi,F404,false,false,false,1,false,false,
+1626,Harish Malhotra,F405,false,false,false,1,false,false,
+1627,Kamala Malhotra,F405,false,false,false,1,true,false,
+1628,Kabir Malhotra,F405,false,false,false,1,false,false,749
+1629,Shruti Malhotra,F405,false,false,false,1,false,false,1572
+1630,Kabir Malhotra,F405,false,false,false,1,false,false,
+1631,Dada Nisha Singhania,F406,true,true,false,1,true,false,
+1632,Ananya Singhania,F406,false,false,false,1,false,false,
+1633,Suresh Singhania,F406,false,false,false,1,false,false,
+1634,Suresh Singhania,F406,false,false,false,1,true,false,
+1635,Dev Bansal,F407,false,false,false,1,false,false,
+1636,Rohan Bansal,F407,false,false,false,1,false,false,2007
+1637,Shruti Bansal,F407,false,false,false,1,false,false,
+1638,Kiran Chopra,F408,false,false,false,1,false,false,
+1639,Ananya Chopra,F408,false,false,false,1,false,false,
+1640,Chachi Nikhil Desai,F409,false,true,true,2,true,false,656
+1641,Sneha Desai,F409,false,false,false,1,true,false,
+1642,Vivek Verma,,false,false,false,1,false,false,
+1643,Chachi Mahesh Kulkarni,F410,true,true,false,1,true,false,217
+1644,Rhea Kulkarni,F410,false,false,false,1,false,false,
+1645,Dadi Meera Reddy,F411,false,true,false,1,true,false,
+1646,Arjun Reddy,F411,false,false,false,1,false,false,
+1647,Kamala Reddy,F411,false,false,false,1,false,false,
+1648,Ritika Reddy,F411,false,false,false,1,true,false,
+1649,Mausaji Samir Iyer,F412,true,true,false,1,true,false,
+1650,Sunita Iyer,F412,false,false,false,1,false,false,942
+1651,Sunita Bhatia,F413,false,false,false,1,false,false,
+1652,Kavya Bhatia,F413,false,false,false,1,false,false,536
+1653,Vivek Bhatia,F413,false,false,false,1,false,false,
+1654,Pranav Bhatia,F413,false,false,false,1,false,false,
+1655,Samir Bhatia,F413,false,false,false,1,true,false,
+1656,Geeta Agarwal,F414,false,false,false,1,false,false,
+1657,Ananya Agarwal,F414,false,false,false,1,false,false,
+1658,Suresh Bhatia,,false,false,false,1,false,false,
+1659,Chachi Vivek Chatterjee,F415,false,true,false,1,true,false,
+1660,Sunita Chatterjee,F415,false,false,false,1,false,false,
+1661,Kamala Chatterjee,F415,false,false,false,1,false,false,
+1662,Isha Chatterjee,F415,false,false,false,1,true,false,
+1663,Chacha Geeta Sen,F416,true,true,true,2,true,false,
+1664,Nisha Sen,F416,false,false,false,1,false,false,
+1665,Samir Sen,F416,false,false,false,1,false,false,
+1666,Mohan Sen,F416,false,false,false,1,false,false,
+1667,Suresh Sen,F416,false,false,false,1,false,false,
+1668,Siddharth Iyer,,false,false,false,1,false,false,
+1669,Dadi Shruti Rao,F417,true,true,true,2,true,false,
+1670,Kavya Rao,F417,false,false,false,1,false,false,806
+1671,Ananya Rao,F417,false,false,false,1,false,false,
+1672,Nikhil Rao,F417,false,false,false,1,false,false,
+1673,Kiran Rao,F417,false,false,false,1,false,false,
+1674,Dev Nair,,false,false,false,1,false,false,746
+1675,Samir Trivedi,F418,false,false,false,1,false,false,
+1676,Deepak Trivedi,F418,false,false,false,1,true,false,
+1677,Rohan Nair,,false,false,false,1,false,false,
+1678,Buaji Meera Sharma,F419,false,true,false,1,true,false,1176
+1679,Tanya Sharma,F419,false,false,false,1,false,false,
+1680,Vikram Sharma,F419,false,false,false,1,false,false,
+1681,Suresh Sharma,F419,false,false,false,1,false,false,
+1682,Buaji Pranav Verma,F420,true,true,false,1,true,false,
+1683,Pooja Verma,F420,false,false,false,1,true,false,1775
+1684,Buaji Rohan Kapoor,F421,false,true,false,1,true,false,
+1685,Yash Kapoor,F421,false,false,false,1,false,false,1127
+1686,Rekha Kapoor,F421,false,false,false,1,false,false,
+1687,Sneha Kapoor,F421,false,false,false,1,false,false,
+1688,Isha Kapoor,F421,false,false,false,1,false,false,
+1689,Mohan Chopra,,false,false,false,1,false,false,1966
+1690,Mohan Trivedi,,false,false,false,1,true,false,
+1691,Nana Pooja Mehta,F422,true,true,true,2,true,false,
+1692,Kamala Mehta,F422,false,false,false,1,false,false,1051;696
+1693,Mausiji Meera Gupta,F423,true,true,true,2,true,false,1734
+1694,Aditi Gupta,F423,false,false,false,1,false,false,
+1695,Vikram Gupta,F423,false,false,false,1,false,false,
+1696,Mausiji Kavya Patel,F424,false,true,false,1,true,false,1558
+1697,Rajesh Patel,F424,false,false,false,1,true,false,
+1698,Nisha Patel,F424,false,false,false,1,false,false,
+1699,Nisha Patel,F424,false,false,false,1,false,false,660
+1700,Amit Nair,F425,false,false,false,1,false,false,
+1701,Kiran Nair,F425,false,false,false,1,false,false,
+1702,Isha Nair,F425,false,false,false,1,false,false,
+1703,Siddharth Nair,F425,false,false,false,1,false,false,687
+1704,Tanya Nair,F425,false,false,false,1,true,false,1902
+1705,Diya Joshi,F426,false,false,false,1,false,false,
+1706,Rajesh Joshi,F426,false,false,false,1,false,false,
+1707,Aditi Joshi,F426,false,false,false,1,false,false,447;1134
+1708,Nisha Joshi,F426,false,false,false,1,false,false,
+1709,Nikhil Joshi,F426,false,false,false,1,false,false,
+1710,Neha Malhotra,F427,false,false,false,1,false,false,249
+1711,Siddharth Malhotra,F427,false,false,false,1,true,false,
+1712,Aditi Singhania,F428,false,false,false,1,false,false,
+1713,Pooja Singhania,F428,false,false,false,1,false,false,
+1714,Samir Singhania,F428,false,false,false,1,false,false,
+1715,Harish Singhania,F428,false,false,false,1,false,false,
+1716,Rhea Singhania,F428,false,false,false,1,false,false,
+1717,Aarav Bansal,F429,false,false,false,1,false,false,
+1718,Samir Bansal,F429,false,false,false,1,true,false,
+1719,Aditi Bansal,F429,false,false,false,1,false,false,
+1720,Sunita Chopra,F430,false,false,false,1,false,false,
+1721,Meera Chopra,F430,false,false,false,1,false,false,
+1722,Maya Chopra,F430,false,false,false,1,false,false,
+1723,Nikhil Chopra,F430,false,false,false,1,false,false,
+1724,Tanya Chopra,F430,false,false,false,1,false,false,1357
+1725,Dev Desai,F431,false,false,false,1,true,false,
+1726,Deepak Desai,F431,false,false,false,1,false,false,
+1727,Sunita Desai,F431,false,false,false,1,false,false,
+1728,Kamala Desai,F431,false,false,false,1,false,false,
+1729,Dadi Sunita Kulkarni,F432,false,true,false,1,true,false,1078
+1730,Nisha Kulkarni,F432,false,false,false,1,false,false,
+1731,Amit Kulkarni,F432,false,false,false,1,false,false,
+1732,Dev Kulkarni,F432,false,false,false,1,true,false,
+1733,Deepak Sharma,,true,true,false,1,true,false,
+1734,Nisha Reddy,F433,false,false,false,1,false,false,1693
+1735,Priya Reddy,F433,false,false,false,1,false,false,948
+1736,Vivek Reddy,F433,false,false,false,1,false,false,
+1737,Diya Reddy,F433,false,false,false,1,false,false,
+1738,Mahesh Reddy,F433,false,false,false,1,false,false,
+1739,Geeta Bhatia,,false,false,false,1,true,false,
+1740,Nana Yash Iyer,F434,false,true,true,2,true,false,
+1741,Nikhil Iyer,F434,false,false,false,1,false,false,
+1742,Rajesh Iyer,F434,false,false,false,1,false,false,
+1743,Priya Bhatia,F435,false,false,false,1,false,false,
+1744,Pranav Bhatia,F435,false,false,false,1,false,false,
+1745,Tauji Vivek Agarwal,F436,true,true,false,1,true,false,
+1746,Samir Agarwal,F436,false,false,false,1,true,false,995
+1747,Isha Agarwal,F436,false,false,false,1,false,false,
+1748,Nani Amit Chatterjee,F437,false,true,true,2,true,false,1885
+1749,Diya Chatterjee,F437,false,false,false,1,false,false,
+1750,Mausaji Arjun Sen,F438,false,true,false,1,true,false,1781
+1751,Samir Sen,F438,false,false,false,1,false,false,1314
+1752,Pranav Sen,F438,false,false,false,1,false,false,2068
+1753,Aditi Rao,F439,false,false,false,1,true,false,
+1754,Aarav Rao,F439,false,false,false,1,false,false,
+1755,Ananya Rao,F439,false,false,false,1,false,false,
+1756,Rohan Rao,F439,false,false,false,1,false,false,
+1757,Kabir Rao,F439,false,false,false,1,false,false,
+1758,Tauji Siddharth Trivedi,F440,false,true,false,1,true,false,376
+1759,Neha Trivedi,F440,false,false,false,1,false,false,
+1760,Kabir Sharma,F441,false,false,false,1,true,false,
+1761,Kavya Sharma,F441,false,false,false,1,false,false,
+1762,Ananya Sharma,F441,false,false,false,1,false,false,
+1763,Nisha Sharma,F441,false,false,false,1,false,false,1517;1415
+1764,Mohan Sharma,F441,false,false,false,1,false,false,495;1907
+1765,Nani Arjun Verma,F442,true,true,true,2,true,false,
+1766,Sneha Verma,F442,false,false,false,1,false,false,
+1767,Tauji Ananya Kapoor,F443,false,true,false,1,true,false,1970;1276
+1768,Amit Kapoor,F443,false,false,false,1,false,false,808
+1769,Vivek Kapoor,F443,false,false,false,1,false,false,1321
+1770,Geeta Kapoor,F443,false,false,false,1,false,false,
+1771,Deepak Kapoor,F443,false,false,false,1,false,false,487
+1772,Samir Mehta,F444,false,false,false,1,false,false,
+1773,Dev Mehta,F444,false,false,false,1,false,false,2094
+1774,Isha Mehta,F444,false,false,false,1,true,false,
+1775,Nani Aditi Gupta,F445,true,true,false,1,true,false,1040;1683
+1776,Suresh Gupta,F445,false,false,false,1,false,false,
+1777,Rhea Gupta,F445,false,false,false,1,false,false,
+1778,Yash Nair,,false,false,false,1,false,false,1780
+1779,Buaji Pooja Patel,F446,false,true,false,1,true,false,
+1780,Yash Patel,F446,false,false,false,1,false,false,478;1778
+1781,Samir Patel,F446,false,false,false,1,true,false,1750;1588
+1782,Kabir Patel,F446,false,false,false,1,false,false,
+1783,Isha Patel,F446,false,false,false,1,false,false,493
+1784,Deepak Nair,F447,false,false,false,1,false,false,925
+1785,Shruti Nair,F447,false,false,false,1,false,false,
+1786,Isha Nair,F447,false,false,false,1,false,false,
+1787,Nana Aditi Joshi,F448,true,true,false,1,true,false,
+1788,Rekha Joshi,F448,false,false,false,1,true,false,
+1789,Arjun Joshi,F448,false,false,false,1,false,false,
+1790,Kabir Joshi,F448,false,false,false,1,false,false,
+1791,Mausaji Shruti Malhotra,F449,false,true,false,1,true,false,
+1792,Kamala Malhotra,F449,false,false,false,1,false,false,311
+1793,Kabir Singhania,F450,false,false,false,1,false,false,203
+1794,Rajesh Singhania,F450,false,false,false,1,false,false,658
+1795,Tanya Singhania,F450,false,false,false,1,true,false,
+1796,Nisha Singhania,F450,false,false,false,1,false,false,
+1797,Suresh Malhotra,,false,true,false,1,true,false,
+1798,Chachi Siddharth Bansal,F451,false,true,false,1,true,false,
+1799,Yash Bansal,F451,false,false,false,1,false,false,
+1800,Mohan Bansal,F451,false,false,false,1,false,false,750
+1801,Dev Bansal,F451,false,false,false,1,false,false,
+1802,Samir Bansal,F451,false,false,false,1,true,false,
+1803,Diya Chopra,F452,false,false,false,1,false,false,
+1804,Yash Chopra,F452,false,false,false,1,false,false,
+1805,Rajesh Chatterjee,,false,false,false,1,false,false,410;209;1569
+1806,Sneha Desai,F453,false,false,false,1,false,false,1214
+1807,Nisha Desai,F453,false,false,false,1,false,false,
+1808,Dev Desai,F453,false,false,false,1,false,false,
+1809,Deepak Desai,F453,false,false,false,1,true,false,
+1810,Sunita Desai,F453,false,false,false,1,false,false,1994
+1811,Dada Rekha Kulkarni,F454,true,true,false,1,true,false,
+1812,Rekha Kulkarni,F454,false,false,false,1,false,false,1352
+1813,Neha Kulkarni,F454,false,false,false,1,false,false,
+1814,Meera Kulkarni,F454,false,false,false,1,false,false,
+1815,Dev Kulkarni,F454,false,false,false,1,false,false,387
+1816,Aarav Mehta,,false,false,false,1,true,false,415
+1817,Tanya Reddy,F455,false,false,false,1,false,false,
+1818,Aarav Reddy,F455,false,false,false,1,false,false,
+1819,Amit Reddy,F455,false,false,false,1,false,false,
+1820,Harish Reddy,,false,false,false,1,false,false,1036
+1821,Dadi Priya Iyer,F456,false,true,false,1,true,false,
+1822,Mahesh Iyer,F456,false,false,false,1,false,false,1295
+1823,Aarav Iyer,F456,false,false,false,1,true,false,
+1824,Aarav Iyer,F456,false,false,false,1,false,false,
+1825,Chachi Rekha Bhatia,F457,false,true,false,1,true,false,
+1826,Geeta Bhatia,F457,false,false,false,1,false,false,1340
+1827,Maya Agarwal,F458,false,false,false,1,false,false,1570
+1828,Mohan Agarwal,F458,false,false,false,1,false,false,
+1829,Dada Tanya Chatterjee,F459,true,true,false,1,true,false,
+1830,Deepak Chatterjee,F459,false,false,false,1,true,false,1329
+1831,Tanya Chatterjee,F459,false,false,false,1,false,false,1173
+1832,Kiran Chatterjee,F459,false,false,false,1,false,false,
+1833,Arjun Sen,F460,false,false,false,1,false,false,
+1834,Shruti Sen,F460,false,false,false,1,false,false,
+1835,Rekha Sen,F460,false,false,false,1,false,false,
+1836,Ananya Sen,F460,false,false,false,1,false,false,
+1837,Rhea Sen,F460,false,false,false,1,true,false,
+1838,Dada Harish Rao,F461,false,true,true,2,true,false,
+1839,Kamala Rao,F461,false,false,false,1,false,false,1287
+1840,Dada Rajesh Trivedi,F462,false,true,true,2,true,false,
+1841,Tanya Trivedi,F462,false,false,false,1,false,false,1021
+1842,Sunita Trivedi,F462,false,false,false,1,false,false,
+1843,Rhea Trivedi,F462,false,false,false,1,false,false,
+1844,Amit Trivedi,F462,false,false,false,1,true,false,
+1845,Meera Sen,,false,false,false,1,false,false,
+1846,Vikram Sharma,F463,false,false,false,1,false,false,
+1847,Kavya Sharma,F463,false,false,false,1,false,false,
+1848,Arjun Sharma,F463,false,false,false,1,false,false,
+1849,Sneha Sharma,F463,false,false,false,1,false,false,
+1850,Buaji Arjun Verma,F464,false,true,true,2,true,false,
+1851,Maya Verma,F464,false,false,false,1,true,false,2017
+1852,Priya Verma,F464,false,false,false,1,false,false,
+1853,Chachi Kavya Kapoor,F465,true,true,true,2,true,false,
+1854,Sneha Kapoor,F465,false,false,false,1,false,false,
+1855,Dev Kapoor,F465,false,false,false,1,false,false,
+1856,Priya Bhatia,,false,false,false,1,false,false,
+1857,Chacha Kavya Mehta,F466,false,true,false,1,true,false,
+1858,Siddharth Mehta,F466,false,false,false,1,true,false,205
+1859,Meera Mehta,F466,false,false,false,1,false,false,
+1860,Vivek Mehta,F466,false,false,false,1,false,false,
+1861,Chacha Nikhil Gupta,F467,false,true,false,1,true,false,
+1862,Kabir Gupta,F467,false,false,false,1,false,false,
+1863,Geeta Gupta,F467,false,false,false,1,false,false,
+1864,Rohan Trivedi,,false,false,false,1,false,false,
+1865,Rajesh Kulkarni,,false,false,false,1,true,false,
+1866,Dada Suresh Patel,F468,false,true,false,1,true,false,
+1867,Geeta Patel,F468,false,false,false,1,false,false,
+1868,Aditi Patel,F468,false,false,false,1,false,false,
+1869,Kamala Patel,F468,false,false,false,1,false,false,
+1870,Samir Nair,F469,false,false,false,1,false,false,
+1871,Siddharth Nair,F469,false,false,false,1,false,false,
+1872,Neha Joshi,F470,false,false,false,1,true,false,
+1873,Vikram Joshi,F470,false,false,false,1,false,false,
+1874,Priya Malhotra,F471,false,false,false,1,false,false,633
+1875,Tanya Malhotra,F471,false,false,false,1,false,false,
+1876,Diya Malhotra,F471,false,false,false,1,false,false,1618
+1877,Mohan Malhotra,F471,false,false,false,1,false,false,
+1878,Meera Singhania,F472,false,false,false,1,false,false,
+1879,Sunita Singhania,F472,false,false,false,1,true,false,
+1880,Dada Siddharth Bansal,F473,true,true,false,1,true,false,
+1881,Sneha Bansal,F473,false,false,false,1,false,false,
+1882,Rajesh Bansal,F473,false,false,false,1,false,false,
+1883,Vivek Joshi,,false,false,false,1,false,false,871
+1884,Amit Bansal,,false,false,false,1,false,false,968
+1885,Priya Chopra,F474,false,false,false,1,false,false,1748;2025
+1886,Kiran Chopra,F474,false,false,false,1,true,false,
+1887,Rhea Chopra,F474,false,false,false,1,false,false,
+1888,Mohan Chopra,F474,false,false,false,1,false,false,
+1889,Tanya Desai,F475,false,false,false,1,false,false,
+1890,Ritika Desai,F475,false,false,false,1,false,false,
+1891,Nikhil Desai,F475,false,false,false,1,false,false,
+1892,Maya Desai,F475,false,false,false,1,false,false,
+1893,Ritika Desai,F475,false,false,false,1,true,false,
+1894,Rekha Desai,,false,false,false,1,false,false,
+1895,Nisha Iyer,,true,true,false,1,true,false,
+1896,Tauji Geeta Kulkarni,F476,false,true,false,1,true,false,
+1897,Sneha Kulkarni,F476,false,false,false,1,false,false,
+1898,Shruti Kulkarni,F476,false,false,false,1,false,false,
+1899,Neha Reddy,F477,false,false,false,1,false,false,
+1900,Ritika Reddy,F477,false,false,false,1,true,false,1135
+1901,Sneha Reddy,F477,false,false,false,1,false,false,
+1902,Siddharth Reddy,F477,false,false,false,1,false,false,1704
+1903,Aarav Patel,,false,false,false,1,false,false,
+1904,Chacha Nikhil Iyer,F478,true,true,false,1,true,false,
+1905,Rekha Iyer,F478,false,false,false,1,false,false,
+1906,Ritika Iyer,F478,false,false,false,1,false,false,
+1907,Kabir Iyer,F478,false,false,false,1,true,false,1764
+1908,Mohan Iyer,F478,false,false,false,1,false,false,
+1909,Nisha Bhatia,F479,false,false,false,1,false,false,
+1910,Arjun Bhatia,F479,false,false,false,1,false,false,1928
+1911,Amit Bhatia,F479,false,false,false,1,false,false,
+1912,Rhea Bhatia,F479,false,false,false,1,false,false,
+1913,Chachi Neha Agarwal,F480,true,true,false,1,true,false,
+1914,Rekha Agarwal,F480,false,false,false,1,true,false,
+1915,Kabir Agarwal,F480,false,false,false,1,false,false,1214
+1916,Suresh Agarwal,,false,false,false,1,false,false,
+1917,Mausaji Dev Chatterjee,F481,true,true,true,2,true,false,
+1918,Kiran Chatterjee,F481,false,false,false,1,false,false,
+1919,Shruti Chatterjee,F481,false,false,false,1,false,false,977
+1920,Pooja Bhatia,,false,false,false,1,false,false,
+1921,Amit Sen,F482,false,false,false,1,true,false,
+1922,Deepak Sen,F482,false,false,false,1,false,false,881
+1923,Nana Priya Rao,F483,false,true,false,1,true,false,
+1924,Vikram Rao,F483,false,false,false,1,false,false,
+1925,Yash Rao,F483,false,false,false,1,false,false,
+1926,Kabir Rao,F483,false,false,false,1,false,false,1137
+1927,Pranav Rao,F483,false,false,false,1,false,false,
+1928,Buaji Vivek Trivedi,F484,true,true,false,1,true,false,1910
+1929,Kamala Trivedi,F484,false,false,false,1,false,false,
+1930,Nikhil Sharma,F485,false,false,false,1,false,false,
+1931,Kiran Sharma,F485,false,false,false,1,false,false,
+1932,Aditi Sharma,F485,false,false,false,1,false,false,
+1933,Vikram Sharma,F485,false,false,false,1,false,false,
+1934,Sunita Gupta,,true,true,false,1,true,false,
+1935,Chachi Tanya Verma,F486,false,true,false,1,true,false,
+1936,Deepak Verma,F486,false,false,false,1,false,false,
+1937,Suresh Verma,F486,false,false,false,1,false,false,
+1938,Amit Verma,F486,false,false,false,1,false,false,
+1939,Rhea Nair,,false,false,false,1,false,true,
+1940,Chachi Geeta Kapoor,F487,true,true,false,1,true,false,
+1941,Sunita Kapoor,F487,false,false,false,1,false,false,
+1942,Kavya Kapoor,F487,false,false,false,1,true,false,
+1943,Ritika Kapoor,F487,false,false,false,1,false,false,
+1944,Arjun Chopra,,false,false,false,1,false,false,
+1945,Amit Mehta,F488,false,false,false,1,false,false,
+1946,Deepak Mehta,F488,false,false,false,1,false,false,1525
+1947,Nikhil Mehta,F488,false,false,false,1,false,false,
+1948,Sunita Mehta,F488,false,false,false,1,false,false,974
+1949,Vivek Mehta,F488,false,false,false,1,true,false,
+1950,Yash Gupta,F489,false,false,false,1,false,false,
+1951,Ananya Gupta,F489,false,false,false,1,false,false,
+1952,Amit Gupta,F489,false,false,false,1,false,false,975
+1953,Arjun Gupta,F489,false,false,false,1,false,false,
+1954,Rhea Gupta,F489,false,false,false,1,false,false,
+1955,Kabir Patel,F490,false,false,false,1,false,false,
+1956,Shruti Patel,F490,false,false,false,1,true,false,
+1957,Dada Kabir Nair,F491,false,true,false,1,true,false,
+1958,Dev Nair,F491,false,false,false,1,false,false,699
+1959,Rhea Nair,F491,false,false,false,1,false,false,
+1960,Kiran Nair,F491,false,false,false,1,false,false,
+1961,Aarav Nair,F491,false,false,false,1,false,false,
+1962,Isha Joshi,F492,false,false,false,1,false,false,
+1963,Rohan Joshi,F492,false,false,false,1,true,false,
+1964,Dev Joshi,F492,false,false,false,1,false,false,
+1965,Vivek Joshi,F492,false,false,false,1,false,false,
+1966,Rohan Joshi,F492,false,false,false,1,false,false,1689
+1967,Neha Joshi,,false,false,false,1,false,false,
+1968,Nani Vivek Malhotra,F493,false,true,false,1,true,false,
+1969,Samir Malhotra,F493,false,false,false,1,false,false,
+1970,Vikram Singhania,F494,false,false,false,1,true,false,1767;110
+1971,Maya Singhania,F494,false,false,false,1,false,false,
+1972,Mahesh Singhania,F494,false,false,false,1,false,false,
+1973,Aditi Singhania,F494,false,false,false,1,false,false,
+1974,Harish Singhania,F494,false,false,false,1,false,false,
+1975,Pooja Bansal,F495,false,false,false,1,false,false,
+1976,Pooja Bansal,F495,false,false,false,1,false,false,1394
+1977,Sunita Bansal,F495,false,false,false,1,true,false,
+1978,Vikram Bansal,F495,false,false,false,1,false,false,2084;1056
+1979,Sneha Joshi,,false,false,false,1,false,false,
+1980,Samir Chopra,F496,false,false,false,1,false,false,
+1981,Ananya Chopra,F496,false,false,false,1,false,false,
+1982,Amit Chopra,F496,false,false,false,1,false,false,
+1983,Yash Desai,F497,false,false,false,1,false,false,
+1984,Siddharth Desai,F497,false,false,false,1,true,false,126
+1985,Kiran Desai,F497,false,false,false,1,false,false,
+1986,Mahesh Desai,F497,false,false,false,1,false,false,490
+1987,Ritika Kulkarni,F498,false,false,false,1,false,false,337
+1988,Maya Kulkarni,F498,false,false,false,1,false,false,
+1989,Kavya Rao,,false,true,false,1,true,false,411
+1990,Ritika Reddy,F499,false,false,false,1,false,false,
+1991,Mohan Reddy,F499,false,false,false,1,true,false,
+1992,Kabir Gupta,,false,true,false,1,true,false,
+1993,Tauji Nisha Iyer,F500,false,true,false,1,true,false,
+1994,Geeta Iyer,F500,false,false,false,1,false,false,1810;185
+1995,Rekha Iyer,F500,false,false,false,1,false,false,
+1996,Kamala Iyer,F500,false,false,false,1,false,false,718
+1997,Aarav Iyer,F500,false,false,false,1,false,false,1611
+1998,Rhea Bhatia,F501,false,false,false,1,true,false,
+1999,Geeta Bhatia,F501,false,false,false,1,false,false,
+2000,Nisha Bhatia,F501,false,false,false,1,false,false,979;287
+2001,Aarav Bhatia,F501,false,false,false,1,false,false,
+2002,Chachi Ananya Agarwal,F502,false,true,false,1,true,false,
+2003,Sunita Agarwal,F502,false,false,false,1,false,false,
+2004,Geeta Agarwal,F502,false,false,false,1,false,false,
+2005,Suresh Agarwal,F502,false,false,false,1,true,false,
+2006,Amit Agarwal,F502,false,false,false,1,false,false,603
+2007,Dada Suresh Chatterjee,F503,true,true,true,2,true,false,1636
+2008,Ritika Chatterjee,F503,false,false,false,1,false,false,
+2009,Suresh Chatterjee,F503,false,false,false,1,false,false,
+2010,Kiran Chatterjee,F503,false,false,false,1,false,false,
+2011,Kiran Sen,,false,false,false,1,false,false,
+2012,Siddharth Sen,F504,false,false,false,1,true,false,562
+2013,Mahesh Sen,F504,false,false,false,1,false,false,
+2014,Dev Sen,F504,false,false,false,1,false,false,1595
+2015,Sneha Sen,F504,false,false,false,1,false,false,
+2016,Nani Arjun Rao,F505,false,true,false,1,true,false,
+2017,Geeta Rao,F505,false,false,false,1,false,false,1851
+2018,Buaji Pranav Trivedi,F506,true,true,false,1,true,false,1355
+2019,Pooja Trivedi,F506,false,false,false,1,true,false,
+2020,Tauji Deepak Sharma,F507,false,true,false,1,true,false,
+2021,Neha Sharma,F507,false,false,false,1,false,false,
+2022,Vivek Sharma,F507,false,false,false,1,false,false,
+2023,Ananya Sharma,F507,false,false,false,1,false,false,
+2024,Vikram Verma,F508,false,false,false,1,false,false,
+2025,Vikram Verma,F508,false,false,false,1,false,false,1885
+2026,Suresh Verma,F508,false,false,false,1,true,false,
+2027,Yash Verma,F508,false,false,false,1,false,false,
+2028,Pranav Verma,F508,false,false,false,1,false,false,1075
+2029,Buaji Diya Kapoor,F509,false,true,false,1,true,false,
+2030,Harish Kapoor,F509,false,false,false,1,false,false,
+2031,Arjun Mehta,F510,false,false,false,1,false,false,
+2032,Aditi Mehta,F510,false,false,false,1,false,false,
+2033,Mohan Mehta,F510,false,false,false,1,true,false,
+2034,Geeta Mehta,F510,false,false,false,1,false,false,947
+2035,Arjun Gupta,F511,false,false,false,1,false,false,
+2036,Neha Gupta,F511,false,false,false,1,false,false,
+2037,Pooja Gupta,F511,false,false,false,1,false,false,
+2038,Ananya Kulkarni,,false,false,false,1,false,false,
+2039,Rekha Patel,F512,false,false,false,1,false,false,
+2040,Mahesh Patel,F512,false,false,false,1,true,false,1473
+2041,Siddharth Patel,F512,false,false,false,1,false,false,
+2042,Vikram Patel,F512,false,false,false,1,false,false,418
+2043,Nisha Patel,F512,false,false,false,1,false,false,
+2044,Amit Bhatia,,false,false,false,1,false,false,
+2045,Rekha Nair,F513,false,false,false,1,false,false,1205
+2046,Suresh Nair,F513,false,false,false,1,false,false,
+2047,Aditi Nair,F513,false,false,false,1,true,false,
+2048,Harish Mehta,,false,false,false,1,false,false,
+2049,Nani Pooja Joshi,F514,true,true,true,2,true,false,
+2050,Sneha Joshi,F514,false,false,false,1,false,false,
+2051,Nani Suresh Malhotra,F515,true,true,false,1,true,false,
+2052,Diya Malhotra,F515,false,false,false,1,false,false,
+2053,Sneha Malhotra,F515,false,false,false,1,false,false,
+2054,Neha Malhotra,F515,false,false,false,1,true,false,
+2055,Dada Mohan Singhania,F516,false,true,false,1,true,false,
+2056,Vivek Singhania,F516,false,false,false,1,false,false,
+2057,Buaji Pranav Bansal,F517,true,true,false,1,true,false,
+2058,Mahesh Bansal,F517,false,false,false,1,false,false,
+2059,Nana Ananya Chopra,F518,false,true,false,1,true,false,
+2060,Dev Chopra,F518,false,false,false,1,false,false,
+2061,Aditi Chopra,F518,false,false,false,1,true,false,
+2062,Siddharth Chopra,F518,false,false,false,1,false,false,
+2063,Sneha Chopra,F518,false,false,false,1,false,false,
+2064,Kabir Desai,F519,false,false,false,1,false,false,547
+2065,Sneha Desai,F519,false,false,false,1,false,false,
+2066,Samir Desai,F519,false,false,false,1,false,false,1365;937
+2067,Samir Kulkarni,,false,false,false,1,false,false,
+2068,Rohan Kulkarni,F520,false,false,false,1,true,false,1752
+2069,Ananya Kulkarni,F520,false,false,false,1,false,false,
+2070,Chachi Nikhil Reddy,F521,false,true,true,2,true,false,1363
+2071,Diya Reddy,F521,false,false,false,1,false,false,
+2072,Mausaji Mohan Iyer,F522,true,true,false,1,true,false,
+2073,Samir Iyer,F522,false,false,false,1,false,false,1357;251
+2074,Maya Iyer,F522,false,false,false,1,false,false,
+2075,Suresh Bhatia,F523,false,false,false,1,true,false,353;663
+2076,Harish Bhatia,F523,false,false,false,1,false,false,
+2077,Neha Agarwal,F524,false,false,false,1,false,false,
+2078,Isha Agarwal,F524,false,false,false,1,false,false,
+2079,Isha Agarwal,F524,false,false,false,1,false,false,
+2080,Yash Agarwal,F524,false,false,false,1,false,false,
+2081,Amit Agarwal,F524,false,false,false,1,false,false,1031
+2082,Aarav Chatterjee,F525,false,false,false,1,true,false,
+2083,Vikram Chatterjee,F525,false,false,false,1,false,false,
+2084,Rajesh Bansal,,false,false,false,1,false,false,1978
+2085,Pranav Sen,F526,false,false,false,1,false,false,
+2086,Nikhil Sen,F526,false,false,false,1,false,false,
+2087,Sunita Sen,F526,false,false,false,1,false,false,317
+2088,Harish Sen,F526,false,false,false,1,false,false,
+2089,Rohan Rao,F527,false,false,false,1,true,false,
+2090,Aarav Rao,F527,false,false,false,1,false,false,
+2091,Nikhil Rao,F527,false,false,false,1,false,false,501
+2092,Rajesh Trivedi,F528,false,false,false,1,false,false,
+2093,Vikram Trivedi,F528,false,false,false,1,false,false,
+2094,Pranav Trivedi,F528,false,false,false,1,false,false,1773
+2095,Nisha Sharma,F529,false,false,false,1,false,false,
+2096,Siddharth Sharma,F529,false,false,false,1,true,false,
+2097,Pranav Sharma,F529,false,false,false,1,false,false,
+2098,Dev Verma,F530,false,false,false,1,false,false,
+2099,Kiran Verma,F530,false,false,false,1,false,false,1117
+2100,Ritika Verma,F530,false,false,false,1,false,false,

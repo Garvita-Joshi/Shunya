@@ -14,11 +14,13 @@ const FAMILY_PALETTE = [
   '#475569', // slate
 ]
 
-function getFamilyColor(familyId, familyOrder) {
+function getFamilyColor(familyId, familyIndexMap) {
   if (!familyId) return '#64748b'
-  const idx = familyOrder.indexOf(familyId)
-  return FAMILY_PALETTE[(idx >= 0 ? idx : 0) % FAMILY_PALETTE.length]
+  const idx = familyIndexMap.get(familyId) ?? 0
+  return FAMILY_PALETTE[idx % FAMILY_PALETTE.length]
 }
+
+const CARDS_PER_PAGE = 48
 
 export default function SeatingCanvas({
   problem,
@@ -29,6 +31,8 @@ export default function SeatingCanvas({
 }) {
   const [hoveredGuest, setHoveredGuest] = useState(null)
   const [highlightedFamily, setHighlightedFamily] = useState(null)
+  const [cardPage, setCardPage] = useState(0)
+  const [tableFilter, setTableFilter] = useState('')
 
   const tables = problem?.tables || []
   const guests = problem?.guests || []
@@ -39,6 +43,8 @@ export default function SeatingCanvas({
     setLayoutMode(tables.length > 12 ? 'cards' : 'svg')
     setHighlightedFamily(null)
     setHoveredGuest(null)
+    setCardPage(0)
+    setTableFilter('')
   }, [problem?.name, tables.length])
 
   const solution = activeView === 'cpsat' ? cpsat : greedy
@@ -50,12 +56,22 @@ export default function SeatingCanvas({
   }, [guests])
 
   const familyOrder = useMemo(() => {
-    const seen = []
+    const seen = new Set()
+    const order = []
     guests.forEach((g) => {
-      if (g.family_id && !seen.includes(g.family_id)) seen.push(g.family_id)
+      if (g.family_id && !seen.has(g.family_id)) {
+        seen.add(g.family_id)
+        order.push(g.family_id)
+      }
     })
-    return seen
+    return order
   }, [guests])
+
+  const familyIndexMap = useMemo(() => {
+    const map = new Map()
+    familyOrder.forEach((fid, idx) => map.set(fid, idx))
+    return map
+  }, [familyOrder])
 
   const guestsByTable = useMemo(() => {
     const map = new Map()
@@ -76,6 +92,34 @@ export default function SeatingCanvas({
     })
     return map
   }, [tables, solution, guestMap])
+
+  const filteredTables = useMemo(() => {
+    const q = tableFilter.trim().toLowerCase()
+    if (!q) return tables
+    return tables.filter((t) => {
+      if (`t${t.id}`.includes(q) || `table ${t.id}`.includes(q) || String(t.id) === q) {
+        return true
+      }
+      const seated = guestsByTable.get(t.id) || []
+      return seated.some(
+        (g) =>
+          String(g.id).includes(q) ||
+          (g.name || '').toLowerCase().includes(q) ||
+          (g.family_id || '').toLowerCase().includes(q)
+      )
+    })
+  }, [tables, tableFilter, guestsByTable])
+
+  const totalCardPages = Math.max(1, Math.ceil(filteredTables.length / CARDS_PER_PAGE))
+  const safeCardPage = Math.min(cardPage, totalCardPages - 1)
+  const visibleCardTables = useMemo(
+    () =>
+      filteredTables.slice(
+        safeCardPage * CARDS_PER_PAGE,
+        (safeCardPage + 1) * CARDS_PER_PAGE
+      ),
+    [filteredTables, safeCardPage]
+  )
 
   const unallocatedGuests = useMemo(() => {
     if (!solution) return []
@@ -124,8 +168,10 @@ export default function SeatingCanvas({
             <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-xs">
               <button
                 type="button"
+                disabled={tables.length > 60}
+                title={tables.length > 60 ? 'Floor Plan SVG is available for up to 60 tables; use Table Cards for mega weddings' : ''}
                 onClick={() => setLayoutMode('svg')}
-                className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 font-medium transition ${
+                className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 font-medium transition disabled:opacity-40 ${
                   layoutMode === 'svg'
                     ? 'bg-slate-900 text-white'
                     : 'text-slate-500 hover:text-slate-900'
@@ -394,7 +440,7 @@ export default function SeatingCanvas({
                             (guest.conflicts || []).includes(hoveredGuest.id))
 
                         const fill = guest
-                          ? getFamilyColor(guest.family_id, familyOrder)
+                          ? getFamilyColor(guest.family_id, familyIndexMap)
                           : '#f1f5f9'
 
                         const badge = guest
@@ -468,9 +514,52 @@ export default function SeatingCanvas({
               </svg>
             </div>
           ) : (
-            /* VIEW B: TABLE CARDS GRID (great for large weddings too!) */
-            <div className="p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3 max-h-[520px] overflow-y-auto bg-slate-50/40">
-              {tables.map((table) => {
+            /* VIEW B: TABLE CARDS GRID (paginated for 2,000+ guest mega weddings!) */
+            <div className="bg-slate-50/40">
+              {tables.length > CARDS_PER_PAGE && (
+                <div className="border-b border-slate-200/80 bg-white px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      placeholder="Filter table #, guest, or family..."
+                      value={tableFilter}
+                      onChange={(e) => {
+                        setTableFilter(e.target.value)
+                        setCardPage(0)
+                      }}
+                      className="w-56 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs focus:border-indigo-500 focus:bg-white focus:outline-none"
+                    />
+                    <span className="font-mono text-[11px] text-slate-500">
+                      Showing {filteredTables.length === 0 ? 0 : safeCardPage * CARDS_PER_PAGE + 1}–
+                      {Math.min((safeCardPage + 1) * CARDS_PER_PAGE, filteredTables.length)} of{' '}
+                      {filteredTables.length} tables
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5 text-[11px]">
+                    <button
+                      type="button"
+                      disabled={safeCardPage === 0}
+                      onClick={() => setCardPage((p) => Math.max(0, p - 1))}
+                      className="rounded border border-slate-300 bg-white px-2 py-0.5 font-semibold disabled:opacity-40"
+                    >
+                      Prev
+                    </button>
+                    <span className="font-mono px-1 text-slate-600">
+                      Page {safeCardPage + 1} / {totalCardPages}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={safeCardPage + 1 >= totalCardPages}
+                      onClick={() => setCardPage((p) => p + 1)}
+                      className="rounded border border-slate-300 bg-white px-2 py-0.5 font-semibold disabled:opacity-40"
+                    >
+                      Next
+                    </button>
+                  </div>
+                </div>
+              )}
+              <div className="p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3 max-h-[520px] overflow-y-auto">
+                {visibleCardTables.map((table) => {
                 const seated = guestsByTable.get(table.id) || []
                 const usedSpace = seated.reduce((sum, g) => sum + Math.max(1, Number(g.space_required || 1)), 0)
                 const overCap = usedSpace > table.capacity
@@ -528,7 +617,7 @@ export default function SeatingCanvas({
 
                     <div className="flex flex-wrap gap-1.5">
                       {seated.map((g) => {
-                        const color = getFamilyColor(g.family_id, familyOrder)
+                        const color = getFamilyColor(g.family_id, familyIndexMap)
                         const isDimmed =
                           activeFamilyFocus && g.family_id !== activeFamilyFocus
                         const isConflict =
@@ -574,6 +663,7 @@ export default function SeatingCanvas({
                   </div>
                 )
               })}
+              </div>
             </div>
           )}
 

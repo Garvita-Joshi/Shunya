@@ -55,14 +55,14 @@ app.add_middleware(
 
 class CompareRequest(BaseModel):
     problem: dict[str, Any]
-    time_limit_seconds: float = Field(default=6.0, ge=0.5, le=30.0)
+    time_limit_seconds: float = Field(default=8.0, ge=0.5, le=120.0)
 
 
 class UnexpectedGuestsRequest(BaseModel):
     problem: dict[str, Any]
     current_assignments: dict[str, int] = Field(default_factory=dict)
-    count: int = Field(default=3, ge=1, le=25)
-    time_limit_seconds: float = Field(default=6.0, ge=0.5, le=30.0)
+    count: int = Field(default=3, ge=1)
+    time_limit_seconds: float = Field(default=8.0, ge=0.5, le=120.0)
 
 
 def _load_presets() -> list[dict[str, Any]]:
@@ -265,7 +265,7 @@ class Phase2InitRequest(BaseModel):
     scenario_id: Optional[str] = None
     problem: Optional[dict[str, Any]] = None
     mode: str = Field(default="lexicographic", pattern="^(weighted|lexicographic)$")
-    time_limit_seconds: float = Field(default=10.0, ge=0.5, le=60.0)
+    time_limit_seconds: float = Field(default=10.0, ge=0.5, le=120.0)
 
 
 class Phase2EventRequest(BaseModel):
@@ -273,19 +273,19 @@ class Phase2EventRequest(BaseModel):
     event_type: str
     payload: dict[str, Any] = Field(default_factory=dict)
     mode: str = Field(default="lexicographic", pattern="^(weighted|lexicographic)$")
-    time_limit_seconds: float = Field(default=10.0, ge=0.5, le=60.0)
+    time_limit_seconds: float = Field(default=10.0, ge=0.5, le=120.0)
 
 
 class Phase2ResetRequest(BaseModel):
     mode: str = Field(default="lexicographic", pattern="^(weighted|lexicographic)$")
-    time_limit_seconds: float = Field(default=10.0, ge=0.5, le=60.0)
+    time_limit_seconds: float = Field(default=10.0, ge=0.5, le=120.0)
 
 
 class GenerateDatasetRequest(BaseModel):
     name: str = Field(default="", max_length=120)
-    num_guests: int = Field(default=30, ge=2, le=500)
-    num_tables: int = Field(default=4, ge=1, le=60)
-    table_capacity: int = Field(default=10, ge=2, le=30)
+    num_guests: int = Field(default=30, ge=2)
+    num_tables: int = Field(default=4, ge=1)
+    table_capacity: int = Field(default=10, ge=2)
     seed: int = Field(default=42, ge=0, le=999999)
 
 

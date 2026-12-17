@@ -183,20 +183,22 @@ export default function App() {
   const handleResizeProblem = ({ guestCount, tableCount, tableCapacity }) => {
     if (!problem) return
     const nextGuests = []
-    for (let i = 0; i < guestCount; i++) {
-      if (i < problem.guests.length) {
-        nextGuests.push({ ...problem.guests[i] })
-      } else {
-        const nextId = Math.max(100, ...nextGuests.map((g) => g.id)) + 1
-        nextGuests.push({
-          id: nextId,
-          name: `Guest ${i + 1}`,
-          family_id: null,
-          elderly: false,
-          wheelchair: false,
-          conflicts: [],
-        })
-      }
+    let maxGuestId = 100
+    for (let i = 0; i < Math.min(guestCount, problem.guests.length); i++) {
+      const g = { ...problem.guests[i] }
+      if (g.id > maxGuestId) maxGuestId = g.id
+      nextGuests.push(g)
+    }
+    for (let i = nextGuests.length; i < guestCount; i++) {
+      maxGuestId += 1
+      nextGuests.push({
+        id: maxGuestId,
+        name: `Guest ${i + 1}`,
+        family_id: null,
+        elderly: false,
+        wheelchair: false,
+        conflicts: [],
+      })
     }
     const validIds = new Set(nextGuests.map((g) => g.id))
     nextGuests.forEach((g) => {
@@ -204,19 +206,21 @@ export default function App() {
     })
 
     const nextTables = []
-    for (let i = 0; i < tableCount; i++) {
-      if (i < problem.tables.length) {
-        nextTables.push({ ...problem.tables[i], capacity: tableCapacity })
-      } else {
-        const nextId = Math.max(0, ...nextTables.map((t) => t.id)) + 1
-        nextTables.push({
-          id: nextId,
-          capacity: tableCapacity,
-          near_heater: i === 0,
-          accessible: i === 0,
-          available: true,
-        })
-      }
+    let maxTableId = 0
+    for (let i = 0; i < Math.min(tableCount, problem.tables.length); i++) {
+      const t = { ...problem.tables[i], capacity: tableCapacity }
+      if (t.id > maxTableId) maxTableId = t.id
+      nextTables.push(t)
+    }
+    for (let i = nextTables.length; i < tableCount; i++) {
+      maxTableId += 1
+      nextTables.push({
+        id: maxTableId,
+        capacity: tableCapacity,
+        near_heater: i < Math.max(1, Math.round(tableCount * 0.4)),
+        accessible: i < Math.max(1, Math.round(tableCount * 0.25)),
+        available: true,
+      })
     }
 
     handleProblemChange({

@@ -195,3 +195,44 @@ def test_400_guest_scale_allocation():
     assert sol400.feasible is True
     assert val400["all_passed"] is True
     assert val400["allocated_count"] == 400
+
+
+def test_2000_plus_guest_grand_wedding_allocation_and_reallocation():
+    prob2500 = generate_wedding_scenario(
+        num_guests=2500, num_tables=275, table_capacity=10, seed=2500
+    )
+    svc = ReallocationService()
+    session, init_payload = svc.create_session(
+        prob2500, mode="lexicographic", time_limit_seconds=8.0
+    )
+    assert init_payload["cpsat"]["feasible"] is True
+    assert init_payload["cpsat"]["validation"]["all_passed"] is True
+    assert init_payload["cpsat"]["allocated_count"] == 2500
+    assert init_payload["cpsat"]["breakdown"]["family_splits"] == 0
+
+    # Add +50 unexpected arrivals with 0 existing guests relocated
+    arr_res = svc.apply_event(
+        session.session_id,
+        ReallocationEvent(event_type="add_guests", payload={"count": 50, "seed": 9901}),
+        mode="lexicographic",
+        time_limit_seconds=8.0,
+    )
+    assert arr_res.committed is True
+    assert arr_res.cpsat["validation"]["all_passed"] is True
+    assert arr_res.cpsat["allocated_count"] == 2550
+    assert len(arr_res.relocated_guest_ids) == 0
+    assert arr_res.cpsat["proven_minimum_movement"] is True
+
+    # Disable a table and verify valid minimal reallocation
+    outage_res = svc.apply_event(
+        session.session_id,
+        ReallocationEvent(
+            event_type="set_table_availability",
+            payload={"table_id": 275, "available": False},
+        ),
+        mode="lexicographic",
+        time_limit_seconds=8.0,
+    )
+    assert outage_res.committed is True
+    assert outage_res.cpsat["validation"]["all_passed"] is True
+    assert outage_res.cpsat["allocated_count"] == 2550

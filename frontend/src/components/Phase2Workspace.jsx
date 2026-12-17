@@ -72,8 +72,34 @@ function SeatingMiniGrid({
   }, [tables, assignments, guestMap])
 
   const [hovered, setHovered] = useState(null)
+  const [tablePage, setTablePage] = useState(0)
+  const [gridFilter, setGridFilter] = useState('')
+  const MINI_PAGE_SIZE = 48
 
   const isDense = tables.length > 12
+
+  const filteredTables = useMemo(() => {
+    const q = gridFilter.trim().toLowerCase()
+    if (!q) return tables
+    return tables.filter((t) => {
+      if (`t${t.id}`.includes(q) || String(t.id) === q) return true
+      const seated = byTable.get(t.id) || []
+      return seated.some(
+        (g) =>
+          String(g.id).includes(q) ||
+          (g.name || '').toLowerCase().includes(q) ||
+          (g.family_id || '').toLowerCase().includes(q)
+      )
+    })
+  }, [tables, gridFilter, byTable])
+
+  const totalPages = Math.max(1, Math.ceil(filteredTables.length / MINI_PAGE_SIZE))
+  const safePage = Math.min(tablePage, totalPages - 1)
+  const visibleTables = useMemo(
+    () =>
+      filteredTables.slice(safePage * MINI_PAGE_SIZE, (safePage + 1) * MINI_PAGE_SIZE),
+    [filteredTables, safePage]
+  )
 
   return (
     <div className="rounded-2xl border border-slate-200/90 bg-white shadow-xs overflow-hidden flex flex-col">
@@ -87,6 +113,43 @@ function SeatingMiniGrid({
         </span>
       </div>
 
+      {tables.length > MINI_PAGE_SIZE && (
+        <div className="border-b border-slate-100 bg-white px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+          <input
+            type="text"
+            placeholder="Filter table, guest ID, family..."
+            value={gridFilter}
+            onChange={(e) => {
+              setGridFilter(e.target.value)
+              setTablePage(0)
+            }}
+            className="w-44 rounded-md border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] focus:border-indigo-500 focus:bg-white focus:outline-none"
+          />
+          <div className="flex items-center gap-1.5 text-slate-600">
+            <span className="font-mono">
+              {filteredTables.length === 0 ? 0 : safePage * MINI_PAGE_SIZE + 1}–
+              {Math.min((safePage + 1) * MINI_PAGE_SIZE, filteredTables.length)} / {filteredTables.length}
+            </span>
+            <button
+              type="button"
+              disabled={safePage === 0}
+              onClick={() => setTablePage((p) => Math.max(0, p - 1))}
+              className="rounded border border-slate-300 bg-white px-1.5 py-0.5 font-semibold disabled:opacity-40"
+            >
+              Prev
+            </button>
+            <button
+              type="button"
+              disabled={safePage + 1 >= totalPages}
+              onClick={() => setTablePage((p) => p + 1)}
+              className="rounded border border-slate-300 bg-white px-1.5 py-0.5 font-semibold disabled:opacity-40"
+            >
+              Next
+            </button>
+          </div>
+        </div>
+      )}
+
       <div
         className={`p-3.5 grid gap-2.5 max-h-[430px] overflow-y-auto ${
           isDense
@@ -94,7 +157,7 @@ function SeatingMiniGrid({
             : 'grid-cols-1 sm:grid-cols-2 md:grid-cols-3'
         }`}
       >
-        {tables.map((t) => {
+        {visibleTables.map((t) => {
           const seated = byTable.get(t.id) || []
           const isSelected = selectedTableId === t.id
           return (
@@ -222,6 +285,8 @@ export default function Phase2Workspace({
 
   const [selectedGuestId, setSelectedGuestId] = useState(null)
   const [selectedTableId, setSelectedTableId] = useState(null)
+  const [guestSelectFilter, setGuestSelectFilter] = useState('')
+  const [customArrivalCount, setCustomArrivalCount] = useState(50)
   const [showCustomForm, setShowCustomForm] = useState(false)
   const [customGuest, setCustomGuest] = useState({
     name: '',
@@ -377,7 +442,7 @@ export default function Phase2Workspace({
   const handleAddCustomGuestSubmit = async (e) => {
     e.preventDefault()
     if (!problem || !customGuest.name.trim()) return
-    const nextId = Math.max(100, ...problem.guests.map((g) => g.id)) + 1
+    const nextId = problem.guests.reduce((max, g) => (g.id > max ? g.id : max), 100) + 1
     const conflicts = customGuest.conflicts
       .split(',')
       .map((s) => parseInt(s.trim(), 10))
@@ -415,6 +480,23 @@ export default function Phase2Workspace({
     () => (problem?.guests || []).filter((g) => !g.cancelled),
     [problem]
   )
+  const filteredGuestOptions = useMemo(() => {
+    const q = guestSelectFilter.trim().toLowerCase()
+    const list = q
+      ? activeGuests.filter(
+          (g) =>
+            String(g.id).includes(q) ||
+            (g.name || '').toLowerCase().includes(q) ||
+            (g.family_id || '').toLowerCase().includes(q)
+        )
+      : activeGuests
+    const sliced = list.slice(0, 150)
+    if (selectedGuestId != null && !sliced.some((g) => g.id === selectedGuestId)) {
+      const sel = activeGuests.find((g) => g.id === selectedGuestId)
+      if (sel) return [sel, ...sliced]
+    }
+    return sliced
+  }, [activeGuests, guestSelectFilter, selectedGuestId])
   const cancelledGuests = useMemo(
     () => (problem?.guests || []).filter((g) => g.cancelled),
     [problem]
@@ -702,6 +784,27 @@ export default function Phase2Workspace({
                   </button>
                 </div>
 
+                <div className="flex items-center gap-1.5 pt-1">
+                  <input
+                    type="number"
+                    min="1"
+                    value={customArrivalCount}
+                    onChange={(e) => setCustomArrivalCount(Math.max(1, Number(e.target.value) || 1))}
+                    className="w-20 rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs font-mono"
+                    aria-label="Custom arrival count"
+                  />
+                  <button
+                    type="button"
+                    disabled={loading}
+                    onClick={() =>
+                      sendEvent('add_guests', { count: Math.max(1, Number(customArrivalCount) || 1) })
+                    }
+                    className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-xs font-semibold text-indigo-800 hover:bg-indigo-100 disabled:opacity-50 transition cursor-pointer"
+                  >
+                    <UserPlus className="h-3.5 w-3.5" /> Add +{customArrivalCount} Batch
+                  </button>
+                </div>
+
                 {showCustomForm && (
                   <form onSubmit={handleAddCustomGuestSubmit} className="pt-2 space-y-2 text-xs">
                     <input
@@ -770,12 +873,21 @@ export default function Phase2Workspace({
                 <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
                   Guest Actions (Lock / Cancel)
                 </div>
+                {activeGuests.length > 150 && (
+                  <input
+                    type="text"
+                    placeholder={`Search ${activeGuests.length} guests by ID, name, family...`}
+                    value={guestSelectFilter}
+                    onChange={(e) => setGuestSelectFilter(e.target.value)}
+                    className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs focus:border-indigo-500 focus:outline-none"
+                  />
+                )}
                 <select
                   value={selectedGuestId ?? ''}
                   onChange={(e) => setSelectedGuestId(Number(e.target.value))}
                   className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-mono"
                 >
-                  {activeGuests.map((g) => (
+                  {filteredGuestOptions.map((g) => (
                     <option key={g.id} value={g.id}>
                       #{g.id} {g.name} (T{afterAssignments[String(g.id)] ?? '?'})
                       {g.locked ? ' [LOCKED]' : ''}

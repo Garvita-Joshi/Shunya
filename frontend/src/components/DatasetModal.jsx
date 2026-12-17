@@ -246,12 +246,15 @@ export default function DatasetModal({ isOpen, onClose, activePhase, onLoadDatas
     setGenerating(true)
     setParseError(null)
     try {
+      const safeGuests = Math.max(2, Number(genForm.numGuests) || 2)
+      const safeCap = Math.max(2, Number(genForm.tableCapacity) || 10)
+      const safeTables = Math.max(1, Number(genForm.numTables) || Math.ceil((safeGuests * 1.1) / safeCap))
       const res = await generateCustomDataset({
         name: genForm.name || datasetName,
-        numGuests: genForm.numGuests,
-        numTables: genForm.numTables,
-        tableCapacity: genForm.tableCapacity,
-        seed: genForm.seed,
+        numGuests: safeGuests,
+        numTables: safeTables,
+        tableCapacity: safeCap,
+        seed: Math.max(0, Number(genForm.seed) || 0),
       })
       setGeneratedProblem(res.problem)
       setDatasetName(res.problem.name)
@@ -544,7 +547,6 @@ export default function DatasetModal({ isOpen, onClose, activePhase, onLoadDatas
                         <input
                           type="number"
                           min="2"
-                          max="30"
                           value={autoTableConfig.capacityPerTable}
                           onChange={(e) =>
                             setAutoTableConfig((p) => ({
@@ -562,7 +564,6 @@ export default function DatasetModal({ isOpen, onClose, activePhase, onLoadDatas
                         <input
                           type="number"
                           min="0"
-                          max="20"
                           value={autoTableConfig.extraBufferTables}
                           onChange={(e) =>
                             setAutoTableConfig((p) => ({
@@ -580,7 +581,6 @@ export default function DatasetModal({ isOpen, onClose, activePhase, onLoadDatas
                         <input
                           type="number"
                           min="0"
-                          max="50"
                           value={autoTableConfig.accessibleCount}
                           onChange={(e) =>
                             setAutoTableConfig((p) => ({
@@ -598,7 +598,6 @@ export default function DatasetModal({ isOpen, onClose, activePhase, onLoadDatas
                         <input
                           type="number"
                           min="0"
-                          max="50"
                           value={autoTableConfig.heaterCount}
                           onChange={(e) =>
                             setAutoTableConfig((p) => ({
@@ -657,19 +656,21 @@ export default function DatasetModal({ isOpen, onClose, activePhase, onLoadDatas
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
                   <div>
                     <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                      Guests (2–500)
+                      Guests (any size, e.g. 2000+)
                     </label>
                     <input
                       type="number"
                       min="2"
-                      max="500"
                       value={genForm.numGuests}
                       onChange={(e) => {
-                        const g = Math.max(2, Math.min(500, Number(e.target.value) || 2))
-                        const suggestedTables = Math.max(
-                          1,
-                          Math.ceil((g * 1.1) / Math.max(2, genForm.tableCapacity))
-                        )
+                        const raw = e.target.value
+                        if (raw === '') {
+                          setGenForm((p) => ({ ...p, numGuests: '' }))
+                          return
+                        }
+                        const g = Math.max(2, Number(raw) || 2)
+                        const cap = Math.max(2, Number(genForm.tableCapacity) || 10)
+                        const suggestedTables = Math.max(1, Math.ceil((g * 1.1) / cap))
                         setGenForm((p) => ({ ...p, numGuests: g, numTables: suggestedTables }))
                       }}
                       className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 font-mono text-slate-900"
@@ -677,19 +678,19 @@ export default function DatasetModal({ isOpen, onClose, activePhase, onLoadDatas
                   </div>
                   <div>
                     <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                      Tables (1–60)
+                      Tables
                     </label>
                     <input
                       type="number"
                       min="1"
-                      max="60"
                       value={genForm.numTables}
-                      onChange={(e) =>
+                      onChange={(e) => {
+                        const raw = e.target.value
                         setGenForm((p) => ({
                           ...p,
-                          numTables: Math.max(1, Math.min(60, Number(e.target.value) || 1)),
+                          numTables: raw === '' ? '' : Math.max(1, Number(raw) || 1),
                         }))
-                      }
+                      }}
                       className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 font-mono text-slate-900"
                     />
                   </div>
@@ -700,14 +701,18 @@ export default function DatasetModal({ isOpen, onClose, activePhase, onLoadDatas
                     <input
                       type="number"
                       min="2"
-                      max="30"
                       value={genForm.tableCapacity}
-                      onChange={(e) =>
-                        setGenForm((p) => ({
-                          ...p,
-                          tableCapacity: Math.max(2, Math.min(30, Number(e.target.value) || 8)),
-                        }))
-                      }
+                      onChange={(e) => {
+                        const raw = e.target.value
+                        if (raw === '') {
+                          setGenForm((p) => ({ ...p, tableCapacity: '' }))
+                          return
+                        }
+                        const cap = Math.max(2, Number(raw) || 8)
+                        const g = Math.max(2, Number(genForm.numGuests) || 2)
+                        const suggestedTables = Math.max(1, Math.ceil((g * 1.1) / cap))
+                        setGenForm((p) => ({ ...p, tableCapacity: cap, numTables: suggestedTables }))
+                      }}
                       className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 font-mono text-slate-900"
                     />
                   </div>
@@ -731,10 +736,11 @@ export default function DatasetModal({ isOpen, onClose, activePhase, onLoadDatas
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap gap-1.5 text-[11px]">
                     {[
-                      { label: 'Intimate (25)', g: 25, t: 4, c: 8 },
                       { label: 'Classic (75)', g: 75, t: 9, c: 10 },
-                      { label: 'Big Fat (150)', g: 150, t: 17, c: 10 },
-                      { label: 'Grand (300)', g: 300, t: 33, c: 10 },
+                      { label: 'Grand (400)', g: 400, t: 44, c: 10 },
+                      { label: 'Royal (1,000)', g: 1000, t: 110, c: 10 },
+                      { label: 'Mega (2,000)', g: 2000, t: 220, c: 10 },
+                      { label: 'Imperial (5,000)', g: 5000, t: 550, c: 10 },
                     ].map((preset) => (
                       <button
                         key={preset.label}

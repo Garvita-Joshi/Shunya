@@ -302,22 +302,29 @@ export default function DatasetModal({ isOpen, onClose, activePhase, onLoadDatas
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/55 backdrop-blur-xs p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#33101d]/60 backdrop-blur-xs p-4"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-3xl max-h-[90vh] flex flex-col rounded-2xl border border-slate-200 bg-white shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150"
+        className="w-full max-w-3xl max-h-[90vh] flex flex-col rounded-2xl border border-[#dfb89e] bg-[#fffaf5] shadow-2xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Modal Header */}
-        <div className="px-6 py-4 border-b border-slate-200 bg-gradient-to-r from-indigo-50/70 via-white to-amber-50/60 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <div className="h-10 w-10 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow-sm">
-              <Upload className="h-5 w-5" />
+        <div className="jaipur-ribbon h-1.5 w-full shrink-0" />
+        {/* Modal Header featuring Image 3: Royal Elephant */}
+        <div className="jaipur-card-header px-6 py-4 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3.5">
+            <div className="h-12 w-10 jharokha-frame overflow-hidden border-2 border-[#d97706] shadow-sm shrink-0 bg-[#f6b8c4]">
+              <img
+                src="/jaipur/03-royal-elephant.jpg"
+                alt="Royal Baraat Elephant"
+                className="h-full w-full object-cover object-top scale-110"
+              />
             </div>
             <div>
-              <h2 className="text-base font-bold text-slate-900">Upload or Load New Dataset</h2>
-              <p className="text-xs text-slate-500">
+              <h2 className="font-royal text-xl font-bold text-[#7a1837]">
+                Welcome the Baraat — Upload or Load Dataset
+              </h2>
+              <p className="text-xs text-[#7c5647]">
                 Import your own JSON or CSV wedding guest list, paste JSON directly, or generate a custom scale dataset.
               </p>
             </div>
@@ -326,14 +333,14 @@ export default function DatasetModal({ isOpen, onClose, activePhase, onLoadDatas
             type="button"
             onClick={onClose}
             aria-label="Close modal"
-            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 transition"
+            className="rounded-lg p-1.5 text-[#8c6454] hover:bg-[#f4e0d2] hover:text-[#5a1730] transition cursor-pointer"
           >
             <X className="h-5 w-5" />
           </button>
         </div>
 
         {/* Mode Tabs */}
-        <div className="px-6 pt-3 border-b border-slate-200 bg-slate-50/70 flex items-center justify-between flex-wrap gap-3">
+        <div className="px-6 pt-3 border-b border-[#e5cab7] bg-[#fbf1e8]/75 flex items-center justify-between flex-wrap gap-3">
           <div className="flex gap-1">
             {[
               { id: 'upload', label: 'Upload File (JSON / CSV)', icon: FileSpreadsheet },
@@ -350,10 +357,10 @@ export default function DatasetModal({ isOpen, onClose, activePhase, onLoadDatas
                     setTab(item.id)
                     setParseError(null)
                   }}
-                  className={`inline-flex items-center gap-1.5 px-3.5 py-2.5 text-xs font-semibold border-b-2 transition ${
+                  className={`inline-flex items-center gap-1.5 px-3.5 py-2.5 text-xs font-semibold border-b-2 transition cursor-pointer ${
                     active
-                      ? 'border-indigo-600 text-indigo-700 bg-white rounded-t-lg'
-                      : 'border-transparent text-slate-500 hover:text-slate-800'
+                      ? 'border-[#9f1d45] text-[#9f1d45] bg-[#fffaf5] rounded-t-lg'
+                      : 'border-transparent text-[#7c5647] hover:text-[#4a1a28]'
                   }`}
                 >
                   <Icon className="h-3.5 w-3.5" />

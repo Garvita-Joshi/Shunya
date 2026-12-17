@@ -102,13 +102,13 @@ function SeatingMiniGrid({
   )
 
   return (
-    <div className="rounded-2xl border border-slate-200/90 bg-white shadow-xs overflow-hidden flex flex-col">
-      <div className="border-b border-slate-200/80 px-5 py-3.5 flex items-center justify-between bg-slate-50/50">
+    <div className="jaipur-card rounded-2xl overflow-hidden flex flex-col">
+      <div className="jaipur-card-header px-5 py-3.5 flex items-center justify-between">
         <div>
-          <h3 className="text-xs font-bold text-slate-900">{title}</h3>
-          <p className="text-[11px] text-slate-500">{subtitle}</p>
+          <h3 className="font-royal text-base font-bold text-[#7a1837]">{title}</h3>
+          <p className="text-[11px] text-[#7c5647]">{subtitle}</p>
         </div>
-        <span className="rounded-full bg-white border border-slate-200 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-slate-700">
+        <span className="rounded-full bg-white/90 border border-[#e0c0aa] px-2.5 py-0.5 font-mono text-[11px] font-semibold text-[#5a1730]">
           {Object.keys(assignments || {}).length} seated
         </span>
       </div>
@@ -516,13 +516,46 @@ export default function Phase2Workspace({
 
   return (
     <div className="space-y-6">
-      {/* Session Setup & Mode Bar */}
-      <section className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xs space-y-4">
+      {/* Phase 2 Ceremonial Jaipur Hero Banner featuring Image 2: Alta Hands */}
+      <section className="jaipur-card rounded-2xl overflow-hidden">
+        <div className="relative h-36 sm:h-40 w-full overflow-hidden border-b border-[#e2bfa9]">
+          <img
+            src="/jaipur/02-alta-hands.jpg"
+            alt="Rajasthani Alta Bridal Hands Ceremonial Banner"
+            className="h-full w-full object-cover object-center"
+          />
+          <div className="absolute inset-0 bg-gradient-to-r from-[#5b0d1b]/92 via-[#7a1426]/72 to-[#2a0a12]/45" />
+          <div className="absolute inset-0 p-5 sm:p-6 flex flex-wrap items-center justify-between gap-4">
+            <div className="max-w-2xl">
+              <span className="inline-flex items-center rounded-full bg-amber-400/20 border border-amber-300/50 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-100">
+                Phase 2 · Live Wedding Ceremony Operations
+              </span>
+              <h2 className="font-royal text-2xl sm:text-3xl font-bold text-[#fff8f0] mt-1">
+                Dynamic Reallocation &amp; Minimum Guest Disruption
+              </h2>
+              <p className="text-xs text-[#f9d8df] mt-1">
+                Handle unexpected baraat arrivals, cancellations, locked VIP elders, and unavailable tables with atomic rollback protection.
+              </p>
+            </div>
+            <div className="hidden md:flex items-center gap-2">
+              <div className="h-16 w-14 jharokha-frame overflow-hidden border-2 border-[#f59e0b]/80 shadow-md">
+                <img
+                  src="/jaipur/09-nimbu-mirchi-logo.jpg"
+                  alt="Shunya Protection Seal"
+                  className="h-full w-full object-cover"
+                />
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Session Setup & Mode Bar */}
+        <div className="p-5 space-y-4">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div className="flex flex-wrap items-end gap-3">
             <div>
-              <label className="block text-[11px] font-semibold text-slate-600 mb-1 flex items-center gap-1.5">
-                <Database className="h-3 w-3 text-indigo-600" />
+              <label className="block text-[11px] font-semibold text-[#6e4b3d] mb-1 flex items-center gap-1.5">
+                <Database className="h-3 w-3 text-[#9f1d45]" />
                 Wedding Dataset / Scenario
                 {isCustomSelected && (
                   <span className="rounded bg-amber-100 px-1.5 py-0.2 text-[9px] font-bold text-amber-800">
@@ -533,7 +566,7 @@ export default function Phase2Workspace({
               <select
                 value={selectedSourceId}
                 onChange={(e) => setSelectedSourceId(e.target.value)}
-                className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-800 focus:border-indigo-500 focus:outline-none max-w-xs sm:max-w-sm"
+                className="rounded-xl border border-[#dfb89e] bg-white px-3 py-2 text-xs font-medium text-[#3b1521] focus:border-[#9f1d45] focus:outline-none max-w-xs sm:max-w-sm"
               >
                 {customDatasets.length > 0 && (
                   <optgroup label="Custom Loaded Datasets">
@@ -555,13 +588,13 @@ export default function Phase2Workspace({
             </div>
 
             <div>
-              <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+              <label className="block text-[11px] font-semibold text-[#6e4b3d] mb-1">
                 Optimisation Mode
               </label>
               <select
                 value={mode}
                 onChange={(e) => setMode(e.target.value)}
-                className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-800 focus:border-indigo-500 focus:outline-none"
+                className="rounded-xl border border-[#dfb89e] bg-white px-3 py-2 text-xs font-medium text-[#3b1521] focus:border-[#9f1d45] focus:outline-none"
               >
                 <option value="lexicographic">Lexicographic (Minimum Disruption First)</option>
                 <option value="weighted">Weighted Objective (Single Stage)</option>
@@ -569,7 +602,7 @@ export default function Phase2Workspace({
             </div>
 
             <div>
-              <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+              <label className="block text-[11px] font-semibold text-[#6e4b3d] mb-1">
                 CP-SAT Limit (s)
               </label>
               <input
@@ -579,7 +612,7 @@ export default function Phase2Workspace({
                 step="1"
                 value={timeLimit}
                 onChange={(e) => setTimeLimit(e.target.value)}
-                className="w-20 rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs font-mono"
+                className="w-20 rounded-xl border border-[#dfb89e] bg-white px-2.5 py-2 text-xs font-mono"
               />
             </div>
 
@@ -587,7 +620,7 @@ export default function Phase2Workspace({
               type="button"
               disabled={loading}
               onClick={() => handleInitSession(selectedSourceId)}
-              className="rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-indigo-700 disabled:opacity-50 transition cursor-pointer"
+              className="rounded-xl bg-gradient-to-r from-[#9f1d45] to-[#c96228] px-4 py-2 text-xs font-semibold text-[#fffaf2] shadow-xs hover:brightness-105 disabled:opacity-50 transition cursor-pointer"
             >
               {loading && !sessionId ? 'Initialising...' : 'Load Initial Arrangement'}
             </button>
@@ -596,7 +629,7 @@ export default function Phase2Workspace({
               <button
                 type="button"
                 onClick={onOpenDatasetModal}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3.5 py-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 transition cursor-pointer"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[#e5a3ba] bg-[#fdf0f5] px-3.5 py-2 text-xs font-semibold text-[#9f1d45] hover:bg-[#fae0ea] transition cursor-pointer"
               >
                 <Upload className="h-3.5 w-3.5" /> Upload New Dataset
               </button>
@@ -608,7 +641,7 @@ export default function Phase2Workspace({
               <button
                 type="button"
                 onClick={handleExportCurrentState}
-                className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition"
+                className="inline-flex items-center gap-1 rounded-xl border border-[#e0c0aa] bg-white px-3 py-2 text-xs font-semibold text-[#5e382b] hover:bg-[#fdf2e9] transition cursor-pointer"
               >
                 <Download className="h-3.5 w-3.5" /> Export Plan
               </button>
@@ -616,7 +649,7 @@ export default function Phase2Workspace({
                 type="button"
                 disabled={loading}
                 onClick={handleReset}
-                className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition"
+                className="inline-flex items-center gap-1 rounded-xl border border-[#e0c0aa] bg-white px-3 py-2 text-xs font-semibold text-[#5e382b] hover:bg-[#fdf2e9] transition cursor-pointer"
               >
                 <RotateCcw className="h-3.5 w-3.5" /> Reset Session
               </button>
@@ -625,8 +658,8 @@ export default function Phase2Workspace({
         </div>
 
         {/* Colour Legend */}
-        <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center gap-4 text-[11px] text-slate-600">
-          <span className="font-semibold text-slate-800">Seat Legend:</span>
+        <div className="pt-3 border-t border-[#efddd0] flex flex-wrap items-center gap-4 text-[11px] text-[#6e4b3d]">
+          <span className="font-semibold text-[#4a1a28]">Seat Legend:</span>
           <span className="inline-flex items-center gap-1.5">
             <span className="h-2.5 w-2.5 rounded-full bg-emerald-500" /> Existing Retained
           </span>
@@ -637,29 +670,44 @@ export default function Phase2Workspace({
             <span className="h-2.5 w-2.5 rounded-full bg-amber-500" /> Relocated
           </span>
           <span className="inline-flex items-center gap-1">
-            <Lock className="h-3 w-3 text-slate-800" /> Locked Seat
+            <Lock className="h-3 w-3 text-[#4a1a28]" /> Locked Seat
           </span>
           <span className="inline-flex items-center gap-1.5">
             <span className="h-2.5 w-2.5 rounded border border-dashed border-slate-400 bg-slate-200" /> Unavailable Table
           </span>
         </div>
+        </div>
       </section>
 
       {error && (
-        <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-700">
+        <div className="rounded-xl border border-red-300 bg-red-50/95 px-4 py-3 text-xs text-red-800">
           <strong>Error:</strong> {error}
         </div>
       )}
 
       {!sessionId && (
-        <div className="rounded-2xl border border-slate-200/90 bg-white p-12 text-center shadow-xs space-y-3">
-          <div className="mx-auto h-12 w-12 rounded-2xl bg-indigo-50 border border-indigo-100 text-indigo-600 flex items-center justify-center">
-            <RefreshCw className="h-6 w-6" />
+        <div
+          className="jaipur-card rounded-2xl p-12 text-center space-y-3 overflow-hidden"
+          style={{
+            backgroundImage:
+              'linear-gradient(rgba(255, 250, 245, 0.85), rgba(255, 245, 240, 0.90)), url("/jaipur/08-pink-arches.jpg")',
+            backgroundSize: 'cover',
+            backgroundPosition: 'center',
+          }}
+        >
+          <div className="mx-auto h-20 w-16 jharokha-frame overflow-hidden border-2 border-[#d97706] shadow-md">
+            <img
+              src="/jaipur/02-alta-hands.jpg"
+              alt="Ceremonial Ready"
+              className="h-full w-full object-cover object-center"
+            />
           </div>
-          <h3 className="text-sm font-bold text-slate-900">Ready for Live Dynamic Reallocation</h3>
-          <p className="text-xs text-slate-500 max-w-lg mx-auto">
+          <h3 className="font-royal text-2xl font-bold text-[#7a1837]">
+            Ready for Live Royal Dynamic Reallocation
+          </h3>
+          <p className="text-xs text-[#6e4b3d] max-w-lg mx-auto">
             Choose a built-in wedding scenario (20–400 guests) or upload your own JSON/CSV dataset, then click{' '}
-            <strong className="text-indigo-700">Load Initial Arrangement</strong> to test live arrivals, locks, cancellations, and table outages.
+            <strong className="text-[#9f1d45]">Load Initial Arrangement</strong> to test live arrivals, locks, cancellations, and table outages.
           </p>
         </div>
       )}
@@ -754,8 +802,10 @@ export default function Phase2Workspace({
           )}
 
           {/* Dynamic Event Controls */}
-          <section className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xs space-y-4">
-            <h2 className="text-sm font-bold text-slate-900">Live Wedding Event Controls</h2>
+          <section className="jaipur-card rounded-2xl p-5 space-y-4">
+            <h2 className="font-royal text-xl font-bold text-[#7a1837]">
+              Live Wedding Event Controls
+            </h2>
 
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
               {/* Arrivals */}
@@ -1031,7 +1081,7 @@ export default function Phase2Workspace({
                 type="button"
                 disabled={loading}
                 onClick={handleReoptimise}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-indigo-700 disabled:opacity-50 transition cursor-pointer"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#9f1d45] to-[#c96228] px-4 py-2 text-xs font-semibold text-[#fffaf2] shadow-xs hover:brightness-105 disabled:opacity-50 transition cursor-pointer"
               >
                 <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
                 {loading ? 'Optimising...' : 'Re-optimise'}
@@ -1071,16 +1121,20 @@ export default function Phase2Workspace({
 
           {/* 7-Constraint Independent Validation + Greedy vs CP-SAT Comparison */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-            <section className="lg:col-span-5 rounded-2xl border border-slate-200/90 bg-white shadow-xs overflow-hidden">
-              <div className="border-b border-slate-200/80 px-5 py-4 bg-slate-50/50 flex items-center gap-2.5">
-                <div className="h-8 w-8 rounded-lg bg-emerald-50 border border-emerald-200/80 text-emerald-700 flex items-center justify-center shrink-0">
-                  <ShieldCheck className="h-4 w-4" />
+            <section className="lg:col-span-5 jaipur-card rounded-2xl overflow-hidden">
+              <div className="jaipur-card-header px-5 py-4 flex items-center gap-3">
+                <div className="h-9 w-9 rounded-xl overflow-hidden border border-[#e391b0] shadow-xs shrink-0">
+                  <img
+                    src="/jaipur/06-lotus-hands.jpg"
+                    alt="Lotus Harmony"
+                    className="h-full w-full object-cover object-center scale-125"
+                  />
                 </div>
                 <div>
-                  <h2 className="text-sm font-bold text-slate-900">
-                    Phase 2 Validation (7 Hard Constraints)
+                  <h2 className="font-royal text-lg font-bold text-[#7a1837]">
+                    Phase 2 Validation (Hard Constraints)
                   </h2>
-                  <p className="text-[11px] text-slate-500">
+                  <p className="text-[11px] text-[#7c5647]">
                     Commit gate verifying CP-SAT output before updating committed state
                   </p>
                 </div>
@@ -1113,22 +1167,31 @@ export default function Phase2Workspace({
               </div>
             </section>
 
-            <section className="lg:col-span-7 rounded-2xl border border-slate-200/90 bg-white shadow-xs overflow-hidden">
-              <div className="border-b border-slate-200/80 px-5 py-4 bg-slate-50/50">
-                <h2 className="text-sm font-bold text-slate-900">
-                  Phase 2 Algorithm Comparison (State-Aware Greedy vs. CP-SAT)
-                </h2>
-                <p className="text-[11px] text-slate-500 mt-0.5">
-                  Identical input, previous seating state, hard constraints, and objective definition.
-                </p>
+            <section className="lg:col-span-7 jaipur-card rounded-2xl overflow-hidden">
+              <div className="jaipur-card-header px-5 py-4 flex items-center gap-3">
+                <div className="h-9 w-7 rounded-lg overflow-hidden border border-[#e06a92] shadow-xs shrink-0">
+                  <img
+                    src="/jaipur/04-perfect-match.jpg"
+                    alt="Perfect Match Comparison"
+                    className="h-full w-full object-cover object-center"
+                  />
+                </div>
+                <div>
+                  <h2 className="font-royal text-lg font-bold text-[#7a1837]">
+                    Phase 2 Algorithm Comparison (State-Aware Greedy vs. CP-SAT)
+                  </h2>
+                  <p className="text-[11px] text-[#7c5647]">
+                    Identical input, previous seating state, hard constraints, and objective definition.
+                  </p>
+                </div>
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
-                  <thead className="bg-slate-50/80 text-slate-500 border-b border-slate-200">
+                  <thead className="bg-[#fbf1e8]/80 text-[#7c5647] border-b border-[#e5cab7]">
                     <tr>
                       <th className="px-4 py-2.5 font-semibold">Metric</th>
                       <th className="px-4 py-2.5 font-semibold font-mono">Greedy</th>
-                      <th className="px-4 py-2.5 font-semibold font-mono text-indigo-700">
+                      <th className="px-4 py-2.5 font-semibold font-mono text-[#9f1d45]">
                         CP-SAT ({mode})
                       </th>
                     </tr>

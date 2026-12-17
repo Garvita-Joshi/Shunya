@@ -1,12 +1,33 @@
 @import "tailwindcss";
 
 @layer base {
+  :root {
+    --jaipur-rose: #c93b6b;
+    --jaipur-terracotta: #a93b2d;
+    --jaipur-indigo: #1f2a68;
+    --jaipur-marigold: #d97706;
+    --jaipur-sandstone: #e6cbb5;
+    --jaipur-cream: #fffaf4;
+  }
+
   body {
     font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
-    background-color: #f8f7f4;
-    background-image: radial-gradient(rgba(79, 70, 229, 0.045) 1px, transparent 1px);
-    background-size: 24px 24px;
+    min-height: 100vh;
+    background-color: #f3e5d5;
+    /* Image 7 kept as the consistent Jaipur Jharokha & Camel background across the entire site */
+    background-image:
+      linear-gradient(
+        180deg,
+        rgba(252, 243, 233, 0.72) 0%,
+        rgba(250, 237, 224, 0.76) 50%,
+        rgba(246, 230, 214, 0.78) 100%
+      ),
+      url("/jaipur/07-jharokha-bg.jpg");
+    background-attachment: fixed;
+    background-position: center top;
+    background-size: cover;
+    background-repeat: no-repeat;
   }
 
   code, pre, .font-mono {
@@ -14,18 +35,63 @@
   }
 }
 
-/* Subtle custom scrollbars for tables and seating grids */
+.font-royal {
+  font-family: "Cormorant Garamond", Georgia, "Times New Roman", serif;
+}
+
+/* Warm frosted Jaipur parchment card allowing the Image 7 background to glow subtly around it */
+.jaipur-card {
+  background: rgba(255, 250, 245, 0.91);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid rgba(196, 146, 118, 0.42);
+  box-shadow:
+    0 10px 30px -12px rgba(105, 36, 36, 0.14),
+    0 1px 0 rgba(255, 255, 255, 0.85) inset;
+}
+
+.jaipur-card-header {
+  background: linear-gradient(
+    90deg,
+    rgba(252, 236, 228, 0.88) 0%,
+    rgba(255, 247, 237, 0.92) 55%,
+    rgba(253, 233, 240, 0.85) 100%
+  );
+  border-bottom: 1px solid rgba(196, 146, 118, 0.35);
+}
+
+/* Ornamental Jaipur Pink-City & Marigold ribbon accent */
+.jaipur-ribbon {
+  background: repeating-linear-gradient(
+    90deg,
+    #9f1d45 0px,
+    #9f1d45 14px,
+    #d97706 14px,
+    #d97706 20px,
+    #1f2a68 20px,
+    #1f2a68 34px,
+    #e05a84 34px,
+    #e05a84 40px
+  );
+}
+
+/* Subtle Rajasthani Mughal arch clip for small art medallions */
+.jharokha-frame {
+  border-radius: 50% 50% 14px 14px / 28% 28% 14px 14px;
+}
+
+/* Warm sandstone custom scrollbars */
 ::-webkit-scrollbar {
-  width: 7px;
-  height: 7px;
+  width: 8px;
+  height: 8px;
 }
 ::-webkit-scrollbar-track {
-  background: transparent;
+  background: rgba(244, 228, 212, 0.5);
 }
 ::-webkit-scrollbar-thumb {
-  background: #cbd5e1;
+  background: #cfa38a;
   border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #94a3b8;
+  background: #a96d54;
 }

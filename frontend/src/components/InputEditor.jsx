@@ -148,36 +148,45 @@ export default function InputEditor({
   const totalSeats = problem.tables.reduce((sum, t) => sum + Number(t.capacity || 0), 0)
 
   return (
-    <section className="rounded-2xl border border-slate-200/90 bg-white shadow-xs overflow-hidden">
-      {/* Header */}
-      <div className="border-b border-slate-200/80 px-5 py-4 flex flex-wrap items-center justify-between gap-3 bg-slate-50/50">
-        <div className="flex items-center gap-2.5">
+    <section className="jaipur-card rounded-2xl overflow-hidden">
+      {/* Header featuring Image 3: Royal Jaipur Elephant */}
+      <div className="jaipur-card-header px-5 py-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
           <button
             type="button"
             onClick={() => setCollapsed((c) => !c)}
-            className="h-8 w-8 rounded-lg bg-white border border-slate-200 text-slate-600 hover:bg-slate-100 flex items-center justify-center transition"
+            className="h-8 w-8 rounded-lg bg-white/90 border border-[#e0c0aa] text-[#6e4b3d] hover:bg-[#fdf2e9] flex items-center justify-center transition cursor-pointer"
             title={collapsed ? 'Expand dataset editor' : 'Collapse dataset editor'}
           >
             {collapsed ? <ChevronRight className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
           </button>
+          <div className="h-10 w-9 jharokha-frame overflow-hidden border border-[#e39ab2] shadow-xs shrink-0 bg-[#f6b8c4]">
+            <img
+              src="/jaipur/03-royal-elephant.jpg"
+              alt="Royal Jaipur Baraat Elephant"
+              className="h-full w-full object-cover object-top scale-110"
+            />
+          </div>
           <div>
-            <h2 className="text-sm font-bold text-slate-900">Dataset &amp; Input Editor</h2>
-            <p className="text-[11px] text-slate-500">
+            <h2 className="font-royal text-lg font-bold text-[#7a1837] leading-tight">
+              Baraat Guest &amp; Table Editor
+            </h2>
+            <p className="text-[11px] text-[#7c5647]">
               Edit guests, tables, and dimensions live — or upload/export JSON &amp; CSV datasets.
             </p>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="hidden sm:flex items-center gap-3 mr-2 text-xs text-slate-600 font-mono bg-white border border-slate-200 rounded-lg px-3 py-1.5">
+          <div className="hidden sm:flex items-center gap-3 mr-2 text-xs text-[#6e4b3d] font-mono bg-white/90 border border-[#e2c2ad] rounded-lg px-3 py-1.5">
             <span>
-              Guests: <strong className="text-slate-900">{problem.guests.length}</strong>
+              Guests: <strong className="text-[#3b1521]">{problem.guests.length}</strong>
             </span>
-            <span className="text-slate-300">|</span>
+            <span className="text-[#dfc2ae]">|</span>
             <span>
-              Tables: <strong className="text-slate-900">{problem.tables.length}</strong>
+              Tables: <strong className="text-[#3b1521]">{problem.tables.length}</strong>
             </span>
-            <span className="text-slate-300">|</span>
+            <span className="text-[#dfc2ae]">|</span>
             <span>
               Seats:{' '}
               <strong className={totalSeats < problem.guests.length ? 'text-red-600' : 'text-emerald-700'}>
@@ -190,7 +199,7 @@ export default function InputEditor({
             <button
               type="button"
               onClick={onOpenDatasetModal}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 transition"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#e5a3ba] bg-[#fdf0f5] px-3 py-1.5 text-xs font-semibold text-[#9f1d45] hover:bg-[#fae0ea] transition cursor-pointer"
             >
               <Upload className="h-3.5 w-3.5" /> Upload / Load Dataset
             </button>
@@ -199,7 +208,7 @@ export default function InputEditor({
           <button
             type="button"
             onClick={handleExportJson}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 transition"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#e0c0aa] bg-white/90 px-3 py-1.5 text-xs font-medium text-[#5e382b] hover:bg-[#fdf2e9] transition cursor-pointer"
             title="Download current dataset as JSON"
           >
             <Download className="h-3.5 w-3.5" /> Export JSON

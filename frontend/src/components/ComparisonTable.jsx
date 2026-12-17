@@ -1,14 +1,14 @@
-import { BarChart3, Trophy } from 'lucide-react'
+import { Trophy } from 'lucide-react'
 
 function StatusPill({ status }) {
-  if (!status || status === '—') return <span className="text-slate-400">—</span>
+  if (!status || status === '—') return <span className="text-[#a58476]">—</span>
   const styles = {
-    OPTIMAL: 'bg-emerald-100 text-emerald-800 border-emerald-200',
-    FEASIBLE: 'bg-indigo-100 text-indigo-800 border-indigo-200',
-    INFEASIBLE: 'bg-red-100 text-red-800 border-red-200',
-    FAILED: 'bg-amber-100 text-amber-800 border-amber-200',
+    OPTIMAL: 'bg-emerald-100 text-emerald-800 border-emerald-300',
+    FEASIBLE: 'bg-[#eef0fb] text-[#1f2a68] border-[#c7cdf0]',
+    INFEASIBLE: 'bg-red-100 text-red-800 border-red-300',
+    FAILED: 'bg-amber-100 text-amber-800 border-amber-300',
   }
-  const cls = styles[status] || 'bg-slate-100 text-slate-700 border-slate-200'
+  const cls = styles[status] || 'bg-[#f5e7dc] text-[#5e382b] border-[#dfbfa9]'
   return (
     <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-mono font-bold ${cls}`}>
       {status}
@@ -88,24 +88,30 @@ export default function ComparisonTable({ greedy, cpsat }) {
   ]
 
   return (
-    <section className="rounded-2xl border border-slate-200/90 bg-white shadow-xs overflow-hidden flex flex-col h-full">
-      <div className="border-b border-slate-200/80 px-5 py-4 flex flex-wrap items-center justify-between gap-3 bg-slate-50/50">
-        <div className="flex items-center gap-2.5">
-          <div className="h-8 w-8 rounded-lg bg-indigo-50 border border-indigo-200/80 text-indigo-700 flex items-center justify-center shrink-0">
-            <BarChart3 className="h-4 w-4" />
+    <section className="jaipur-card rounded-2xl overflow-hidden flex flex-col h-full">
+      <div className="jaipur-card-header px-5 py-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <div className="h-10 w-8 rounded-lg overflow-hidden border border-[#e06a92] shadow-xs shrink-0 bg-[#f8b3ca]">
+            <img
+              src="/jaipur/04-perfect-match.jpg"
+              alt="Perfect Match Comparison"
+              className="h-full w-full object-cover object-center"
+            />
           </div>
           <div>
-            <h2 className="text-sm font-bold text-slate-900">Algorithm Comparison</h2>
-            <p className="text-[11px] text-slate-500">
+            <h2 className="font-royal text-lg font-bold text-[#7a1837] leading-tight">
+              Algorithm Comparison
+            </h2>
+            <p className="text-[11px] text-[#7c5647]">
               Identical dataset &amp; objective (family split = 100, elderly without heater = 50)
             </p>
           </div>
         </div>
 
         {penaltySaved !== null && penaltySaved > 0 && (
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 border border-amber-200 px-3 py-1 text-[11px] font-semibold text-amber-900">
-            <Trophy className="h-3.5 w-3.5 text-amber-600" />
-            CP-SAT reduces penalty by {penaltySaved} pts
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-100/90 border border-amber-300 px-3 py-1 text-[11px] font-semibold text-amber-950">
+            <Trophy className="h-3.5 w-3.5 text-amber-700" />
+            CP-SAT saves {penaltySaved} pts
             {gPen > 0 ? ` (${Math.round((penaltySaved / gPen) * 100)}%)` : ''}
           </span>
         )}
@@ -113,14 +119,14 @@ export default function ComparisonTable({ greedy, cpsat }) {
 
       <div className="overflow-x-auto flex-1">
         <table className="w-full text-left text-xs">
-          <thead className="bg-slate-50/80 text-slate-500 border-b border-slate-200">
+          <thead className="bg-[#fbf1e8]/80 text-[#7c5647] border-b border-[#e5cab7]">
             <tr>
               <th className="px-5 py-2.5 font-semibold">Metric</th>
               <th className="px-5 py-2.5 font-semibold font-mono">Greedy Baseline</th>
-              <th className="px-5 py-2.5 font-semibold font-mono text-indigo-700">OR-Tools CP-SAT</th>
+              <th className="px-5 py-2.5 font-semibold font-mono text-[#9f1d45]">OR-Tools CP-SAT</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-100">
+          <tbody className="divide-y divide-[#f1e1d5]">
             {rows.map((r) => {
               const gNum = Number(r.greedy)
               const cNum = Number(r.cpsat)
@@ -132,21 +138,21 @@ export default function ComparisonTable({ greedy, cpsat }) {
               return (
                 <tr
                   key={r.label}
-                  className={`${r.emphasize ? 'bg-slate-50/60' : ''} hover:bg-indigo-50/20 transition`}
+                  className={`${r.emphasize ? 'bg-[#fdf4ec]/70' : ''} hover:bg-[#fcecf1]/40 transition`}
                 >
-                  <td className="px-5 py-2.5 text-slate-700 font-medium">{r.label}</td>
-                  <td className="px-5 py-2.5 font-mono text-slate-700">
+                  <td className="px-5 py-2.5 text-[#3e2218] font-medium">{r.label}</td>
+                  <td className="px-5 py-2.5 font-mono text-[#6e4b3d]">
                     {r.isStatus ? <StatusPill status={r.greedy} /> : r.greedy}
                   </td>
-                  <td className="px-5 py-2.5 font-mono font-semibold text-slate-950">
+                  <td className="px-5 py-2.5 font-mono font-semibold text-[#3b1521]">
                     {r.isStatus ? (
                       <StatusPill status={r.cpsat} />
                     ) : (
                       <span className={cpsatWins ? 'text-emerald-700 font-bold' : ''}>
                         {r.cpsat}
                         {cpsatWins && (
-                          <span className="ml-1.5 inline-block rounded bg-emerald-100 px-1.5 py-0.5 text-[9px] font-bold text-emerald-800 align-middle">
-                            BETTER
+                          <span className="ml-1.5 inline-block rounded bg-emerald-100 border border-emerald-200 px-1.5 py-0.5 text-[9px] font-bold text-emerald-800 align-middle">
+                            PERFECT MATCH
                           </span>
                         )}
                       </span>

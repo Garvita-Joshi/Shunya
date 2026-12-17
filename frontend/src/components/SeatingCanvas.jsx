@@ -153,28 +153,39 @@ export default function SeatingCanvas({
   const hoveredConflictSet = new Set(hoveredGuest?.conflicts || [])
 
   return (
-    <section className="rounded-2xl border border-slate-200/90 bg-white shadow-xs overflow-hidden">
+    <section className="jaipur-card rounded-2xl overflow-hidden">
       {/* Header + Controls */}
-      <div className="border-b border-slate-200/80 px-5 py-4 flex flex-wrap items-center justify-between gap-3 bg-slate-50/50">
-        <div>
-          <h2 className="text-sm font-bold text-slate-900">Seating Floor Plan &amp; Layout</h2>
-          <p className="text-[11px] text-slate-500 mt-0.5">
-            Colour-coded by family group. Hover any seat to highlight relatives and conflicts.
-          </p>
+      <div className="jaipur-card-header px-5 py-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <div className="h-10 w-10 rounded-xl overflow-hidden border border-[#e59cb6] shadow-xs shrink-0 bg-[#f9d7e4]">
+            <img
+              src="/jaipur/08-pink-arches.jpg"
+              alt="Jaipur Pink Palace Courtyard"
+              className="h-full w-full object-cover object-center"
+            />
+          </div>
+          <div>
+            <h2 className="font-royal text-xl font-bold text-[#7a1837] leading-tight">
+              Royal Darbar Seating Floor Plan
+            </h2>
+            <p className="text-[11px] text-[#7c5647] mt-0.5">
+              Colour-coded by family group. Hover any seat to highlight relatives and conflicts.
+            </p>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
           {solution && !isCpsatProvenInfeasible && !isCpsatTimeoutOrUnknown && (
-            <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-xs">
+            <div className="inline-flex rounded-lg border border-[#e2c2ad] bg-white/90 p-0.5 text-xs">
               <button
                 type="button"
                 disabled={tables.length > 60}
                 title={tables.length > 60 ? 'Floor Plan SVG is available for up to 60 tables; use Table Cards for mega weddings' : ''}
                 onClick={() => setLayoutMode('svg')}
-                className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 font-medium transition disabled:opacity-40 ${
+                className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 font-medium transition disabled:opacity-40 cursor-pointer ${
                   layoutMode === 'svg'
-                    ? 'bg-slate-900 text-white'
-                    : 'text-slate-500 hover:text-slate-900'
+                    ? 'bg-[#7a1837] text-[#fff8f0]'
+                    : 'text-[#6e4b3d] hover:text-[#7a1837]'
                 }`}
               >
                 <CircleDot className="h-3.5 w-3.5" /> Floor Plan
@@ -182,10 +193,10 @@ export default function SeatingCanvas({
               <button
                 type="button"
                 onClick={() => setLayoutMode('cards')}
-                className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 font-medium transition ${
+                className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 font-medium transition cursor-pointer ${
                   layoutMode === 'cards'
-                    ? 'bg-slate-900 text-white'
-                    : 'text-slate-500 hover:text-slate-900'
+                    ? 'bg-[#7a1837] text-[#fff8f0]'
+                    : 'text-[#6e4b3d] hover:text-[#7a1837]'
                 }`}
               >
                 <LayoutGrid className="h-3.5 w-3.5" /> Table Cards
@@ -193,15 +204,15 @@ export default function SeatingCanvas({
             </div>
           )}
 
-          <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100/80 p-0.5 text-xs">
+          <div className="inline-flex rounded-lg border border-[#e2c2ad] bg-[#f7e7da]/85 p-0.5 text-xs">
             <button
               type="button"
               disabled={!cpsat}
               onClick={() => onSelectView('cpsat')}
-              className={`rounded-md px-3 py-1 font-semibold transition ${
+              className={`rounded-md px-3 py-1 font-semibold transition cursor-pointer ${
                 activeView === 'cpsat'
-                  ? 'bg-white text-indigo-700 shadow-xs'
-                  : 'text-slate-500 hover:text-slate-800 disabled:opacity-40'
+                  ? 'bg-white text-[#9f1d45] shadow-xs'
+                  : 'text-[#6e4b3d] hover:text-[#7a1837] disabled:opacity-40'
               }`}
             >
               CP-SAT {cpsat ? `(${cpsat.status})` : ''}
@@ -210,10 +221,10 @@ export default function SeatingCanvas({
               type="button"
               disabled={!greedy}
               onClick={() => onSelectView('greedy')}
-              className={`rounded-md px-3 py-1 font-semibold transition ${
+              className={`rounded-md px-3 py-1 font-semibold transition cursor-pointer ${
                 activeView === 'greedy'
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-500 hover:text-slate-800 disabled:opacity-40'
+                  ? 'bg-white text-[#1f2a68] shadow-xs'
+                  : 'text-[#6e4b3d] hover:text-[#7a1837] disabled:opacity-40'
               }`}
             >
               Greedy {greedy ? `(${greedy.status})` : ''}
@@ -222,17 +233,31 @@ export default function SeatingCanvas({
         </div>
       </div>
 
-      {/* Empty state before running */}
+      {/* Empty state before running — framed with Image 8 Pink Palace Arches */}
       {!solution && (
-        <div className="px-6 py-16 text-center">
-          <div className="mx-auto mb-3 h-12 w-12 rounded-2xl bg-indigo-50 border border-indigo-100 flex items-center justify-center text-indigo-600">
-            <CircleDot className="h-6 w-6" />
+        <div
+          className="relative px-6 py-16 text-center overflow-hidden"
+          style={{
+            backgroundImage:
+              'linear-gradient(rgba(255, 248, 244, 0.80), rgba(255, 244, 239, 0.86)), url("/jaipur/08-pink-arches.jpg")',
+            backgroundSize: 'cover',
+            backgroundPosition: 'center',
+          }}
+        >
+          <div className="mx-auto mb-3 h-20 w-16 jharokha-frame overflow-hidden border-2 border-[#d97706] shadow-md">
+            <img
+              src="/jaipur/08-pink-arches.jpg"
+              alt="Jaipur Palace Courtyard"
+              className="h-full w-full object-cover object-center"
+            />
           </div>
-          <p className="text-sm font-semibold text-slate-800">No Seating Plan Computed Yet</p>
-          <p className="mt-1 text-xs text-slate-500 max-w-md mx-auto">
-            Click <strong className="text-indigo-700">Compare Both</strong>,{' '}
-            <strong className="text-slate-800">Run CP-SAT</strong>, or{' '}
-            <strong className="text-slate-800">Run Greedy</strong> above to generate and inspect the interactive table layout.
+          <p className="font-royal text-xl font-bold text-[#7a1837]">
+            The Pink City Courtyard Awaits Your Guests
+          </p>
+          <p className="mt-1 text-xs text-[#6b4235] max-w-md mx-auto">
+            Click <strong className="text-[#9f1d45]">Compare Both Solvers</strong>,{' '}
+            <strong className="text-[#1f2a68]">Run CP-SAT</strong>, or{' '}
+            <strong className="text-[#6b3a2c]">Run Greedy</strong> above to generate and inspect the interactive table layout.
           </p>
         </div>
       )}
@@ -345,9 +370,17 @@ export default function SeatingCanvas({
             </div>
           </div>
 
-          {/* VIEW A: TOP-DOWN FLOOR PLAN SVG */}
+          {/* VIEW A: TOP-DOWN FLOOR PLAN SVG (Soft Jaipur Pink Arches Courtyard Backdrop) */}
           {layoutMode === 'svg' ? (
-            <div className="overflow-auto p-4 bg-white max-h-[540px]">
+            <div
+              className="overflow-auto p-4 max-h-[540px]"
+              style={{
+                backgroundImage:
+                  'linear-gradient(rgba(255, 250, 247, 0.87), rgba(255, 245, 242, 0.90)), url("/jaipur/08-pink-arches.jpg")',
+                backgroundSize: 'cover',
+                backgroundPosition: 'center',
+              }}
+            >
               <svg
                 viewBox={`0 0 ${svgW} ${svgH}`}
                 className="mx-auto w-full h-auto"

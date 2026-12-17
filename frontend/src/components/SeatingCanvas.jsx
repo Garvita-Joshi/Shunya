@@ -1,6 +1,6 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { AlertTriangle, CircleDot, Flame, LayoutGrid, Accessibility } from 'lucide-react'
 
-// Subtle, muted family colour palette suitable for a minimal developer tool
 const FAMILY_PALETTE = [
   '#4f46e5', // indigo
   '#0d9488', // teal
@@ -9,11 +9,13 @@ const FAMILY_PALETTE = [
   '#d97706', // amber
   '#059669', // emerald
   '#db2777', // rose
+  '#ea580c', // orange
+  '#2563eb', // blue
   '#475569', // slate
 ]
 
 function getFamilyColor(familyId, familyOrder) {
-  if (!familyId) return '#71717a' // neutral zinc for solo guests
+  if (!familyId) return '#64748b'
   const idx = familyOrder.indexOf(familyId)
   return FAMILY_PALETTE[(idx >= 0 ? idx : 0) % FAMILY_PALETTE.length]
 }
@@ -26,10 +28,20 @@ export default function SeatingCanvas({
   onSelectView,
 }) {
   const [hoveredGuest, setHoveredGuest] = useState(null)
+  const [highlightedFamily, setHighlightedFamily] = useState(null)
 
-  const solution = activeView === 'cpsat' ? cpsat : greedy
   const tables = problem?.tables || []
   const guests = problem?.guests || []
+
+  // Auto-select Table Cards view for large weddings (> 12 tables) so everything stays crisp and legible
+  const [layoutMode, setLayoutMode] = useState(tables.length > 12 ? 'cards' : 'svg')
+  useEffect(() => {
+    setLayoutMode(tables.length > 12 ? 'cards' : 'svg')
+    setHighlightedFamily(null)
+    setHoveredGuest(null)
+  }, [problem?.name, tables.length])
+
+  const solution = activeView === 'cpsat' ? cpsat : greedy
 
   const guestMap = useMemo(() => {
     const m = new Map()
@@ -83,87 +95,125 @@ export default function SeatingCanvas({
   // SVG Layout
   const cols = Math.min(Math.max(1, tables.length), 3)
   const rows = Math.max(1, Math.ceil(tables.length / cols))
-  const cellW = 240
-  const cellH = 225
+  const cellW = 248
+  const cellH = 232
   const padX = 24
   const padY = 20
   const svgW = Math.max(540, cols * cellW + padX * 2)
   const svgH = rows * cellH + padY * 2
-  const tableR = 46
-  const seatOrbitR = 74
-  const seatR = 13
+  const tableR = 47
+  const seatOrbitR = 76
+  const seatR = 13.5
 
-  const hoveredFamily = hoveredGuest?.family_id || null
+  const activeFamilyFocus = hoveredGuest?.family_id || highlightedFamily
   const hoveredConflictSet = new Set(hoveredGuest?.conflicts || [])
 
   return (
-    <section className="rounded-lg border border-zinc-200 bg-white overflow-hidden">
-      {/* Header + Solver Switcher */}
-      <div className="border-b border-zinc-200 px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
+    <section className="rounded-2xl border border-slate-200/90 bg-white shadow-xs overflow-hidden">
+      {/* Header + Controls */}
+      <div className="border-b border-slate-200/80 px-5 py-4 flex flex-wrap items-center justify-between gap-3 bg-slate-50/50">
         <div>
-          <h2 className="text-sm font-semibold text-zinc-900">Seating Visualisation</h2>
-          <p className="text-xs text-zinc-500 mt-0.5">
-            Top-down table layout coloured by family. Hover any seat for guest details.
+          <h2 className="text-sm font-bold text-slate-900">Seating Floor Plan &amp; Layout</h2>
+          <p className="text-[11px] text-slate-500 mt-0.5">
+            Colour-coded by family group. Hover any seat to highlight relatives and conflicts.
           </p>
         </div>
 
-        <div className="inline-flex rounded-md border border-zinc-200 bg-zinc-50 p-0.5 text-xs">
-          <button
-            type="button"
-            disabled={!cpsat}
-            onClick={() => onSelectView('cpsat')}
-            className={`rounded px-3 py-1 font-medium transition ${
-              activeView === 'cpsat'
-                ? 'bg-white text-zinc-900 shadow-xs border border-zinc-200'
-                : 'text-zinc-500 hover:text-zinc-800 disabled:opacity-40'
-            }`}
-          >
-            CP-SAT {cpsat ? `(${cpsat.status})` : ''}
-          </button>
-          <button
-            type="button"
-            disabled={!greedy}
-            onClick={() => onSelectView('greedy')}
-            className={`rounded px-3 py-1 font-medium transition ${
-              activeView === 'greedy'
-                ? 'bg-white text-zinc-900 shadow-xs border border-zinc-200'
-                : 'text-zinc-500 hover:text-zinc-800 disabled:opacity-40'
-            }`}
-          >
-            Greedy {greedy ? `(${greedy.status})` : ''}
-          </button>
+        <div className="flex flex-wrap items-center gap-2.5">
+          {solution && !isCpsatProvenInfeasible && !isCpsatTimeoutOrUnknown && (
+            <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-xs">
+              <button
+                type="button"
+                onClick={() => setLayoutMode('svg')}
+                className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 font-medium transition ${
+                  layoutMode === 'svg'
+                    ? 'bg-slate-900 text-white'
+                    : 'text-slate-500 hover:text-slate-900'
+                }`}
+              >
+                <CircleDot className="h-3.5 w-3.5" /> Floor Plan
+              </button>
+              <button
+                type="button"
+                onClick={() => setLayoutMode('cards')}
+                className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 font-medium transition ${
+                  layoutMode === 'cards'
+                    ? 'bg-slate-900 text-white'
+                    : 'text-slate-500 hover:text-slate-900'
+                }`}
+              >
+                <LayoutGrid className="h-3.5 w-3.5" /> Table Cards
+              </button>
+            </div>
+          )}
+
+          <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100/80 p-0.5 text-xs">
+            <button
+              type="button"
+              disabled={!cpsat}
+              onClick={() => onSelectView('cpsat')}
+              className={`rounded-md px-3 py-1 font-semibold transition ${
+                activeView === 'cpsat'
+                  ? 'bg-white text-indigo-700 shadow-xs'
+                  : 'text-slate-500 hover:text-slate-800 disabled:opacity-40'
+              }`}
+            >
+              CP-SAT {cpsat ? `(${cpsat.status})` : ''}
+            </button>
+            <button
+              type="button"
+              disabled={!greedy}
+              onClick={() => onSelectView('greedy')}
+              className={`rounded-md px-3 py-1 font-semibold transition ${
+                activeView === 'greedy'
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-500 hover:text-slate-800 disabled:opacity-40'
+              }`}
+            >
+              Greedy {greedy ? `(${greedy.status})` : ''}
+            </button>
+          </div>
         </div>
       </div>
 
       {/* Empty state before running */}
       {!solution && (
-        <div className="px-6 py-16 text-center text-xs text-zinc-500">
-          Run <strong className="text-zinc-800">Greedy</strong>,{' '}
-          <strong className="text-zinc-800">CP-SAT</strong>, or{' '}
-          <strong className="text-zinc-800">Compare Both</strong> above to compute and inspect seating assignments.
+        <div className="px-6 py-16 text-center">
+          <div className="mx-auto mb-3 h-12 w-12 rounded-2xl bg-indigo-50 border border-indigo-100 flex items-center justify-center text-indigo-600">
+            <CircleDot className="h-6 w-6" />
+          </div>
+          <p className="text-sm font-semibold text-slate-800">No Seating Plan Computed Yet</p>
+          <p className="mt-1 text-xs text-slate-500 max-w-md mx-auto">
+            Click <strong className="text-indigo-700">Compare Both</strong>,{' '}
+            <strong className="text-slate-800">Run CP-SAT</strong>, or{' '}
+            <strong className="text-slate-800">Run Greedy</strong> above to generate and inspect the interactive table layout.
+          </p>
         </div>
       )}
 
-      {/* CP-SAT Proven Infeasible — do NOT render fake arrangement */}
+      {/* CP-SAT Proven Infeasible */}
       {isCpsatProvenInfeasible && (
         <div className="p-5">
-          <div className="rounded-md border border-red-200 bg-red-50/70 p-4">
-            <div className="text-xs font-semibold uppercase tracking-wide text-red-700">
-              CP-SAT Status: INFEASIBLE (Proven)
+          <div className="rounded-xl border border-red-200 bg-red-50/70 p-4 flex items-start gap-3">
+            <AlertTriangle className="h-5 w-5 text-red-600 shrink-0 mt-0.5" />
+            <div>
+              <div className="text-xs font-bold uppercase tracking-wide text-red-700">
+                CP-SAT Status: INFEASIBLE (Mathematically Proven)
+              </div>
+              <p className="mt-1 text-sm text-slate-800">
+                No valid seating arrangement exists that satisfies all hard constraints simultaneously. No arrangement is generated.
+              </p>
+              {solution.diagnostics?.length > 0 && (
+                <ul className="mt-2.5 space-y-1 text-xs text-slate-700 list-disc pl-4">
+                  {solution.diagnostics.map((d, i) => (
+                    <li key={i}>
+                      <span className="font-mono font-semibold text-red-700">[{d.code}]</span>{' '}
+                      {d.message} <span className="text-slate-600">{d.suggestion}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
-            <p className="mt-1 text-sm text-zinc-800">
-              No valid seating arrangement exists that satisfies all hard constraints simultaneously. No arrangement is generated.
-            </p>
-            {solution.diagnostics?.length > 0 && (
-              <ul className="mt-2.5 space-y-1 text-xs text-zinc-700 list-disc pl-4">
-                {solution.diagnostics.map((d, i) => (
-                  <li key={i}>
-                    <span className="font-mono font-medium text-red-700">[{d.code}]</span>{' '}
-                    {d.message} <span className="text-zinc-600">{d.suggestion}</span>
-                  </li>
-                ))}
-              </ul>
-            )}
           </div>
         </div>
       )}
@@ -171,15 +221,15 @@ export default function SeatingCanvas({
       {/* CP-SAT Timeout / Unknown Status */}
       {isCpsatTimeoutOrUnknown && (
         <div className="p-5">
-          <div className="rounded-md border border-amber-200 bg-amber-50/70 p-4">
-            <div className="text-xs font-semibold uppercase tracking-wide text-amber-800">
+          <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-4">
+            <div className="text-xs font-bold uppercase tracking-wide text-amber-800">
               CP-SAT Status: {solution.status} (Not Proven Infeasible)
             </div>
-            <p className="mt-1 text-sm text-zinc-800">
+            <p className="mt-1 text-sm text-slate-800">
               The solver stopped without finding a solution or proving infeasibility (e.g., time limit reached).
             </p>
             {solution.diagnostics?.map((d, i) => (
-              <p key={i} className="mt-1 text-xs text-zinc-600">
+              <p key={i} className="mt-1 text-xs text-slate-600">
                 {d.message} {d.suggestion}
               </p>
             ))}
@@ -187,258 +237,419 @@ export default function SeatingCanvas({
         </div>
       )}
 
-      {/* Greedy Failed Notice — explicitly distinguishes heuristic failure from infeasibility proof */}
+      {/* Greedy Failed Notice */}
       {isGreedyFailed && (
         <div className="px-5 pt-4">
-          <div className="rounded-md border border-amber-200 bg-amber-50/70 px-4 py-3 text-xs text-zinc-800">
-            <span className="font-semibold text-amber-900">
+          <div className="rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-3 text-xs text-slate-800">
+            <span className="font-bold text-amber-900">
               Greedy Status: {solution.status} — Not proof of infeasibility.
             </span>{' '}
             {solution.diagnostics?.[0]?.message ||
               'Greedy could not place all guests under its sequential ordering.'}{' '}
-            Run CP-SAT to determine whether a valid solution exists.
+            Switch to or run CP-SAT to verify whether a valid seating plan exists.
           </div>
         </div>
       )}
 
-      {/* Top-down SVG Seating Arrangement (hidden if CP-SAT proved infeasible or timed out without assignments) */}
+      {/* Active Visualisation */}
       {solution && !isCpsatProvenInfeasible && !isCpsatTimeoutOrUnknown && (
         <>
-          <div className="px-5 py-2.5 border-b border-zinc-100 bg-zinc-50/60 flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-600">
+          {/* Legend + Interactive Family Filter */}
+          <div className="px-5 py-2.5 border-b border-slate-100 bg-slate-50/60 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600">
             <div className="flex flex-wrap items-center gap-3">
-              <span>Circle colour = Family group</span>
               <span className="inline-flex items-center gap-1">
-                <span className="inline-block h-2.5 w-2.5 rounded-full border-2 border-zinc-900 bg-white" />
+                <span className="inline-block h-2.5 w-2.5 rounded-full border-2 border-slate-900 bg-white" />
                 Double ring = Wheelchair
               </span>
               <span className="inline-flex items-center gap-1">
-                <span className="font-mono font-semibold text-zinc-800">E</span> = Elderly
+                <span className="font-mono font-bold text-slate-800">E</span> = Elderly
               </span>
               <span className="inline-flex items-center gap-1">
-                <span className="font-mono font-semibold text-zinc-800">W</span> = Wheelchair
+                <span className="font-mono font-bold text-slate-800">W</span> = Wheelchair
               </span>
+              {familyOrder.length > 0 && familyOrder.length <= 10 && (
+                <div className="flex flex-wrap items-center gap-1.5 pl-2 border-l border-slate-200">
+                  {familyOrder.map((fid) => {
+                    const color = getFamilyColor(fid, familyOrder)
+                    const active = highlightedFamily === fid
+                    return (
+                      <button
+                        key={fid}
+                        type="button"
+                        onClick={() => setHighlightedFamily(active ? null : fid)}
+                        className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-mono text-[10px] font-semibold border transition ${
+                          active
+                            ? 'bg-slate-900 text-white border-slate-900'
+                            : 'bg-white text-slate-700 border-slate-200 hover:border-slate-400'
+                        }`}
+                      >
+                        <span
+                          className="h-2 w-2 rounded-full"
+                          style={{ backgroundColor: color }}
+                        />
+                        {fid}
+                      </button>
+                    )
+                  })}
+                </div>
+              )}
             </div>
-            <div className="font-mono text-zinc-500">
-              Allocated: {solution.allocated_count}/{guests.length}
+            <div className="font-mono text-slate-500">
+              Allocated: <strong className="text-slate-900">{solution.allocated_count}</strong>/{guests.length}
             </div>
           </div>
 
-          <div className="overflow-x-auto p-4 bg-white">
-            <svg
-              viewBox={`0 0 ${svgW} ${svgH}`}
-              className="mx-auto w-full h-auto"
-              style={{ maxHeight: '460px' }}
-            >
-              {tables.map((table, idx) => {
-                const col = idx % cols
-                const row = Math.floor(idx / cols)
-                const cx = padX + col * cellW + cellW / 2
-                const cy = padY + row * cellH + cellH / 2
-                const seated = guestsByTable.get(table.id) || []
-                const slots = Math.max(table.capacity, seated.length)
-                const overCap = seated.length > table.capacity
+          {/* VIEW A: TOP-DOWN FLOOR PLAN SVG */}
+          {layoutMode === 'svg' ? (
+            <div className="overflow-auto p-4 bg-white max-h-[540px]">
+              <svg
+                viewBox={`0 0 ${svgW} ${svgH}`}
+                className="mx-auto w-full h-auto"
+                style={{ minWidth: cols > 1 ? '540px' : '320px' }}
+              >
+                {tables.map((table, idx) => {
+                  const col = idx % cols
+                  const row = Math.floor(idx / cols)
+                  const cx = padX + col * cellW + cellW / 2
+                  const cy = padY + row * cellH + cellH / 2
+                  const seated = guestsByTable.get(table.id) || []
+                  const usedSpace = seated.reduce((sum, g) => sum + Math.max(1, Number(g.space_required || 1)), 0)
+                  const slots = Math.max(table.capacity, seated.length)
+                  const overCap = usedSpace > table.capacity
 
-                return (
-                  <g key={table.id} transform={`translate(${cx}, ${cy})`}>
-                    {/* Table Surface */}
-                    <circle
-                      r={tableR}
-                      fill={overCap ? '#fef2f2' : '#fafafa'}
-                      stroke={
-                        overCap
-                          ? '#dc2626'
-                          : table.accessible
-                            ? '#4f46e5'
-                            : '#d4d4d8'
-                      }
-                      strokeWidth={table.accessible ? '2' : '1.5'}
-                      strokeDasharray={table.accessible ? '4 2' : undefined}
-                    />
+                  return (
+                    <g key={table.id} transform={`translate(${cx}, ${cy})`}>
+                      {/* Subtle Table Halo */}
+                      <circle
+                        r={tableR + 4}
+                        fill="none"
+                        stroke={table.near_heater ? 'rgba(245, 158, 11, 0.25)' : 'transparent'}
+                        strokeWidth="6"
+                      />
+                      {/* Table Surface */}
+                      <circle
+                        r={tableR}
+                        fill={overCap ? '#fef2f2' : '#f8fafc'}
+                        stroke={
+                          overCap
+                            ? '#dc2626'
+                            : table.accessible
+                              ? '#4f46e5'
+                              : '#cbd5e1'
+                        }
+                        strokeWidth={table.accessible ? '2.2' : '1.5'}
+                        strokeDasharray={table.accessible ? '5 2.5' : undefined}
+                      />
 
-                    {/* Table ID & Occupancy */}
-                    <text
-                      y="-10"
-                      textAnchor="middle"
-                      fontSize="13"
-                      fontWeight="600"
-                      fill="#18181b"
-                    >
-                      Table {table.id}
-                    </text>
-                    <text
-                      y="6"
-                      textAnchor="middle"
-                      fontSize="11"
-                      fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace"
-                      fill={overCap ? '#dc2626' : '#52525b'}
-                    >
-                      {seated.length}/{table.capacity}
-                    </text>
-                    <text
-                      y="21"
-                      textAnchor="middle"
-                      fontSize="9"
-                      fill="#71717a"
-                    >
-                      {[
-                        table.near_heater ? 'Heater' : null,
-                        table.accessible ? 'Accessible' : null,
-                      ]
-                        .filter(Boolean)
-                        .join(' · ') || 'Standard'}
-                    </text>
+                      {/* Table ID & Occupancy */}
+                      <text
+                        y="-10"
+                        textAnchor="middle"
+                        fontSize="13"
+                        fontWeight="700"
+                        fill="#0f172a"
+                      >
+                        Table {table.id}
+                      </text>
+                      <text
+                        y="6"
+                        textAnchor="middle"
+                        fontSize="11"
+                        fontFamily="JetBrains Mono, ui-monospace, monospace"
+                        fill={overCap ? '#dc2626' : '#475569'}
+                      >
+                        {usedSpace}/{table.capacity}
+                      </text>
+                      <text
+                        y="21"
+                        textAnchor="middle"
+                        fontSize="9"
+                        fontWeight="500"
+                        fill="#64748b"
+                      >
+                        {[
+                          table.near_heater ? 'Heater' : null,
+                          table.accessible ? 'Accessible' : null,
+                        ]
+                          .filter(Boolean)
+                          .join(' · ') || 'Standard'}
+                      </text>
 
-                    {/* Seats around circumference */}
-                    {Array.from({ length: slots }).map((_, seatIdx) => {
-                      const angle =
-                        (2 * Math.PI * seatIdx) / Math.max(1, slots) - Math.PI / 2
-                      const sx = Math.cos(angle) * seatOrbitR
-                      const sy = Math.sin(angle) * seatOrbitR
-                      const guest = seated[seatIdx] || null
+                      {/* Seats around circumference */}
+                      {Array.from({ length: slots }).map((_, seatIdx) => {
+                        const angle =
+                          (2 * Math.PI * seatIdx) / Math.max(1, slots) - Math.PI / 2
+                        const sx = Math.cos(angle) * seatOrbitR
+                        const sy = Math.sin(angle) * seatOrbitR
+                        const guest = seated[seatIdx] || null
 
-                      const isSameFamily =
-                        guest && hoveredFamily && guest.family_id === hoveredFamily
-                      const isConflict =
-                        guest &&
-                        hoveredGuest &&
-                        (hoveredConflictSet.has(guest.id) ||
-                          (guest.conflicts || []).includes(hoveredGuest.id))
+                        const isSameFamily =
+                          guest && activeFamilyFocus && guest.family_id === activeFamilyFocus
+                        const isDimmed =
+                          guest && activeFamilyFocus && guest.family_id !== activeFamilyFocus
+                        const isConflict =
+                          guest &&
+                          hoveredGuest &&
+                          (hoveredConflictSet.has(guest.id) ||
+                            (guest.conflicts || []).includes(hoveredGuest.id))
 
-                      const fill = guest
-                        ? getFamilyColor(guest.family_id, familyOrder)
-                        : '#f4f4f5'
+                        const fill = guest
+                          ? getFamilyColor(guest.family_id, familyOrder)
+                          : '#f1f5f9'
 
-                      const badge = guest
-                        ? `${guest.wheelchair ? 'W' : ''}${guest.elderly ? 'E' : ''}` ||
-                          (guest.family_id ? guest.family_id.replace('F0', 'F') : String(guest.id % 100))
-                        : ''
+                        const badge = guest
+                          ? `${guest.wheelchair ? 'W' : ''}${guest.elderly ? 'E' : ''}` ||
+                            (guest.family_id
+                              ? guest.family_id.replace('F0', 'F')
+                              : String(guest.id % 100))
+                          : ''
 
-                      return (
-                        <g
-                          key={seatIdx}
-                          transform={`translate(${sx}, ${sy})`}
-                          className={guest ? 'cursor-pointer' : ''}
-                          onMouseEnter={() =>
-                            guest && setHoveredGuest({ ...guest, tableId: table.id })
-                          }
-                          onMouseLeave={() => setHoveredGuest(null)}
-                        >
-                          {isSameFamily && (
+                        return (
+                          <g
+                            key={seatIdx}
+                            transform={`translate(${sx}, ${sy})`}
+                            className={guest ? 'cursor-pointer' : ''}
+                            style={{ opacity: isDimmed && !isConflict ? 0.35 : 1 }}
+                            onMouseEnter={() =>
+                              guest && setHoveredGuest({ ...guest, tableId: table.id })
+                            }
+                            onMouseLeave={() => setHoveredGuest(null)}
+                          >
+                            {isSameFamily && (
+                              <circle
+                                r={seatR + 4.5}
+                                fill="none"
+                                stroke="#4f46e5"
+                                strokeWidth="2.2"
+                              />
+                            )}
+                            {isConflict && (
+                              <circle
+                                r={seatR + 4.5}
+                                fill="rgba(220, 38, 38, 0.16)"
+                                stroke="#dc2626"
+                                strokeWidth="2.2"
+                              />
+                            )}
+                            {guest?.wheelchair && (
+                              <circle
+                                r={seatR + 2}
+                                fill="none"
+                                stroke="#0f172a"
+                                strokeWidth="1.6"
+                              />
+                            )}
                             <circle
-                              r={seatR + 4}
-                              fill="none"
-                              stroke="#4f46e5"
-                              strokeWidth="2"
-                            />
-                          )}
-                          {isConflict && (
-                            <circle
-                              r={seatR + 4}
-                              fill="rgba(220, 38, 38, 0.14)"
-                              stroke="#dc2626"
-                              strokeWidth="2"
-                            />
-                          )}
-                          {guest?.wheelchair && (
-                            <circle
-                              r={seatR + 2}
-                              fill="none"
-                              stroke="#18181b"
+                              r={seatR}
+                              fill={fill}
+                              stroke={guest ? '#ffffff' : '#cbd5e1'}
                               strokeWidth="1.5"
+                              strokeDasharray={!guest ? '2 2' : undefined}
                             />
-                          )}
-                          <circle
-                            r={seatR}
-                            fill={fill}
-                            stroke={guest ? '#ffffff' : '#d4d4d8'}
-                            strokeWidth="1.5"
-                            strokeDasharray={!guest ? '2 2' : undefined}
-                          />
-                          {guest && (
-                            <text
-                              y="3.5"
-                              textAnchor="middle"
-                              fontSize="8.5"
-                              fontWeight="600"
-                              fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace"
-                              fill="#ffffff"
-                              pointerEvents="none"
-                            >
-                              {badge}
-                            </text>
-                          )}
-                        </g>
-                      )
-                    })}
-                  </g>
+                            {guest && (
+                              <text
+                                y="3.5"
+                                textAnchor="middle"
+                                fontSize="8.5"
+                                fontWeight="700"
+                                fontFamily="JetBrains Mono, ui-monospace, monospace"
+                                fill="#ffffff"
+                                pointerEvents="none"
+                              >
+                                {badge}
+                              </text>
+                            )}
+                          </g>
+                        )
+                      })}
+                    </g>
+                  )
+                })}
+              </svg>
+            </div>
+          ) : (
+            /* VIEW B: TABLE CARDS GRID (great for large weddings too!) */
+            <div className="p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3 max-h-[520px] overflow-y-auto bg-slate-50/40">
+              {tables.map((table) => {
+                const seated = guestsByTable.get(table.id) || []
+                const usedSpace = seated.reduce((sum, g) => sum + Math.max(1, Number(g.space_required || 1)), 0)
+                const overCap = usedSpace > table.capacity
+                const pct =
+                  table.capacity > 0 ? Math.min(100, Math.round((usedSpace / table.capacity) * 100)) : 0
+                return (
+                  <div
+                    key={table.id}
+                    className={`rounded-xl border p-3.5 bg-white shadow-2xs transition ${
+                      overCap
+                        ? 'border-red-300 bg-red-50/30'
+                        : table.accessible
+                          ? 'border-indigo-200'
+                          : 'border-slate-200'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2 mb-2">
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-mono text-xs font-bold text-slate-900">
+                          Table {table.id}
+                        </span>
+                        {table.near_heater && (
+                          <span
+                            title="Near Heater"
+                            className="inline-flex items-center rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800"
+                          >
+                            <Flame className="h-2.5 w-2.5 mr-0.5" /> Heater
+                          </span>
+                        )}
+                        {table.accessible && (
+                          <span
+                            title="Wheelchair Accessible"
+                            className="inline-flex items-center rounded bg-indigo-100 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-800"
+                          >
+                            <Accessibility className="h-2.5 w-2.5 mr-0.5" /> Access
+                          </span>
+                        )}
+                      </div>
+                      <span
+                        className={`font-mono text-[11px] font-semibold ${
+                          overCap ? 'text-red-600' : 'text-slate-500'
+                        }`}
+                        title={`${seated.length} guests using ${usedSpace}/${table.capacity} physical seat-units`}
+                      >
+                        {usedSpace}/{table.capacity}
+                      </span>
+                    </div>
+
+                    <div className="h-1 w-full rounded-full bg-slate-100 overflow-hidden mb-2.5">
+                      <div
+                        className={`h-full rounded-full ${overCap ? 'bg-red-500' : 'bg-indigo-500'}`}
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
+
+                    <div className="flex flex-wrap gap-1.5">
+                      {seated.map((g) => {
+                        const color = getFamilyColor(g.family_id, familyOrder)
+                        const isDimmed =
+                          activeFamilyFocus && g.family_id !== activeFamilyFocus
+                        const isConflict =
+                          hoveredGuest &&
+                          (hoveredConflictSet.has(g.id) ||
+                            (g.conflicts || []).includes(hoveredGuest.id))
+                        return (
+                          <button
+                            key={g.id}
+                            type="button"
+                            onMouseEnter={() => setHoveredGuest({ ...g, tableId: table.id })}
+                            onMouseLeave={() => setHoveredGuest(null)}
+                            style={{
+                              borderColor: isConflict ? '#dc2626' : color,
+                              opacity: isDimmed && !isConflict ? 0.35 : 1,
+                            }}
+                            className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium bg-white text-slate-800 hover:shadow-xs transition ${
+                              isConflict ? 'ring-2 ring-red-400 bg-red-50' : ''
+                            }`}
+                          >
+                            <span
+                              className="h-2 w-2 rounded-full shrink-0"
+                              style={{ backgroundColor: color }}
+                            />
+                            <span className="truncate max-w-[110px]">{g.name}</span>
+                            {g.wheelchair && (
+                              <span className="rounded bg-slate-900 px-1 text-[9px] font-bold text-white">
+                                W
+                              </span>
+                            )}
+                            {g.elderly && (
+                              <span className="rounded bg-amber-100 px-1 text-[9px] font-bold text-amber-800">
+                                E
+                              </span>
+                            )}
+                          </button>
+                        )
+                      })}
+                      {seated.length === 0 && (
+                        <span className="text-[11px] text-slate-400 italic">No guests assigned</span>
+                      )}
+                    </div>
+                  </div>
                 )
               })}
-            </svg>
-          </div>
+            </div>
+          )}
 
           {/* Hover Detail Bar */}
-          <div className="min-h-[38px] border-t border-zinc-100 bg-zinc-50/70 px-5 py-2 text-xs flex flex-wrap items-center justify-between gap-2">
+          <div className="min-h-[42px] border-t border-slate-100 bg-slate-50/80 px-5 py-2 text-xs flex flex-wrap items-center justify-between gap-2">
             {hoveredGuest ? (
               <>
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-mono text-zinc-500">#{hoveredGuest.id}</span>
-                  <span className="font-semibold text-zinc-900">{hoveredGuest.name}</span>
-                  <span className="rounded bg-zinc-200/80 px-1.5 py-0.5 font-mono text-[11px] text-zinc-700">
+                  <span className="font-mono text-slate-500">#{hoveredGuest.id}</span>
+                  <span className="font-bold text-slate-900">{hoveredGuest.name}</span>
+                  <span className="rounded-md bg-slate-200/80 px-2 py-0.5 font-mono text-[11px] font-semibold text-slate-800">
                     Table {hoveredGuest.tableId}
                   </span>
                   {hoveredGuest.family_id && (
-                    <span className="rounded bg-indigo-50 border border-indigo-200 px-1.5 py-0.5 font-mono text-[11px] text-indigo-700">
+                    <span className="rounded-md bg-indigo-50 border border-indigo-200 px-2 py-0.5 font-mono text-[11px] font-semibold text-indigo-700">
                       Family {hoveredGuest.family_id}
                     </span>
                   )}
-                  {hoveredGuest.elderly && (
-                    <span className="rounded bg-zinc-100 border border-zinc-200 px-1.5 py-0.5 text-[11px] text-zinc-700">
+                  {hoveredGuest.grandparent && (
+                    <span className="rounded-md bg-rose-50 border border-rose-200 px-2 py-0.5 text-[11px] font-semibold text-rose-800">
+                      Grandparent (guaranteed warm &amp; draught-free)
+                    </span>
+                  )}
+                  {hoveredGuest.elderly && !hoveredGuest.grandparent && (
+                    <span className="rounded-md bg-amber-50 border border-amber-200 px-2 py-0.5 text-[11px] font-medium text-amber-800">
                       Elderly (prefers heater)
                     </span>
                   )}
                   {hoveredGuest.wheelchair && (
-                    <span className="rounded bg-zinc-900 px-1.5 py-0.5 text-[11px] text-white">
-                      Wheelchair (requires accessible)
+                    <span className="rounded-md bg-slate-900 px-2 py-0.5 text-[11px] font-medium text-white">
+                      Wheelchair ({hoveredGuest.space_required || 1} seat-units, accessible required)
+                    </span>
+                  )}
+                  {hoveredGuest.prefers_warm && (
+                    <span className="rounded-md bg-orange-50 border border-orange-200 px-2 py-0.5 text-[11px] font-medium text-orange-800">
+                      Prefers warm table
                     </span>
                   )}
                 </div>
                 {hoveredGuest.conflicts?.length > 0 && (
-                  <span className="font-mono text-[11px] text-red-600">
+                  <span className="font-mono text-[11px] font-semibold text-red-600">
                     Conflicts: {hoveredGuest.conflicts.map((c) => `#${c}`).join(', ')}
                   </span>
                 )}
               </>
             ) : (
-              <span className="text-zinc-500">
-                Hover over a guest circle to view name, family highlight, and conflict pairs.
+              <span className="text-slate-500">
+                Hover over any seat to view guest details, highlight their family group, and spot conflicts.
               </span>
             )}
           </div>
         </>
       )}
 
-      {/* Unallocated Guests Panel (shown whenever any guest is unallocated) */}
+      {/* Unallocated Guests Panel */}
       {solution && unallocatedGuests.length > 0 && (
-        <div className="border-t border-zinc-200 bg-zinc-50 px-5 py-3.5">
-          <div className="text-xs font-semibold text-zinc-900 mb-2">
+        <div className="border-t border-slate-200 bg-red-50/40 px-5 py-3.5">
+          <div className="text-xs font-bold text-red-900 mb-2">
             Unallocated Guests ({unallocatedGuests.length})
           </div>
           <div className="flex flex-wrap gap-1.5">
             {unallocatedGuests.map((g) => (
               <span
                 key={g.id}
-                className="inline-flex items-center gap-1.5 rounded-md border border-red-200 bg-white px-2.5 py-1 text-xs text-zinc-800"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-white px-2.5 py-1 text-xs text-slate-800"
               >
-                <span className="font-mono text-zinc-500">#{g.id}</span>
+                <span className="font-mono text-slate-500">#{g.id}</span>
                 <span className="font-medium">{g.name}</span>
                 {g.family_id && (
-                  <span className="font-mono text-[10px] text-zinc-500">({g.family_id})</span>
+                  <span className="font-mono text-[10px] text-slate-500">({g.family_id})</span>
                 )}
                 {g.wheelchair && (
-                  <span className="rounded bg-zinc-900 px-1 text-[10px] text-white">W</span>
+                  <span className="rounded bg-slate-900 px-1 text-[10px] text-white">W</span>
                 )}
                 {g.elderly && (
-                  <span className="rounded bg-zinc-200 px-1 text-[10px] text-zinc-700">E</span>
+                  <span className="rounded bg-amber-100 px-1 text-[10px] text-amber-800">E</span>
                 )}
               </span>
             ))}

@@ -16,10 +16,14 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT_DIR / "src"))
 
 from shaadi_solver import (  # noqa: E402
+    PHASE2_DEFAULT_WEIGHTS,
+    ReallocationEvent,
+    ReallocationService,
     SeatingProblem,
     SeatingSolution,
     solve_cpsat,
     solve_greedy,
+    validate_and_diagnose,
     validate_hard_constraints,
 )
 from shaadi_solver.generator import (  # noqa: E402
@@ -248,6 +252,256 @@ def phase1_compare(req: CompareRequest) -> dict[str, Any]:
         "greedy": _serialize_phase1_result(problem, greedy_sol),
         "cpsat": _serialize_phase1_result(problem, cpsat_sol),
     }
+
+
+# ---------------------------------------------------------------------------
+# Phase 2 Dynamic Reallocation Endpoints (Session + Idempotent Events + Rollback)
+# ---------------------------------------------------------------------------
+
+reallocation_service = ReallocationService()
+
+
+class Phase2InitRequest(BaseModel):
+    scenario_id: Optional[str] = None
+    problem: Optional[dict[str, Any]] = None
+    mode: str = Field(default="lexicographic", pattern="^(weighted|lexicographic)$")
+    time_limit_seconds: float = Field(default=10.0, ge=0.5, le=60.0)
+
+
+class Phase2EventRequest(BaseModel):
+    event_id: Optional[str] = None
+    event_type: str
+    payload: dict[str, Any] = Field(default_factory=dict)
+    mode: str = Field(default="lexicographic", pattern="^(weighted|lexicographic)$")
+    time_limit_seconds: float = Field(default=10.0, ge=0.5, le=60.0)
+
+
+class Phase2ResetRequest(BaseModel):
+    mode: str = Field(default="lexicographic", pattern="^(weighted|lexicographic)$")
+    time_limit_seconds: float = Field(default=10.0, ge=0.5, le=60.0)
+
+
+class GenerateDatasetRequest(BaseModel):
+    name: str = Field(default="", max_length=120)
+    num_guests: int = Field(default=30, ge=2, le=500)
+    num_tables: int = Field(default=4, ge=1, le=60)
+    table_capacity: int = Field(default=10, ge=2, le=30)
+    seed: int = Field(default=42, ge=0, le=999999)
+
+
+class ValidateDatasetRequest(BaseModel):
+    problem: dict[str, Any]
+
+
+def _summarize_problem(problem: SeatingProblem) -> dict[str, Any]:
+    active = problem.active_guests()
+    avail_tables = problem.available_tables()
+    return {
+        "name": problem.name or "Custom Dataset",
+        "guest_count": len(problem.guests),
+        "active_guest_count": len(active),
+        "table_count": len(problem.tables),
+        "available_table_count": len(avail_tables),
+        "total_seats": sum(max(0, t.capacity) for t in avail_tables),
+        "accessible_seats": sum(max(0, t.capacity) for t in avail_tables if t.accessible),
+        "heater_seats": sum(max(0, t.capacity) for t in avail_tables if t.near_heater),
+        "family_count": len(problem.families()),
+        "elderly_count": sum(1 for g in active if g.elderly),
+        "wheelchair_count": sum(1 for g in active if g.wheelchair),
+        "conflict_pairs": len(problem.symmetric_conflicts()),
+    }
+
+
+@app.post("/api/datasets/generate")
+def generate_custom_dataset(req: GenerateDatasetRequest) -> dict[str, Any]:
+    problem = generate_wedding_scenario(
+        num_guests=req.num_guests,
+        num_tables=req.num_tables,
+        table_capacity=req.table_capacity,
+        seed=req.seed,
+        name=req.name.strip()
+        or f"Generated Shaadi ({req.num_guests} guests, {req.num_tables}×{req.table_capacity})",
+    )
+    diagnostics = validate_and_diagnose(problem)
+    return {
+        "problem": problem.to_dict(),
+        "summary": _summarize_problem(problem),
+        "diagnostics": [
+            {"code": d.code, "message": d.message, "suggestion": d.suggestion}
+            for d in diagnostics
+        ],
+    }
+
+
+@app.post("/api/datasets/validate")
+def validate_custom_dataset(req: ValidateDatasetRequest) -> dict[str, Any]:
+    raw = req.problem
+    if not isinstance(raw, dict):
+        raise HTTPException(status_code=400, detail="Dataset must be a JSON object.")
+    if not isinstance(raw.get("guests"), list) or len(raw["guests"]) == 0:
+        raise HTTPException(
+            status_code=400, detail="Dataset must contain a non-empty 'guests' array."
+        )
+    if not isinstance(raw.get("tables"), list) or len(raw["tables"]) == 0:
+        raise HTTPException(
+            status_code=400, detail="Dataset must contain a non-empty 'tables' array."
+        )
+    try:
+        problem = SeatingProblem.from_dict(raw)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Invalid dataset format: {exc}") from exc
+
+    diagnostics = validate_and_diagnose(problem)
+    return {
+        "problem": problem.to_dict(),
+        "summary": _summarize_problem(problem),
+        "diagnostics": [
+            {"code": d.code, "message": d.message, "suggestion": d.suggestion}
+            for d in diagnostics
+        ],
+    }
+
+
+def _load_phase2_scenarios() -> list[dict[str, Any]]:
+    s20 = generate_wedding_scenario(
+        num_guests=20,
+        num_tables=3,
+        table_capacity=8,
+        seed=202,
+        name="Phase 2 — Small Wedding (20 guests, 3×8 tables)",
+    )
+    s50 = generate_wedding_scenario(
+        num_guests=50,
+        num_tables=6,
+        table_capacity=10,
+        seed=505,
+        name="Phase 2 — Medium Wedding (50 guests, 6×10 tables)",
+    )
+    s100 = generate_wedding_scenario(
+        num_guests=100,
+        num_tables=11,
+        table_capacity=10,
+        seed=1001,
+        name="Phase 2 — Large Wedding (100 guests, 11×10 tables)",
+    )
+    s400 = generate_wedding_scenario(
+        num_guests=400,
+        num_tables=44,
+        table_capacity=10,
+        seed=4004,
+        name="Phase 2 — Grand Wedding Scale (400 guests, 44×10 tables)",
+    )
+    return [
+        {
+            "id": "p2_small_20",
+            "title": "Small Wedding — 20 guests, 3 tables (8 seats each)",
+            "description": "Fast interactive testing of arrivals, locks, cancellations, and offline tables.",
+            "guests": 20,
+            "tables": 3,
+            "seats": 24,
+            "problem": s20.to_dict(),
+        },
+        {
+            "id": "p2_medium_50",
+            "title": "Medium Wedding — 50 guests, 6 tables (10 seats each)",
+            "description": "10 free buffer seats for testing +1/+5 arrivals and table outages.",
+            "guests": 50,
+            "tables": 6,
+            "seats": 60,
+            "problem": s50.to_dict(),
+        },
+        {
+            "id": "p2_large_100",
+            "title": "Large Wedding — 100 guests, 11 tables (10 seats each)",
+            "description": "100 guests across 11 tables to compare Greedy vs CP-SAT movement.",
+            "guests": 100,
+            "tables": 11,
+            "seats": 110,
+            "problem": s100.to_dict(),
+        },
+        {
+            "id": "p2_grand_400",
+            "title": "Grand Wedding — 400 guests, 44 tables (10 seats each)",
+            "description": "Hackathon target scale: 400 guests, 440 seats (40 free buffer seats).",
+            "guests": 400,
+            "tables": 44,
+            "seats": 440,
+            "problem": s400.to_dict(),
+        },
+    ]
+
+
+@app.get("/api/phase2/scenarios")
+def get_phase2_scenarios() -> dict[str, Any]:
+    return {
+        "default_weights": {
+            "family_split": PHASE2_DEFAULT_WEIGHTS.family_split,
+            "elderly_no_heater": PHASE2_DEFAULT_WEIGHTS.elderly_no_heater,
+            "guest_movement": PHASE2_DEFAULT_WEIGHTS.guest_movement,
+        },
+        "scenarios": _load_phase2_scenarios(),
+    }
+
+
+@app.post("/api/phase2/session/init")
+def init_phase2_session(req: Phase2InitRequest) -> dict[str, Any]:
+    if req.problem is not None:
+        problem = SeatingProblem.from_dict(req.problem)
+    elif req.scenario_id is not None:
+        scenarios = {s["id"]: s["problem"] for s in _load_phase2_scenarios()}
+        if req.scenario_id not in scenarios:
+            raise HTTPException(status_code=404, detail=f"Unknown scenario_id: {req.scenario_id}")
+        problem = SeatingProblem.from_dict(scenarios[req.scenario_id])
+    else:
+        raise HTTPException(status_code=400, detail="Provide either scenario_id or problem payload.")
+
+    try:
+        _, payload = reallocation_service.create_session(
+            problem=problem,
+            mode=req.mode,
+            time_limit_seconds=req.time_limit_seconds,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return payload
+
+
+@app.post("/api/phase2/session/{session_id}/event")
+def apply_phase2_event(session_id: str, req: Phase2EventRequest) -> dict[str, Any]:
+    event = (
+        ReallocationEvent(
+            event_id=req.event_id,
+            event_type=req.event_type,
+            payload=req.payload,
+        )
+        if req.event_id
+        else ReallocationEvent(
+            event_type=req.event_type,
+            payload=req.payload,
+        )
+    )
+    try:
+        result = reallocation_service.apply_event(
+            session_id=session_id,
+            event=event,
+            mode=req.mode,
+            time_limit_seconds=req.time_limit_seconds,
+        )
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return result.to_dict()
+
+
+@app.post("/api/phase2/session/{session_id}/reset")
+def reset_phase2_session(session_id: str, req: Phase2ResetRequest) -> dict[str, Any]:
+    try:
+        return reallocation_service.reset_session(
+            session_id=session_id,
+            mode=req.mode,
+            time_limit_seconds=req.time_limit_seconds,
+        )
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
 # Optional: serve production frontend build if present

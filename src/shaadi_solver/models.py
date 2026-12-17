@@ -16,6 +16,7 @@ class SolverWeights:
     elderly_no_heater: int = 50
     guest_movement: int = 80
     vip_distance: int = 0
+    warm_preference: int = 15
 
     @classmethod
     def from_dict(cls, data: Optional[dict[str, Any]]) -> "SolverWeights":
@@ -26,6 +27,7 @@ class SolverWeights:
             elderly_no_heater=int(data.get("elderly_no_heater", 50)),
             guest_movement=int(data.get("guest_movement", 80)),
             vip_distance=int(data.get("vip_distance", 0)),
+            warm_preference=int(data.get("warm_preference", 15)),
         )
 
 
@@ -42,9 +44,21 @@ class Guest:
     conflicts: list[int] = field(default_factory=list)
     previous_table: Optional[int] = None
     locked: bool = False
+    cancelled: bool = False
+    is_new: bool = False
+    grandparent: bool = False
+    prefers_warm: bool = False
+    space_required: int = 1
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "Guest":
+        prev = (
+            int(data["previous_table"])
+            if data.get("previous_table") is not None
+            else None
+        )
+        raw_space = data.get("space_required", 1)
+        space_req = max(1, int(raw_space)) if raw_space is not None else 1
         return cls(
             id=int(data["id"]),
             name=str(data["name"]),
@@ -53,12 +67,13 @@ class Guest:
             wheelchair=bool(data.get("wheelchair", False)),
             vip=bool(data.get("vip", False)),
             conflicts=[int(c) for c in data.get("conflicts", [])],
-            previous_table=(
-                int(data["previous_table"])
-                if data.get("previous_table") is not None
-                else None
-            ),
+            previous_table=prev,
             locked=bool(data.get("locked", False)),
+            cancelled=bool(data.get("cancelled", False)),
+            is_new=bool(data.get("is_new", False)),
+            grandparent=bool(data.get("grandparent", False)),
+            prefers_warm=bool(data.get("prefers_warm", False)),
+            space_required=space_req,
         )
 
 
@@ -72,9 +87,13 @@ class Table:
     accessible: bool = False
     distance_from_stage: int = 1
     available: bool = True
+    draught_free: bool = True
+    wheelchair_spots: Optional[int] = None
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "Table":
+        raw_wc_spots = data.get("wheelchair_spots")
+        wc_spots = int(raw_wc_spots) if raw_wc_spots is not None else None
         return cls(
             id=int(data["id"]),
             capacity=int(data["capacity"]),
@@ -82,6 +101,8 @@ class Table:
             accessible=bool(data.get("accessible", False)),
             distance_from_stage=int(data.get("distance_from_stage", 1)),
             available=bool(data.get("available", True)),
+            draught_free=bool(data.get("draught_free", True)),
+            wheelchair_spots=wc_spots,
         )
 
 
@@ -94,6 +115,14 @@ class SeatingProblem:
     weights: SolverWeights = field(default_factory=SolverWeights)
     name: str = ""
 
+    def active_guests(self) -> list[Guest]:
+        """Return guests who are currently attending (not cancelled)."""
+        return [g for g in self.guests if not g.cancelled]
+
+    def cancelled_guests(self) -> list[Guest]:
+        """Return guests marked as cancelled."""
+        return [g for g in self.guests if g.cancelled]
+
     def guest_map(self) -> dict[int, Guest]:
         return {g.id: g for g in self.guests}
 
@@ -104,10 +133,11 @@ class SeatingProblem:
         return [t for t in self.tables if t.available]
 
     def symmetric_conflicts(self) -> set[tuple[int, int]]:
-        """Return deduplicated unordered pairs (min_id, max_id) of conflicting guests."""
-        valid_ids = {g.id for g in self.guests}
+        """Return deduplicated unordered pairs (min_id, max_id) of conflicting active guests."""
+        active = self.active_guests()
+        valid_ids = {g.id for g in active}
         pairs: set[tuple[int, int]] = set()
-        for g in self.guests:
+        for g in active:
             for other_id in g.conflicts:
                 if other_id != g.id and other_id in valid_ids:
                     a, b = (g.id, other_id) if g.id < other_id else (other_id, g.id)
@@ -115,9 +145,9 @@ class SeatingProblem:
         return pairs
 
     def families(self) -> dict[str, list[int]]:
-        """Return mapping of family_id -> member guest IDs for families with >= 2 members."""
+        """Return mapping of family_id -> active member guest IDs for families with >= 2 active members."""
         grouped: dict[str, list[int]] = {}
-        for g in self.guests:
+        for g in self.active_guests():
             if g.family_id:
                 grouped.setdefault(g.family_id, []).append(g.id)
         return {fid: members for fid, members in grouped.items() if len(members) >= 2}
@@ -167,6 +197,9 @@ class ScoreBreakdown:
     movement_penalty: int
     vip_distance_sum: int
     vip_penalty: int
+    guests_retained: int = 0
+    warm_pref_unmet: int = 0
+    warm_pref_penalty: int = 0
 
 
 @dataclass
@@ -181,6 +214,12 @@ class SeatingSolution:
     breakdown: Optional[ScoreBreakdown] = None
     diagnostics: list[DiagnosticIssue] = field(default_factory=list)
     hard_violations: list[str] = field(default_factory=list)
+    objective_value: Optional[float] = None
+    objective_bound: Optional[float] = None
+    optimality_gap: Optional[float] = None
+    optimisation_mode: str = "weighted"
+    movement_stage_status: Optional[str] = None
+    proven_minimum_movement: bool = False
 
     def tables_to_guests(self) -> dict[int, list[int]]:
         """Group assigned guest IDs by table ID."""
@@ -199,4 +238,14 @@ class SeatingSolution:
             "breakdown": asdict(self.breakdown) if self.breakdown else None,
             "diagnostics": [asdict(d) for d in self.diagnostics],
             "hard_violations": list(self.hard_violations),
+            "objective_value": self.objective_value,
+            "objective_bound": self.objective_bound,
+            "optimality_gap": (
+                round(self.optimality_gap, 6)
+                if self.optimality_gap is not None
+                else None
+            ),
+            "optimisation_mode": self.optimisation_mode,
+            "movement_stage_status": self.movement_stage_status,
+            "proven_minimum_movement": self.proven_minimum_movement,
         }

@@ -1,0 +1,51 @@
+id,name,family_id,grandparent,elderly,wheelchair,space_required,prefers_warm,vip,conflicts
+101,Dadi Savitri Sharma,F01,true,true,true,2,true,true,
+102,Dada Omprakash Sharma,F01,true,true,false,1,true,true,
+103,Rajesh Sharma,F01,false,false,false,1,true,true,137
+104,Sunita Sharma,F01,false,false,false,1,true,true,
+105,Aarav Sharma,F01,false,false,false,1,true,false,
+106,Kavya Sharma,F01,false,false,false,1,true,false,
+107,Uncle Ramesh Sharma,F02,false,false,false,1,true,false,115
+108,Nana Harish Verma,F02,true,true,true,2,true,true,
+109,Nani Kamala Verma,F02,true,true,false,1,true,true,
+110,Vikram Verma,F02,false,false,false,1,true,true,
+111,Ananya Verma,F02,false,false,false,1,true,false,
+112,Kabir Verma,F02,false,false,false,1,true,false,
+113,Dadi Shanta Kapoor,F03,true,true,true,2,true,false,
+114,Dada Mohan Kapoor,F03,true,true,false,1,true,false,
+115,Uncle Suresh Verma,F03,false,false,false,1,true,false,107
+116,Nisha Kapoor,F03,false,false,false,1,true,false,
+117,Rhea Kapoor,F03,false,false,false,1,true,false,
+118,Buaji Rekha Mehta,F04,false,true,true,2,true,false,
+119,Suresh Mehta,F04,false,false,false,1,true,false,126
+120,Pooja Mehta,F04,false,false,false,1,true,false,
+121,Dev Mehta,F04,false,false,false,1,true,false,
+122,Chacha Ashok Gupta,F05,false,true,false,1,true,false,
+123,Chachi Geeta Gupta,F05,false,true,false,1,true,false,
+124,Rohan Gupta,F05,false,false,false,1,true,false,
+125,Meera Gupta,F05,false,false,false,1,true,false,
+126,Mahesh Patel,F06,false,false,false,1,true,false,119
+127,Priya Patel,F06,false,false,false,1,true,false,
+128,Arjun Patel,F06,false,false,false,1,true,false,
+129,Diya Patel,F06,false,false,false,1,true,false,
+130,Mausaji Krishnan Nair,F07,false,true,false,1,true,false,
+131,Lakshmi Nair,F07,false,false,false,1,true,false,
+132,Pranav Nair,F07,false,false,false,1,true,false,138
+133,Sneha Nair,F07,false,false,false,1,true,false,
+134,Vivek Joshi,F08,false,false,false,1,true,false,
+135,Aditi Joshi,F08,false,false,false,1,true,false,
+136,Yash Joshi,F08,false,false,false,1,true,false,
+137,Deepak Malhotra,F09,false,false,false,1,true,false,103
+138,Kiran Malhotra,F09,false,false,false,1,true,false,132
+139,Isha Malhotra,F09,false,false,false,1,true,false,
+140,Nikhil Singhania,F10,false,false,false,1,true,false,
+141,Shruti Singhania,F10,false,false,false,1,true,false,
+142,Ritika Singhania,F10,false,false,false,1,true,false,
+143,Samir Desai,F11,false,false,false,1,true,false,148
+144,Maya Desai,F11,false,false,false,1,true,false,
+145,Tanya Desai,F11,false,false,false,1,true,false,
+146,Siddharth Rao,,false,false,false,1,true,false,
+147,Neha Kulkarni,,false,false,false,1,true,false,
+148,Amit Bansal,,false,false,false,1,true,false,143
+149,Riya Chatterjee,,false,false,false,1,true,false,
+150,Varun Iyer,,false,false,false,1,true,false,

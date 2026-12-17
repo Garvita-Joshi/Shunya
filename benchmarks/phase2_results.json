@@ -1,0 +1,549 @@
+{
+  "config": {
+    "runs": 3,
+    "time_limit_seconds": 4.0
+  },
+  "initial_allocation": [
+    {
+      "guests": 10,
+      "tables": 2,
+      "seats": 12,
+      "seed": 101,
+      "runs": 3,
+      "greedy": {
+        "status": "FEASIBLE",
+        "median_ms": 0.075,
+        "mean_ms": 0.086,
+        "penalty": 0,
+        "family_splits": 0,
+        "cold_elderly": 0
+      },
+      "cpsat": {
+        "status": "OPTIMAL",
+        "median_ms": 3.157,
+        "mean_ms": 4.089,
+        "penalty": 0,
+        "objective_bound": 0.0,
+        "optimality_gap": 0.0,
+        "family_splits": 0,
+        "cold_elderly": 0
+      }
+    },
+    {
+      "guests": 20,
+      "tables": 3,
+      "seats": 24,
+      "seed": 202,
+      "runs": 3,
+      "greedy": {
+        "status": "FEASIBLE",
+        "median_ms": 0.098,
+        "mean_ms": 0.101,
+        "penalty": 200,
+        "family_splits": 2,
+        "cold_elderly": 0
+      },
+      "cpsat": {
+        "status": "OPTIMAL",
+        "median_ms": 4.836,
+        "mean_ms": 4.845,
+        "penalty": 200,
+        "objective_bound": 200.0,
+        "optimality_gap": 0.0,
+        "family_splits": 2,
+        "cold_elderly": 0
+      }
+    },
+    {
+      "guests": 50,
+      "tables": 6,
+      "seats": 60,
+      "seed": 505,
+      "runs": 3,
+      "greedy": {
+        "status": "FEASIBLE",
+        "median_ms": 0.289,
+        "mean_ms": 0.292,
+        "penalty": 900,
+        "family_splits": 9,
+        "cold_elderly": 0
+      },
+      "cpsat": {
+        "status": "OPTIMAL",
+        "median_ms": 20.049,
+        "mean_ms": 20.351,
+        "penalty": 50,
+        "objective_bound": 50.0,
+        "optimality_gap": 0.0,
+        "family_splits": 0,
+        "cold_elderly": 1
+      }
+    },
+    {
+      "guests": 100,
+      "tables": 11,
+      "seats": 110,
+      "seed": 1001,
+      "runs": 3,
+      "greedy": {
+        "status": "FEASIBLE",
+        "median_ms": 0.701,
+        "mean_ms": 0.73,
+        "penalty": 2600,
+        "family_splits": 26,
+        "cold_elderly": 0
+      },
+      "cpsat": {
+        "status": "OPTIMAL",
+        "median_ms": 364.969,
+        "mean_ms": 369.499,
+        "penalty": 100,
+        "objective_bound": 100.0,
+        "optimality_gap": 0.0,
+        "family_splits": 0,
+        "cold_elderly": 2
+      }
+    },
+    {
+      "guests": 200,
+      "tables": 22,
+      "seats": 220,
+      "seed": 2002,
+      "runs": 3,
+      "greedy": {
+        "status": "FEASIBLE",
+        "median_ms": 2.131,
+        "mean_ms": 2.132,
+        "penalty": 4300,
+        "family_splits": 43,
+        "cold_elderly": 0
+      },
+      "cpsat": {
+        "status": "OPTIMAL",
+        "median_ms": 794.803,
+        "mean_ms": 857.198,
+        "penalty": 0,
+        "objective_bound": 0.0,
+        "optimality_gap": 0.0,
+        "family_splits": 0,
+        "cold_elderly": 0
+      }
+    },
+    {
+      "guests": 400,
+      "tables": 44,
+      "seats": 440,
+      "seed": 4004,
+      "runs": 3,
+      "greedy": {
+        "status": "FEASIBLE",
+        "median_ms": 6.965,
+        "mean_ms": 6.991,
+        "penalty": 8900,
+        "family_splits": 89,
+        "cold_elderly": 0
+      },
+      "cpsat": {
+        "status": "FEASIBLE",
+        "median_ms": 4153.885,
+        "mean_ms": 4156.418,
+        "penalty": 150,
+        "objective_bound": 0.0,
+        "optimality_gap": 1.0,
+        "family_splits": 0,
+        "cold_elderly": 3
+      }
+    }
+  ],
+  "dynamic_events_50_lexicographic": [
+    {
+      "scale_guests": 50,
+      "event": "add_1_unexpected",
+      "mode": "lexicographic",
+      "runs": 3,
+      "committed": true,
+      "greedy": {
+        "status": "FEASIBLE",
+        "median_ms": 0.32,
+        "moved": 0,
+        "retained": 50,
+        "penalty": 50,
+        "violations": 0
+      },
+      "cpsat": {
+        "status": "OPTIMAL",
+        "movement_stage_status": "OPTIMAL",
+        "proven_minimum_movement": true,
+        "median_ms": 17.637,
+        "moved": 0,
+        "retained": 50,
+        "penalty": 50,
+        "objective_bound": 50.0,
+        "optimality_gap": 0.0,
+        "violations": 0
+      }
+    },
+    {
+      "scale_guests": 50,
+      "event": "add_5_unexpected",
+      "mode": "lexicographic",
+      "runs": 3,
+      "committed": true,
+      "greedy": {
+        "status": "FEASIBLE",
+        "median_ms": 0.332,
+        "moved": 0,
+        "retained": 50,
+        "penalty": 250,
+        "violations": 0
+      },
+      "cpsat": {
+        "status": "OPTIMAL",
+        "movement_stage_status": "OPTIMAL",
+        "proven_minimum_movement": true,
+        "median_ms": 19.439,
+        "moved": 0,
+        "retained": 50,
+        "penalty": 100,
+        "objective_bound": 100.0,
+        "optimality_gap": 0.0,
+        "violations": 0
+      }
+    },
+    {
+      "scale_guests": 50,
+      "event": "add_20_unexpected",
+      "mode": "lexicographic",
+      "skipped": true,
+      "reason": "Requires 20 free seats, only 10 available."
+    },
+    {
+      "scale_guests": 50,
+      "event": "cancel_guests",
+      "mode": "lexicographic",
+      "runs": 3,
+      "committed": true,
+      "greedy": {
+        "status": "FEASIBLE",
+        "median_ms": 0.294,
+        "moved": 0,
+        "retained": 45,
+        "penalty": 0,
+        "violations": 0
+      },
+      "cpsat": {
+        "status": "OPTIMAL",
+        "movement_stage_status": "OPTIMAL",
+        "proven_minimum_movement": true,
+        "median_ms": 15.785,
+        "moved": 0,
+        "retained": 45,
+        "penalty": 0,
+        "objective_bound": 0.0,
+        "optimality_gap": 0.0,
+        "violations": 0
+      }
+    },
+    {
+      "scale_guests": 50,
+      "event": "table_unavailable",
+      "mode": "lexicographic",
+      "runs": 3,
+      "committed": true,
+      "greedy": {
+        "status": "FEASIBLE",
+        "median_ms": 0.277,
+        "moved": 5,
+        "retained": 45,
+        "penalty": 1250,
+        "violations": 0
+      },
+      "cpsat": {
+        "status": "OPTIMAL",
+        "movement_stage_status": "OPTIMAL",
+        "proven_minimum_movement": true,
+        "median_ms": 15.538,
+        "moved": 5,
+        "retained": 45,
+        "penalty": 1250,
+        "objective_bound": 1250.0,
+        "optimality_gap": 0.0,
+        "violations": 0
+      }
+    }
+  ],
+  "dynamic_events_400_lexicographic": [
+    {
+      "scale_guests": 400,
+      "event": "add_1_unexpected",
+      "mode": "lexicographic",
+      "runs": 3,
+      "committed": true,
+      "greedy": {
+        "status": "FEASIBLE",
+        "median_ms": 10.436,
+        "moved": 2,
+        "retained": 398,
+        "penalty": 900,
+        "violations": 0
+      },
+      "cpsat": {
+        "status": "OPTIMAL",
+        "movement_stage_status": "OPTIMAL",
+        "proven_minimum_movement": true,
+        "median_ms": 919.775,
+        "moved": 0,
+        "retained": 400,
+        "penalty": 500,
+        "objective_bound": 500.0,
+        "optimality_gap": 0.0,
+        "violations": 0
+      }
+    },
+    {
+      "scale_guests": 400,
+      "event": "add_5_unexpected",
+      "mode": "lexicographic",
+      "runs": 3,
+      "committed": true,
+      "greedy": {
+        "status": "FEASIBLE",
+        "median_ms": 10.397,
+        "moved": 3,
+        "retained": 397,
+        "penalty": 1500,
+        "violations": 0
+      },
+      "cpsat": {
+        "status": "OPTIMAL",
+        "movement_stage_status": "OPTIMAL",
+        "proven_minimum_movement": true,
+        "median_ms": 978.137,
+        "moved": 0,
+        "retained": 400,
+        "penalty": 600,
+        "objective_bound": 600.0,
+        "optimality_gap": 0.0,
+        "violations": 0
+      }
+    },
+    {
+      "scale_guests": 400,
+      "event": "add_20_unexpected",
+      "mode": "lexicographic",
+      "runs": 3,
+      "committed": true,
+      "greedy": {
+        "status": "FEASIBLE",
+        "median_ms": 10.878,
+        "moved": 0,
+        "retained": 400,
+        "penalty": 650,
+        "violations": 0
+      },
+      "cpsat": {
+        "status": "OPTIMAL",
+        "movement_stage_status": "OPTIMAL",
+        "proven_minimum_movement": true,
+        "median_ms": 1279.616,
+        "moved": 0,
+        "retained": 400,
+        "penalty": 550,
+        "objective_bound": 550.0,
+        "optimality_gap": 0.0,
+        "violations": 0
+      }
+    },
+    {
+      "scale_guests": 400,
+      "event": "cancel_guests",
+      "mode": "lexicographic",
+      "runs": 3,
+      "committed": true,
+      "greedy": {
+        "status": "FEASIBLE",
+        "median_ms": 10.173,
+        "moved": 0,
+        "retained": 395,
+        "penalty": 400,
+        "violations": 0
+      },
+      "cpsat": {
+        "status": "OPTIMAL",
+        "movement_stage_status": "OPTIMAL",
+        "proven_minimum_movement": true,
+        "median_ms": 897.564,
+        "moved": 0,
+        "retained": 395,
+        "penalty": 400,
+        "objective_bound": 400.0,
+        "optimality_gap": 0.0,
+        "violations": 0
+      }
+    },
+    {
+      "scale_guests": 400,
+      "event": "table_unavailable",
+      "mode": "lexicographic",
+      "runs": 3,
+      "committed": true,
+      "greedy": {
+        "status": "FEASIBLE",
+        "median_ms": 10.231,
+        "moved": 10,
+        "retained": 390,
+        "penalty": 2400,
+        "violations": 0
+      },
+      "cpsat": {
+        "status": "OPTIMAL",
+        "movement_stage_status": "OPTIMAL",
+        "proven_minimum_movement": true,
+        "median_ms": 937.158,
+        "moved": 10,
+        "retained": 390,
+        "penalty": 2400,
+        "objective_bound": 2400.0,
+        "optimality_gap": 0.0,
+        "violations": 0
+      }
+    }
+  ],
+  "dynamic_events_400_weighted": [
+    {
+      "scale_guests": 400,
+      "event": "add_1_unexpected",
+      "mode": "weighted",
+      "runs": 3,
+      "committed": true,
+      "greedy": {
+        "status": "FEASIBLE",
+        "median_ms": 9.979,
+        "moved": 1,
+        "retained": 399,
+        "penalty": 400,
+        "violations": 0
+      },
+      "cpsat": {
+        "status": "OPTIMAL",
+        "movement_stage_status": null,
+        "proven_minimum_movement": false,
+        "median_ms": 1064.051,
+        "moved": 1,
+        "retained": 399,
+        "penalty": 400,
+        "objective_bound": 400.0,
+        "optimality_gap": 0.0,
+        "violations": 0
+      }
+    },
+    {
+      "scale_guests": 400,
+      "event": "add_5_unexpected",
+      "mode": "weighted",
+      "runs": 3,
+      "committed": true,
+      "greedy": {
+        "status": "FEASIBLE",
+        "median_ms": 10.114,
+        "moved": 3,
+        "retained": 397,
+        "penalty": 1150,
+        "violations": 0
+      },
+      "cpsat": {
+        "status": "OPTIMAL",
+        "movement_stage_status": null,
+        "proven_minimum_movement": false,
+        "median_ms": 1105.873,
+        "moved": 1,
+        "retained": 399,
+        "penalty": 550,
+        "objective_bound": 550.0,
+        "optimality_gap": 0.0,
+        "violations": 0
+      }
+    },
+    {
+      "scale_guests": 400,
+      "event": "add_20_unexpected",
+      "mode": "weighted",
+      "runs": 3,
+      "committed": true,
+      "greedy": {
+        "status": "FEASIBLE",
+        "median_ms": 10.715,
+        "moved": 0,
+        "retained": 400,
+        "penalty": 600,
+        "violations": 0
+      },
+      "cpsat": {
+        "status": "OPTIMAL",
+        "movement_stage_status": null,
+        "proven_minimum_movement": true,
+        "median_ms": 1353.784,
+        "moved": 0,
+        "retained": 400,
+        "penalty": 600,
+        "objective_bound": 600.0,
+        "optimality_gap": 0.0,
+        "violations": 0
+      }
+    },
+    {
+      "scale_guests": 400,
+      "event": "cancel_guests",
+      "mode": "weighted",
+      "runs": 3,
+      "committed": true,
+      "greedy": {
+        "status": "FEASIBLE",
+        "median_ms": 9.827,
+        "moved": 0,
+        "retained": 395,
+        "penalty": 200,
+        "violations": 0
+      },
+      "cpsat": {
+        "status": "OPTIMAL",
+        "movement_stage_status": null,
+        "proven_minimum_movement": true,
+        "median_ms": 1053.258,
+        "moved": 0,
+        "retained": 395,
+        "penalty": 200,
+        "objective_bound": 200.0,
+        "optimality_gap": 0.0,
+        "violations": 0
+      }
+    },
+    {
+      "scale_guests": 400,
+      "event": "table_unavailable",
+      "mode": "weighted",
+      "runs": 3,
+      "committed": true,
+      "greedy": {
+        "status": "FEASIBLE",
+        "median_ms": 9.832,
+        "moved": 10,
+        "retained": 390,
+        "penalty": 2200,
+        "violations": 0
+      },
+      "cpsat": {
+        "status": "OPTIMAL",
+        "movement_stage_status": null,
+        "proven_minimum_movement": false,
+        "median_ms": 1050.012,
+        "moved": 10,
+        "retained": 390,
+        "penalty": 2200,
+        "objective_bound": 2200.0,
+        "optimality_gap": 0.0,
+        "violations": 0
+      }
+    }
+  ]
+}

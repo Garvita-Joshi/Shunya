@@ -1,0 +1,13 @@
+id,name,family_id,elderly,wheelchair,conflicts
+101,Dadi Savitri Sharma,F01,true,true,109
+102,Rajesh Sharma,F01,false,false,
+103,Sunita Sharma,F01,false,false,
+104,Aarav Sharma,F01,false,false,
+105,Nana Harish Verma,F02,true,false,
+106,Nani Kamala Verma,F02,true,false,
+107,Vikram Verma,F02,false,false,
+108,Ananya Verma,F02,false,false,
+109,Mahesh Kapoor,F03,false,false,101
+110,Nisha Kapoor,F03,false,false,
+111,Rhea Kapoor,F03,false,false,
+112,Siddharth Rao,,false,false,

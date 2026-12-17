@@ -1,0 +1,134 @@
+"""API tests for the FastAPI Shaadi Seating Solver backend."""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+from fastapi.testclient import TestClient
+
+ROOT_DIR = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT_DIR))
+
+from backend.app import app
+
+client = TestClient(app)
+
+
+def test_health_and_presets():
+    res = client.get("/api/health")
+    assert res.status_code == 200
+    assert res.json() == {"status": "ok"}
+
+    presets_res = client.get("/api/presets")
+    assert presets_res.status_code == 200
+    presets = presets_res.json()["presets"]
+    ids = [p["id"] for p in presets]
+    assert "level1_basic_10" in ids
+    assert "level2_constraints_20" in ids
+    assert "level3_medium_50" in ids
+    assert "level4_scale_400" in ids
+
+
+def test_compare_endpoint_level2():
+    presets = client.get("/api/presets").json()["presets"]
+    level2 = next(p["problem"] for p in presets if p["id"] == "level2_constraints_20")
+
+    res = client.post("/api/compare", json={"problem": level2})
+    assert res.status_code == 200
+    body = res.json()
+    assert body["cpsat"]["feasible"] is True
+    assert body["cpsat"]["breakdown"]["family_splits"] == 0
+    assert body["cpsat"]["breakdown"]["total_penalty"] < body["greedy"]["breakdown"]["total_penalty"]
+
+
+def test_unexpected_arrivals_endpoint():
+    presets = client.get("/api/presets").json()["presets"]
+    level3 = next(p["problem"] for p in presets if p["id"] == "level3_medium_50")
+
+    initial = client.post("/api/compare", json={"problem": level3}).json()
+    assert initial["cpsat"]["feasible"] is True
+
+    sim = client.post(
+        "/api/unexpected",
+        json={
+            "problem": level3,
+            "current_assignments": initial["cpsat"]["assignments"],
+            "count": 5,
+        },
+    )
+    assert sim.status_code == 200
+    body = sim.json()
+    assert len(body["added_guest_ids"]) == 5
+    assert len(body["problem"]["guests"]) == 55
+    assert body["cpsat"]["feasible"] is True
+
+
+def test_root_serves_frontend_html():
+    res = client.get("/")
+    assert res.status_code == 200
+    assert "Shaadi Seating Solver" in res.text
+
+
+def test_phase1_all_seven_scenarios_and_endpoints():
+    res = client.get("/api/phase1/scenarios")
+    assert res.status_code == 200
+    data = res.json()
+    scenarios = data["scenarios"]
+    assert len(scenarios) == 7
+
+    by_id = {s["id"]: s["problem"] for s in scenarios}
+    expected_ids = [
+        "basic_allocation",
+        "family_grouping",
+        "accessibility",
+        "guest_conflicts",
+        "combined_constraints",
+        "insufficient_capacity",
+        "accessibility_failure",
+    ]
+    assert list(by_id.keys()) == expected_ids
+
+    # Test single-solver endpoints on basic_allocation
+    g_res = client.post("/api/phase1/solve/greedy", json={"problem": by_id["basic_allocation"]})
+    assert g_res.status_code == 200
+    assert g_res.json()["result"]["validation"]["all_passed"] is True
+
+    c_res = client.post("/api/phase1/solve/cpsat", json={"problem": by_id["basic_allocation"]})
+    assert c_res.status_code == 200
+    assert c_res.json()["result"]["status"] == "OPTIMAL"
+    assert c_res.json()["result"]["validation"]["all_passed"] is True
+
+    # Test feasible scenarios (1..5)
+    for sid in expected_ids[:5]:
+        cmp_res = client.post("/api/phase1/compare", json={"problem": by_id[sid]})
+        assert cmp_res.status_code == 200
+        body = cmp_res.json()
+        assert body["cpsat"]["status"] == "OPTIMAL"
+        assert body["cpsat"]["validation"]["all_passed"] is True
+        assert body["cpsat"]["allocated_count"] == len(by_id[sid]["guests"])
+        assert body["cpsat"]["unallocated_guest_ids"] == []
+        if body["greedy"]["feasible"]:
+            assert body["greedy"]["validation"]["all_passed"] is True
+            assert (
+                body["cpsat"]["breakdown"]["total_penalty"]
+                <= body["greedy"]["breakdown"]["total_penalty"]
+            )
+
+    # Specifically verify Scenario 2 (family grouping) & Scenario 5 (combined) optimality
+    s2_cmp = client.post("/api/phase1/compare", json={"problem": by_id["family_grouping"]}).json()
+    assert s2_cmp["cpsat"]["breakdown"]["family_splits"] == 0
+
+    s5_cmp = client.post("/api/phase1/compare", json={"problem": by_id["combined_constraints"]}).json()
+    assert s5_cmp["cpsat"]["breakdown"]["family_splits"] == 0
+    assert s5_cmp["cpsat"]["breakdown"]["total_penalty"] < s5_cmp["greedy"]["breakdown"]["total_penalty"]
+
+    # Test infeasible scenarios (6..7)
+    for sid in expected_ids[5:]:
+        cmp_res = client.post("/api/phase1/compare", json={"problem": by_id[sid]})
+        assert cmp_res.status_code == 200
+        body = cmp_res.json()
+        assert body["cpsat"]["status"] == "INFEASIBLE"
+        assert body["cpsat"]["proves_infeasibility"] is True
+        assert body["cpsat"]["assignments"] == {}
+        assert body["cpsat"]["validation"]["all_passed"] is False

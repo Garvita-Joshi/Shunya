@@ -1,0 +1,37 @@
+{
+  "name": "Level 2 — Dynamic Reallocation (15 seated + 3 unexpected guests)",
+  "weights": {
+    "family_split": 100,
+    "elderly_no_heater": 50,
+    "guest_movement": 80,
+    "vip_distance": 0
+  },
+  "guests": [
+    { "id": 201, "name": "Dada Ji", "family_id": "F01", "elderly": true, "wheelchair": true, "vip": true, "conflicts": [], "previous_table": 1, "locked": true },
+    { "id": 202, "name": "Dadi Ji", "family_id": "F01", "elderly": true, "wheelchair": false, "vip": true, "conflicts": [], "previous_table": 1, "locked": false },
+    { "id": 203, "name": "Amit Sharma", "family_id": "F01", "elderly": false, "wheelchair": false, "vip": false, "conflicts": [], "previous_table": 1, "locked": false },
+    { "id": 204, "name": "Neha Sharma", "family_id": "F01", "elderly": false, "wheelchair": false, "vip": false, "conflicts": [], "previous_table": 1, "locked": false },
+    { "id": 205, "name": "Rohan Friend", "family_id": null, "elderly": false, "wheelchair": false, "vip": false, "conflicts": [216], "previous_table": 1, "locked": false },
+
+    { "id": 206, "name": "Kiran Verma", "family_id": "F02", "elderly": false, "wheelchair": false, "vip": false, "conflicts": [], "previous_table": 2, "locked": false },
+    { "id": 207, "name": "Deepak Verma", "family_id": "F02", "elderly": false, "wheelchair": false, "vip": false, "conflicts": [], "previous_table": 2, "locked": false },
+    { "id": 208, "name": "Nani Verma", "family_id": "F02", "elderly": true, "wheelchair": false, "vip": false, "conflicts": [], "previous_table": 2, "locked": false },
+    { "id": 209, "name": "Isha Verma", "family_id": "F02", "elderly": false, "wheelchair": false, "vip": false, "conflicts": [], "previous_table": 2, "locked": false },
+    { "id": 210, "name": "Kunal Friend", "family_id": null, "elderly": false, "wheelchair": false, "vip": false, "conflicts": [], "previous_table": 2, "locked": false },
+
+    { "id": 211, "name": "Vivek Patel", "family_id": "F03", "elderly": false, "wheelchair": false, "vip": false, "conflicts": [], "previous_table": 3, "locked": false },
+    { "id": 212, "name": "Sneha Patel", "family_id": "F03", "elderly": false, "wheelchair": false, "vip": false, "conflicts": [], "previous_table": 3, "locked": false },
+    { "id": 213, "name": "Aditi Patel", "family_id": "F03", "elderly": false, "wheelchair": false, "vip": false, "conflicts": [], "previous_table": 3, "locked": false },
+    { "id": 214, "name": "Samir Sen", "family_id": null, "elderly": false, "wheelchair": false, "vip": false, "conflicts": [], "previous_table": 3, "locked": false },
+    { "id": 215, "name": "Maya Sen", "family_id": null, "elderly": false, "wheelchair": false, "vip": false, "conflicts": [], "previous_table": 3, "locked": false },
+
+    { "id": 216, "name": "Unexpected Mausaji", "family_id": "F01", "elderly": true, "wheelchair": true, "vip": false, "conflicts": [205], "previous_table": null, "locked": false },
+    { "id": 217, "name": "Unexpected Mausiji", "family_id": "F01", "elderly": true, "wheelchair": false, "vip": false, "conflicts": [], "previous_table": null, "locked": false },
+    { "id": 218, "name": "Unexpected Cousin", "family_id": "F04", "elderly": false, "wheelchair": false, "vip": false, "conflicts": [], "previous_table": null, "locked": false }
+  ],
+  "tables": [
+    { "id": 1, "capacity": 6, "near_heater": true, "accessible": true, "distance_from_stage": 1, "available": true },
+    { "id": 2, "capacity": 6, "near_heater": true, "accessible": false, "distance_from_stage": 2, "available": true },
+    { "id": 3, "capacity": 6, "near_heater": false, "accessible": false, "distance_from_stage": 3, "available": true }
+  ]
+}

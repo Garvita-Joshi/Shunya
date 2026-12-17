@@ -1,0 +1,25 @@
+{
+  "name": "Level 1 — Basic Allocation (10 guests, 2 tables)",
+  "weights": {
+    "family_split": 100,
+    "elderly_no_heater": 50,
+    "guest_movement": 80,
+    "vip_distance": 0
+  },
+  "guests": [
+    { "id": 101, "name": "Aarav Sharma", "family_id": "F01", "elderly": false, "wheelchair": false, "vip": false, "conflicts": [], "previous_table": null, "locked": false },
+    { "id": 102, "name": "Priya Sharma", "family_id": "F01", "elderly": false, "wheelchair": false, "vip": false, "conflicts": [], "previous_table": null, "locked": false },
+    { "id": 103, "name": "Rohan Sharma", "family_id": "F01", "elderly": false, "wheelchair": false, "vip": false, "conflicts": [], "previous_table": null, "locked": false },
+    { "id": 104, "name": "Ananya Verma", "family_id": "F02", "elderly": false, "wheelchair": false, "vip": false, "conflicts": [], "previous_table": null, "locked": false },
+    { "id": 105, "name": "Vikram Verma", "family_id": "F02", "elderly": false, "wheelchair": false, "vip": false, "conflicts": [], "previous_table": null, "locked": false },
+    { "id": 106, "name": "Meera Kapoor", "family_id": "F03", "elderly": false, "wheelchair": false, "vip": false, "conflicts": [], "previous_table": null, "locked": false },
+    { "id": 107, "name": "Kabir Kapoor", "family_id": "F03", "elderly": false, "wheelchair": false, "vip": false, "conflicts": [], "previous_table": null, "locked": false },
+    { "id": 108, "name": "Neha Joshi", "family_id": null, "elderly": false, "wheelchair": false, "vip": false, "conflicts": [], "previous_table": null, "locked": false },
+    { "id": 109, "name": "Arjun Nair", "family_id": null, "elderly": false, "wheelchair": false, "vip": false, "conflicts": [], "previous_table": null, "locked": false },
+    { "id": 110, "name": "Diya Patel", "family_id": null, "elderly": false, "wheelchair": false, "vip": false, "conflicts": [], "previous_table": null, "locked": false }
+  ],
+  "tables": [
+    { "id": 1, "capacity": 5, "near_heater": true, "accessible": true, "distance_from_stage": 1, "available": true },
+    { "id": 2, "capacity": 5, "near_heater": false, "accessible": false, "distance_from_stage": 2, "available": true }
+  ]
+}

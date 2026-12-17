@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ShaadiSeatingProblem",
+  "description": "Input payload for the Shaadi Seating Solver constraint optimisation engine.",
+  "type": "object",
+  "required": ["guests", "tables"],
+  "properties": {
+    "name": {
+      "type": "string",
+      "description": "Human-readable scenario name."
+    },
+    "weights": {
+      "type": "object",
+      "description": "Configurable soft-constraint penalty weights.",
+      "properties": {
+        "family_split": { "type": "integer", "minimum": 0, "default": 100 },
+        "elderly_no_heater": { "type": "integer", "minimum": 0, "default": 50 },
+        "guest_movement": { "type": "integer", "minimum": 0, "default": 80 },
+        "vip_distance": { "type": "integer", "minimum": 0, "default": 0 }
+      },
+      "additionalProperties": false
+    },
+    "guests": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "name"],
+        "properties": {
+          "id": { "type": "integer" },
+          "name": { "type": "string" },
+          "family_id": { "type": ["string", "null"], "default": null },
+          "elderly": { "type": "boolean", "default": false },
+          "wheelchair": { "type": "boolean", "default": false },
+          "vip": { "type": "boolean", "default": false },
+          "conflicts": {
+            "type": "array",
+            "items": { "type": "integer" },
+            "default": []
+          },
+          "previous_table": { "type": ["integer", "null"], "default": null },
+          "locked": { "type": "boolean", "default": false }
+        },
+        "additionalProperties": false
+      }
+    },
+    "tables": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "capacity"],
+        "properties": {
+          "id": { "type": "integer" },
+          "capacity": { "type": "integer", "minimum": 0 },
+          "near_heater": { "type": "boolean", "default": false },
+          "accessible": { "type": "boolean", "default": false },
+          "distance_from_stage": { "type": "integer", "minimum": 0, "default": 1 },
+          "available": { "type": "boolean", "default": true }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false
+}

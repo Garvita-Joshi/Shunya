@@ -1,0 +1,41 @@
+{
+  "name": "Level 2 — Multiple Constraints (20 guests, 3 tables)",
+  "weights": {
+    "family_split": 100,
+    "elderly_no_heater": 50,
+    "guest_movement": 80,
+    "vip_distance": 5
+  },
+  "guests": [
+    { "id": 101, "name": "Dadi Savitri Sharma", "family_id": "F01", "elderly": true, "wheelchair": true, "vip": true, "conflicts": [111], "previous_table": null, "locked": false },
+    { "id": 102, "name": "Rajesh Sharma", "family_id": "F01", "elderly": false, "wheelchair": false, "vip": true, "conflicts": [112], "previous_table": null, "locked": false },
+    { "id": 103, "name": "Sunita Sharma", "family_id": "F01", "elderly": false, "wheelchair": false, "vip": false, "conflicts": [], "previous_table": null, "locked": false },
+    { "id": 104, "name": "Aarav Sharma", "family_id": "F01", "elderly": false, "wheelchair": false, "vip": false, "conflicts": [], "previous_table": null, "locked": false },
+    { "id": 105, "name": "Kavya Sharma", "family_id": "F01", "elderly": false, "wheelchair": false, "vip": false, "conflicts": [], "previous_table": null, "locked": false },
+
+    { "id": 106, "name": "Nana Harish Verma", "family_id": "F02", "elderly": true, "wheelchair": false, "vip": false, "conflicts": [116], "previous_table": null, "locked": false },
+    { "id": 107, "name": "Nani Kamala Verma", "family_id": "F02", "elderly": true, "wheelchair": false, "vip": false, "conflicts": [], "previous_table": null, "locked": false },
+    { "id": 108, "name": "Vikram Verma", "family_id": "F02", "elderly": false, "wheelchair": false, "vip": false, "conflicts": [], "previous_table": null, "locked": false },
+    { "id": 109, "name": "Ananya Verma", "family_id": "F02", "elderly": false, "wheelchair": false, "vip": false, "conflicts": [], "previous_table": null, "locked": false },
+
+    { "id": 110, "name": "Buaji Rekha Kapoor", "family_id": "F03", "elderly": true, "wheelchair": true, "vip": false, "conflicts": [], "previous_table": null, "locked": false },
+    { "id": 111, "name": "Mahesh Kapoor", "family_id": "F03", "elderly": false, "wheelchair": false, "vip": false, "conflicts": [101], "previous_table": null, "locked": false },
+    { "id": 112, "name": "Nisha Kapoor", "family_id": "F03", "elderly": false, "wheelchair": false, "vip": false, "conflicts": [102], "previous_table": null, "locked": false },
+    { "id": 113, "name": "Rhea Kapoor", "family_id": "F03", "elderly": false, "wheelchair": false, "vip": false, "conflicts": [], "previous_table": null, "locked": false },
+
+    { "id": 114, "name": "Suresh Mehta", "family_id": "F04", "elderly": false, "wheelchair": false, "vip": true, "conflicts": [], "previous_table": null, "locked": false },
+    { "id": 115, "name": "Pooja Mehta", "family_id": "F04", "elderly": false, "wheelchair": false, "vip": false, "conflicts": [], "previous_table": null, "locked": false },
+    { "id": 116, "name": "Dev Mehta", "family_id": "F04", "elderly": false, "wheelchair": false, "vip": false, "conflicts": [106], "previous_table": null, "locked": false },
+
+    { "id": 117, "name": "Chacha Mohan Gupta", "family_id": "F05", "elderly": true, "wheelchair": false, "vip": false, "conflicts": [119], "previous_table": null, "locked": false },
+    { "id": 118, "name": "Chachi Geeta Gupta", "family_id": "F05", "elderly": true, "wheelchair": false, "vip": false, "conflicts": [], "previous_table": null, "locked": false },
+
+    { "id": 119, "name": "Siddharth Rao", "family_id": null, "elderly": false, "wheelchair": false, "vip": false, "conflicts": [117], "previous_table": null, "locked": false },
+    { "id": 120, "name": "Tanya Malhotra", "family_id": null, "elderly": false, "wheelchair": false, "vip": false, "conflicts": [], "previous_table": null, "locked": false }
+  ],
+  "tables": [
+    { "id": 1, "capacity": 7, "near_heater": true, "accessible": true, "distance_from_stage": 1, "available": true },
+    { "id": 2, "capacity": 7, "near_heater": true, "accessible": true, "distance_from_stage": 2, "available": true },
+    { "id": 3, "capacity": 7, "near_heater": false, "accessible": false, "distance_from_stage": 4, "available": true }
+  ]
+}

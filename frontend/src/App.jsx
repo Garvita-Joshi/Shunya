@@ -581,10 +581,10 @@ export default function App() {
               </div>
             )}
 
-            {/* 1a. Constraint Rules & Objective — Full-Width Horizontal Strip (Lotus & Tabla) */}
+            {/* 1a. Constraint Rules — Full-Width Horizontal Strip (Lotus & Tabla) */}
             <section className="jaipur-card rounded-2xl p-5 flex flex-col md:flex-row items-stretch gap-5">
               {/* Lotus & Tabla Art Card */}
-              <div className="hidden md:flex w-40 shrink-0 rounded-xl overflow-hidden border-2 border-[#e5a3ba] shadow-sm bg-white items-center justify-center p-2">
+              <div className="hidden md:flex w-36 shrink-0 rounded-xl overflow-hidden border-2 border-[#e5a3ba] shadow-sm bg-white items-center justify-center p-2">
                 <img
                   src="/jaipur/11-tabla-lotus.jpg"
                   alt="Shunya Lotus and Tabla Art"
@@ -594,27 +594,23 @@ export default function App() {
 
               <div className="flex-1 min-w-0 flex flex-col justify-between">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <h2 className="font-royal text-xl font-bold text-[#7a1837]">
-                      Constraint Rules &amp; Objective
-                    </h2>
-                    <p className="text-[11px] text-[#7c5647] mt-0.5">
-                      Driven directly by the active wedding dataset and shared identically by Greedy Baseline and OR-Tools CP-SAT.
-                    </p>
-                  </div>
-                  <span className="inline-flex items-center rounded-full bg-[#fdf0f5] border border-[#e5a3ba] px-3 py-1 font-mono text-[10px] font-bold text-[#9f1d45]">
+                  <h2 className="font-royal text-xl font-bold text-[#7a1837]">
+                    Constraint Rules
+                  </h2>
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-[#fdf0f5] border border-[#e5a3ba] px-3 py-1 font-mono text-[10px] font-bold text-[#9f1d45]">
+                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
                     {problemSummary
-                      ? `${problemSummary.guestCount} guests · ${problemSummary.tableCount} tables`
-                      : 'Dataset Rules'}
+                      ? `${problemSummary.guestCount} guests · ${problemSummary.tableCount} tables · ${problemSummary.totalSeats} seats`
+                      : 'Loading dataset...'}
                   </span>
                 </div>
 
-                <div className="mt-3.5 grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+                <div className="mt-3 text-xs">
                   <div className="rounded-xl border border-[#e6cbb8] bg-white/85 p-4">
                     <div className="text-[10px] font-bold uppercase tracking-wider text-[#9f1d45] mb-2">
                       Hard Constraints (Must Pass)
                     </div>
-                    <ul className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1.5 text-[#3e2218]">
+                    <ul className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-4 gap-y-2 text-[#3e2218]">
                       <li className="flex items-start gap-2">
                         <span className="h-1.5 w-1.5 rounded-full bg-[#b5335d] mt-1.5 shrink-0" />
                         Every guest assigned once
@@ -631,35 +627,9 @@ export default function App() {
                         <span className="h-1.5 w-1.5 rounded-full bg-[#b5335d] mt-1.5 shrink-0" />
                         Grandparents warm &amp; draught-free
                       </li>
-                      <li className="flex items-start gap-2 sm:col-span-2">
+                      <li className="flex items-start gap-2 sm:col-span-2 lg:col-span-2">
                         <span className="h-1.5 w-1.5 rounded-full bg-[#b5335d] mt-1.5 shrink-0" />
-                        Conflicting guests separated (H4 strict conflicts)
-                      </li>
-                    </ul>
-                  </div>
-
-                  <div className="rounded-xl border border-[#e6cbb8] bg-white/85 p-4">
-                    <div className="text-[10px] font-bold uppercase tracking-wider text-[#1f2a68] mb-2">
-                      Soft Preferences (Dataset Objective Weights)
-                    </div>
-                    <ul className="space-y-2 text-[#3e2218]">
-                      <li className="flex items-center justify-between gap-2">
-                        <span>Family grouping (per split)</span>
-                        <span className="rounded-md bg-[#eef0fb] border border-[#c7cdf0] px-2.5 py-0.5 font-mono font-bold text-[#1f2a68]">
-                          +{problem?.weights?.family_split ?? weights.family_split}
-                        </span>
-                      </li>
-                      <li className="flex items-center justify-between gap-2">
-                        <span>Elderly without heater</span>
-                        <span className="rounded-md bg-amber-100 border border-amber-300 px-2.5 py-0.5 font-mono font-bold text-amber-900">
-                          +{problem?.weights?.elderly_no_heater ?? weights.elderly_no_heater}
-                        </span>
-                      </li>
-                      <li className="flex items-center justify-between gap-2">
-                        <span>Warm-table preference</span>
-                        <span className="rounded-md bg-rose-100 border border-rose-200 px-2.5 py-0.5 font-mono font-bold text-rose-900">
-                          +{problem?.weights?.warm_preference ?? 15}
-                        </span>
+                        Conflicting guests separated (H4 strict conflicts · {problemSummary?.conflictPairs ?? 0} pair{problemSummary?.conflictPairs === 1 ? '' : 's'} active)
                       </li>
                     </ul>
                   </div>

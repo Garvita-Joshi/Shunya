@@ -782,50 +782,6 @@ export default function App() {
           </>
         )}
 
-        {/* Jaipur Royal Heritage Footer Strip showcasing the complete visual collection */}
-        <footer className="jaipur-card rounded-2xl px-5 py-4 flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <div className="h-10 w-8 jharokha-frame overflow-hidden border border-[#d97706] shadow-xs shrink-0">
-              <img
-                src="/jaipur/09-nimbu-mirchi-logo.jpg"
-                alt="Shunya Nimbu Mirchi Seal"
-                className="h-full w-full object-cover"
-              />
-            </div>
-            <div>
-              <div className="font-royal text-base font-bold text-[#7a1837]">
-                Shunya — Pink City Constraint Engine
-              </div>
-              <p className="text-[11px] text-[#7c5647]">
-                Google OR-Tools CP-SAT · State-Aware Greedy · Independent Validation · Built for Amazon Winter Hacks
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2">
-            {[
-              { src: '/jaipur/01-hawa-mahal.jpg', alt: 'Hawa Mahal' },
-              { src: '/jaipur/02-alta-hands.jpg', alt: 'Alta Hands' },
-              { src: '/jaipur/03-royal-elephant.jpg', alt: 'Royal Elephant' },
-              { src: '/jaipur/04-perfect-match.jpg', alt: 'Perfect Match' },
-              { src: '/jaipur/05-dil-se-desi.jpg', alt: 'Dil Se Desi' },
-              { src: '/jaipur/06-lotus-hands.jpg', alt: 'Lotus Harmony' },
-              { src: '/jaipur/08-pink-arches.jpg', alt: 'Jaipur Arches' },
-            ].map((art) => (
-              <div
-                key={art.src}
-                title={art.alt}
-                className="h-8 w-8 rounded-lg overflow-hidden border border-[#d9a68c] shadow-2xs"
-              >
-                <img
-                  src={art.src}
-                  alt={art.alt}
-                  className="h-full w-full object-cover object-center scale-110"
-                />
-              </div>
-            ))}
-          </div>
-        </footer>
       </main>
 
       {/* Global Upload / Load Dataset Modal */}

@@ -101,8 +101,8 @@ export default function ComparisonTable({ greedy, cpsat }) {
     },
     {
       label: 'Execution time (ms)',
-      greedy: fmt(greedy, (s) => s.solve_time_ms.toFixed(2)),
-      cpsat: fmt(cpsat, (s) => s.solve_time_ms.toFixed(2)),
+      greedy: fmt(greedy, (s) => (s.solve_time_ms != null ? s.solve_time_ms.toFixed(2) : '—')),
+      cpsat: fmt(cpsat, (s) => (s.solve_time_ms != null ? s.solve_time_ms.toFixed(2) : '—')),
     },
     {
       label: 'Model size (vars / constraints)',

@@ -15,7 +15,7 @@ const FAMILY_PALETTE = [
 ]
 
 function getFamilyColor(familyId, familyIndexMap) {
-  if (!familyId) return '#64748b'
+  if (!familyId || !(familyIndexMap instanceof Map)) return '#64748b'
   const idx = familyIndexMap.get(familyId) ?? 0
   return FAMILY_PALETTE[idx % FAMILY_PALETTE.length]
 }
@@ -342,7 +342,7 @@ export default function SeatingCanvas({
               {familyOrder.length > 0 && familyOrder.length <= 10 && (
                 <div className="flex flex-wrap items-center gap-1.5 pl-2 border-l border-slate-200">
                   {familyOrder.map((fid) => {
-                    const color = getFamilyColor(fid, familyOrder)
+                    const color = getFamilyColor(fid, familyIndexMap)
                     const active = highlightedFamily === fid
                     return (
                       <button

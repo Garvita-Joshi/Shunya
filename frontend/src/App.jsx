@@ -322,22 +322,20 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setPhaseTab('phase1')}
-                className={`rounded-lg px-3.5 py-1.5 font-semibold transition cursor-pointer ${
-                  phaseTab === 'phase1'
+                className={`rounded-lg px-3.5 py-1.5 font-semibold transition cursor-pointer ${phaseTab === 'phase1'
                     ? 'bg-gradient-to-r from-[#9f1d45] to-[#c23b5a] text-[#fff8f0] shadow-xs'
                     : 'text-[#6c4134] hover:text-[#7a1837]'
-                }`}
+                  }`}
               >
                 Pre-Event Allocation
               </button>
               <button
                 type="button"
                 onClick={() => setPhaseTab('phase2')}
-                className={`rounded-lg px-3.5 py-1.5 font-semibold transition cursor-pointer ${
-                  phaseTab === 'phase2'
+                className={`rounded-lg px-3.5 py-1.5 font-semibold transition cursor-pointer ${phaseTab === 'phase2'
                     ? 'bg-gradient-to-r from-[#9f1d45] to-[#c23b5a] text-[#fff8f0] shadow-xs'
                     : 'text-[#6c4134] hover:text-[#7a1837]'
-                }`}
+                  }`}
               >
                 Live-Event Reallocation
               </button>
@@ -407,11 +405,10 @@ export default function App() {
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-2">
                       <span
-                        className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider border backdrop-blur-sm ${
-                          selectedCustom
+                        className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider border backdrop-blur-sm ${selectedCustom
                             ? 'bg-amber-400/25 text-amber-100 border-amber-300/60'
                             : 'bg-white/20 text-[#fff6ec] border-white/35'
-                        }`}
+                          }`}
                       >
                         <Database className="h-3 w-3" />
                         {selectedCustom ? `Custom · ${selectedCustom.source}` : 'Pink City Built-in Scenario'}
@@ -528,13 +525,12 @@ export default function App() {
                     </div>
                     <div className="mt-2.5 h-2 w-full rounded-full bg-[#f0dfd2] overflow-hidden">
                       <div
-                        className={`h-full rounded-full transition-all ${
-                          problemSummary.guestCount > problemSummary.totalSeats
+                        className={`h-full rounded-full transition-all ${problemSummary.guestCount > problemSummary.totalSeats
                             ? 'bg-red-600'
                             : problemSummary.utilizationPct > 90
                               ? 'bg-amber-500'
                               : 'bg-gradient-to-r from-[#b5335d] to-[#d97706]'
-                        }`}
+                          }`}
                         style={{ width: `${problemSummary.utilizationPct}%` }}
                       />
                     </div>
@@ -655,13 +651,24 @@ export default function App() {
                       Find the Perfect Match
                     </h2>
                   </div>
-                  <p className="text-xs text-[#7c5647] mt-1 max-w-2xl">
-                    Arrange the loaded dataset using Greedy Baseline and Google OR-Tools CP-SAT under the constraints above.
-                  </p>
                 </div>
               </div>
 
               <div className="flex flex-wrap items-center gap-3 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setIsDatasetModalOpen(true)}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#e5a3ba] bg-[#fdf0f5] px-4 py-2.5 text-xs font-semibold text-[#9f1d45] hover:bg-[#fae0ea] transition cursor-pointer"
+                >
+                  <Upload className="h-3.5 w-3.5" />
+                  Upload Dataset
+                  {customDatasets.length > 0 && (
+                    <span className="ml-0.5 rounded-full bg-[#9f1d45]/15 px-1.5 py-0.2 text-[10px] font-mono font-bold text-[#9f1d45]">
+                      {customDatasets.length}
+                    </span>
+                  )}
+                </button>
+
                 <button
                   type="button"
                   disabled={!problem || runningAction !== null}
@@ -672,26 +679,6 @@ export default function App() {
                   {runningAction === 'compare'
                     ? 'Running Greedy & CP-SAT...'
                     : 'Compare Both Solvers'}
-                </button>
-
-                <button
-                  type="button"
-                  disabled={!problem || runningAction !== null}
-                  onClick={handleRunCpsat}
-                  className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#c7cdf0] bg-[#f4f5fc] px-4 py-2.5 text-xs font-semibold text-[#1f2a68] hover:bg-[#e7eaf9] disabled:opacity-50 transition cursor-pointer"
-                >
-                  <Play className="h-3.5 w-3.5" />
-                  {runningAction === 'cpsat' ? 'Solving...' : 'Run CP-SAT'}
-                </button>
-
-                <button
-                  type="button"
-                  disabled={!problem || runningAction !== null}
-                  onClick={handleRunGreedy}
-                  className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#e0c3af] bg-white px-4 py-2.5 text-xs font-semibold text-[#6b3a2c] hover:bg-[#fdf2e9] disabled:opacity-50 transition cursor-pointer"
-                >
-                  <Zap className="h-3.5 w-3.5 text-[#d97706]" />
-                  {runningAction === 'greedy' ? 'Running...' : 'Run Greedy'}
                 </button>
               </div>
             </section>

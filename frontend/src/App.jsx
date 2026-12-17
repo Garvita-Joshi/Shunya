@@ -581,155 +581,155 @@ export default function App() {
               </div>
             )}
 
-            {/* 1. Algorithm Execution (Image 4: Perfect Match) & Constraint Rules (Image 5: Dil Se Desi) */}
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-              <section className="lg:col-span-7 jaipur-card rounded-2xl p-5 flex flex-col sm:flex-row gap-4">
-                {/* Image 5: Dil se Desi Arch Art Card */}
-                <div className="hidden sm:block w-32 shrink-0 rounded-xl overflow-hidden border-2 border-[#d97706]/50 shadow-sm relative bg-[#0c1452]">
-                  <img
-                    src="/jaipur/05-dil-se-desi.jpg"
-                    alt="Dil Se Desi Jaipur Arch"
-                    className="h-full w-full object-cover object-center"
-                  />
-                  <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#0c1452]/90 via-transparent to-transparent p-2 text-center">
-                    <span className="text-[9px] font-bold uppercase tracking-widest text-[#fde68a]">
-                      Shahi Rules
-                    </span>
-                  </div>
+            {/* 1a. Constraint Rules & Objective — Full-Width Horizontal Strip (Image 5: Dil Se Desi) */}
+            <section className="jaipur-card rounded-2xl p-5 flex flex-col md:flex-row items-stretch gap-5">
+              {/* Image 5: Dil se Desi Arch Art Card */}
+              <div className="hidden md:block w-36 shrink-0 rounded-xl overflow-hidden border-2 border-[#d97706]/50 shadow-sm relative bg-[#0c1452]">
+                <img
+                  src="/jaipur/05-dil-se-desi.jpg"
+                  alt="Dil Se Desi Jaipur Arch"
+                  className="h-full w-full object-cover object-center"
+                />
+                <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#0c1452]/90 via-transparent to-transparent p-2 text-center">
+                  <span className="text-[9px] font-bold uppercase tracking-widest text-[#fde68a]">
+                    Shahi Rules
+                  </span>
                 </div>
+              </div>
 
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center justify-between gap-2">
-                    <div>
-                      <h2 className="font-royal text-xl font-bold text-[#7a1837]">
-                        Constraint Rules &amp; Objective
-                      </h2>
-                      <p className="text-[11px] text-[#7c5647] mt-0.5">
-                        Shared identically by Greedy Baseline and OR-Tools CP-SAT for fair comparison.
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="mt-3.5 grid grid-cols-1 sm:grid-cols-2 gap-3.5 text-xs">
-                    <div className="rounded-xl border border-[#e6cbb8] bg-white/80 p-3.5">
-                      <div className="text-[10px] font-bold uppercase tracking-wider text-[#9f1d45] mb-2">
-                        Hard Constraints (Must Pass)
-                      </div>
-                      <ul className="space-y-1.5 text-[#3e2218]">
-                        <li className="flex items-start gap-2">
-                          <span className="h-1.5 w-1.5 rounded-full bg-[#b5335d] mt-1.5 shrink-0" />
-                          Every guest assigned exactly once
-                        </li>
-                        <li className="flex items-start gap-2">
-                          <span className="h-1.5 w-1.5 rounded-full bg-[#b5335d] mt-1.5 shrink-0" />
-                          Physical seat-unit capacity never exceeded
-                        </li>
-                        <li className="flex items-start gap-2">
-                          <span className="h-1.5 w-1.5 rounded-full bg-[#b5335d] mt-1.5 shrink-0" />
-                          Wheelchair users on accessible tables with bays
-                        </li>
-                        <li className="flex items-start gap-2">
-                          <span className="h-1.5 w-1.5 rounded-full bg-[#b5335d] mt-1.5 shrink-0" />
-                          Grandparents guaranteed warm &amp; draught-free tables
-                        </li>
-                        <li className="flex items-start gap-2">
-                          <span className="h-1.5 w-1.5 rounded-full bg-[#b5335d] mt-1.5 shrink-0" />
-                          Conflicting guests (feuding uncles) separated
-                        </li>
-                      </ul>
-                    </div>
-
-                    <div className="rounded-xl border border-[#e6cbb8] bg-white/80 p-3.5">
-                      <div className="text-[10px] font-bold uppercase tracking-wider text-[#1f2a68] mb-2">
-                        Soft Preferences (Penalties)
-                      </div>
-                      <ul className="space-y-2.5 text-[#3e2218]">
-                        <li className="flex items-center justify-between gap-2">
-                          <span>Family grouping (per split)</span>
-                          <span className="rounded-md bg-[#eef0fb] border border-[#c7cdf0] px-2 py-0.5 font-mono font-bold text-[#1f2a68]">
-                            +{weights.family_split}
-                          </span>
-                        </li>
-                        <li className="flex items-center justify-between gap-2">
-                          <span>Elderly without heater</span>
-                          <span className="rounded-md bg-amber-100 border border-amber-300 px-2 py-0.5 font-mono font-bold text-amber-900">
-                            +{weights.elderly_no_heater}
-                          </span>
-                        </li>
-                        <li className="flex items-center justify-between gap-2">
-                          <span>Warm-table preference</span>
-                          <span className="rounded-md bg-rose-100 border border-rose-200 px-2 py-0.5 font-mono font-bold text-rose-900">
-                            +15
-                          </span>
-                        </li>
-                      </ul>
-                    </div>
-                  </div>
-                </div>
-              </section>
-
-              {/* Run Solvers Card featuring Image 4: You Are My Perfect Match */}
-              <section className="lg:col-span-5 jaipur-card rounded-2xl p-5 flex flex-col justify-between relative overflow-hidden">
-                <div className="flex items-start justify-between gap-3">
+              <div className="flex-1 min-w-0 flex flex-col justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <div className="flex items-center gap-2">
-                      <Cpu className="h-4 w-4 text-[#9f1d45]" />
-                      <h2 className="font-royal text-xl font-bold text-[#7a1837]">
-                        Find the Perfect Match
-                      </h2>
-                    </div>
-                    <p className="text-[11px] text-[#7c5647] mt-1">
-                      Execute Greedy Baseline and Google OR-Tools CP-SAT directly on the active wedding dataset.
+                    <h2 className="font-royal text-xl font-bold text-[#7a1837]">
+                      Constraint Rules &amp; Objective
+                    </h2>
+                    <p className="text-[11px] text-[#7c5647] mt-0.5">
+                      Driven directly by the active wedding dataset and shared identically by Greedy Baseline and OR-Tools CP-SAT.
                     </p>
                   </div>
-
-                  {/* Image 4: Vintage Jaipur Tiger Matchbox Art */}
-                  <div className="h-24 w-18 shrink-0 rounded-xl overflow-hidden border-2 border-[#e06a92] shadow-md bg-[#f8b3ca] rotate-1">
-                    <img
-                      src="/jaipur/04-perfect-match.jpg"
-                      alt="You Are My Perfect Match Jaipur Art"
-                      className="h-full w-full object-cover object-center"
-                    />
-                  </div>
+                  <span className="inline-flex items-center rounded-full bg-[#fdf0f5] border border-[#e5a3ba] px-3 py-1 font-mono text-[10px] font-bold text-[#9f1d45]">
+                    {problemSummary
+                      ? `${problemSummary.guestCount} guests · ${problemSummary.tableCount} tables`
+                      : 'Dataset Rules'}
+                  </span>
                 </div>
 
-                <div className="mt-4 space-y-2.5">
-                  <button
-                    type="button"
-                    disabled={!problem || runningAction !== null}
-                    onClick={handleCompareBoth}
-                    className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#9f1d45] via-[#be315a] to-[#c96228] px-4 py-2.5 text-xs font-bold text-[#fffaf2] shadow-md hover:brightness-105 disabled:opacity-50 transition cursor-pointer"
-                  >
-                    <Sparkles className="h-4 w-4 text-[#fde68a]" />
-                    {runningAction === 'compare'
-                      ? 'Running Greedy & CP-SAT...'
-                      : 'Compare Both Solvers'}
-                  </button>
+                <div className="mt-3.5 grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+                  <div className="rounded-xl border border-[#e6cbb8] bg-white/85 p-4">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-[#9f1d45] mb-2">
+                      Hard Constraints (Must Pass)
+                    </div>
+                    <ul className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1.5 text-[#3e2218]">
+                      <li className="flex items-start gap-2">
+                        <span className="h-1.5 w-1.5 rounded-full bg-[#b5335d] mt-1.5 shrink-0" />
+                        Every guest assigned once
+                      </li>
+                      <li className="flex items-start gap-2">
+                        <span className="h-1.5 w-1.5 rounded-full bg-[#b5335d] mt-1.5 shrink-0" />
+                        Table capacity respected
+                      </li>
+                      <li className="flex items-start gap-2">
+                        <span className="h-1.5 w-1.5 rounded-full bg-[#b5335d] mt-1.5 shrink-0" />
+                        Wheelchair accessible tables
+                      </li>
+                      <li className="flex items-start gap-2">
+                        <span className="h-1.5 w-1.5 rounded-full bg-[#b5335d] mt-1.5 shrink-0" />
+                        Grandparents warm &amp; draught-free
+                      </li>
+                      <li className="flex items-start gap-2 sm:col-span-2">
+                        <span className="h-1.5 w-1.5 rounded-full bg-[#b5335d] mt-1.5 shrink-0" />
+                        Conflicting guests separated (H4 strict conflicts)
+                      </li>
+                    </ul>
+                  </div>
 
-                  <div className="grid grid-cols-2 gap-2.5">
-                    <button
-                      type="button"
-                      disabled={!problem || runningAction !== null}
-                      onClick={handleRunCpsat}
-                      className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#c7cdf0] bg-[#f4f5fc] px-3.5 py-2 text-xs font-semibold text-[#1f2a68] hover:bg-[#e7eaf9] disabled:opacity-50 transition cursor-pointer"
-                    >
-                      <Play className="h-3.5 w-3.5" />
-                      {runningAction === 'cpsat' ? 'Solving...' : 'Run CP-SAT'}
-                    </button>
-
-                    <button
-                      type="button"
-                      disabled={!problem || runningAction !== null}
-                      onClick={handleRunGreedy}
-                      className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#e0c3af] bg-white px-3.5 py-2 text-xs font-semibold text-[#6b3a2c] hover:bg-[#fdf2e9] disabled:opacity-50 transition cursor-pointer"
-                    >
-                      <Zap className="h-3.5 w-3.5 text-[#d97706]" />
-                      {runningAction === 'greedy' ? 'Running...' : 'Run Greedy'}
-                    </button>
+                  <div className="rounded-xl border border-[#e6cbb8] bg-white/85 p-4">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-[#1f2a68] mb-2">
+                      Soft Preferences (Dataset Objective Weights)
+                    </div>
+                    <ul className="space-y-2 text-[#3e2218]">
+                      <li className="flex items-center justify-between gap-2">
+                        <span>Family grouping (per split)</span>
+                        <span className="rounded-md bg-[#eef0fb] border border-[#c7cdf0] px-2.5 py-0.5 font-mono font-bold text-[#1f2a68]">
+                          +{problem?.weights?.family_split ?? weights.family_split}
+                        </span>
+                      </li>
+                      <li className="flex items-center justify-between gap-2">
+                        <span>Elderly without heater</span>
+                        <span className="rounded-md bg-amber-100 border border-amber-300 px-2.5 py-0.5 font-mono font-bold text-amber-900">
+                          +{problem?.weights?.elderly_no_heater ?? weights.elderly_no_heater}
+                        </span>
+                      </li>
+                      <li className="flex items-center justify-between gap-2">
+                        <span>Warm-table preference</span>
+                        <span className="rounded-md bg-rose-100 border border-rose-200 px-2.5 py-0.5 font-mono font-bold text-rose-900">
+                          +{problem?.weights?.warm_preference ?? 15}
+                        </span>
+                      </li>
+                    </ul>
                   </div>
                 </div>
-              </section>
-            </div>
+              </div>
+            </section>
+
+            {/* 1b. Find the Perfect Match — Full-Width Horizontal Strip (Image 4: Perfect Match) */}
+            <section className="jaipur-card rounded-2xl p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+              <div className="flex items-center gap-4 min-w-0">
+                {/* Image 4: Vintage Jaipur Tiger Matchbox Art */}
+                <div className="h-20 w-16 shrink-0 rounded-xl overflow-hidden border-2 border-[#e06a92] shadow-md bg-[#f8b3ca]">
+                  <img
+                    src="/jaipur/04-perfect-match.jpg"
+                    alt="You Are My Perfect Match Jaipur Art"
+                    className="h-full w-full object-cover object-center"
+                  />
+                </div>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <Cpu className="h-4 w-4 text-[#9f1d45] shrink-0" />
+                    <h2 className="font-royal text-xl font-bold text-[#7a1837]">
+                      Find the Perfect Match
+                    </h2>
+                  </div>
+                  <p className="text-xs text-[#7c5647] mt-1 max-w-2xl">
+                    Arrange the loaded dataset using Greedy Baseline and Google OR-Tools CP-SAT under the constraints above.
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-3 shrink-0">
+                <button
+                  type="button"
+                  disabled={!problem || runningAction !== null}
+                  onClick={handleCompareBoth}
+                  className="inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#9f1d45] via-[#be315a] to-[#c96228] px-5 py-2.5 text-xs font-bold text-[#fffaf2] shadow-md hover:brightness-105 disabled:opacity-50 transition cursor-pointer"
+                >
+                  <Sparkles className="h-4 w-4 text-[#fde68a]" />
+                  {runningAction === 'compare'
+                    ? 'Running Greedy & CP-SAT...'
+                    : 'Compare Both Solvers'}
+                </button>
+
+                <button
+                  type="button"
+                  disabled={!problem || runningAction !== null}
+                  onClick={handleRunCpsat}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#c7cdf0] bg-[#f4f5fc] px-4 py-2.5 text-xs font-semibold text-[#1f2a68] hover:bg-[#e7eaf9] disabled:opacity-50 transition cursor-pointer"
+                >
+                  <Play className="h-3.5 w-3.5" />
+                  {runningAction === 'cpsat' ? 'Solving...' : 'Run CP-SAT'}
+                </button>
+
+                <button
+                  type="button"
+                  disabled={!problem || runningAction !== null}
+                  onClick={handleRunGreedy}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#e0c3af] bg-white px-4 py-2.5 text-xs font-semibold text-[#6b3a2c] hover:bg-[#fdf2e9] disabled:opacity-50 transition cursor-pointer"
+                >
+                  <Zap className="h-3.5 w-3.5 text-[#d97706]" />
+                  {runningAction === 'greedy' ? 'Running...' : 'Run Greedy'}
+                </button>
+              </div>
+            </section>
 
             {/* 2. Seating Visualisation */}
             {problem && (

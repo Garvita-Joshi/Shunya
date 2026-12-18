@@ -309,8 +309,19 @@ export const updateEmployeeTaskStatusV1 = (taskId, status) =>
 
 export const fetchCoupleDashboardV1 = () => apiV1Fetch('/api/v1/couple/dashboard')
 export const fetchCoupleWeddingV1 = (weddingId) => apiV1Fetch(`/api/v1/couple/weddings/${weddingId}`)
+export const fetchCoupleWorkspaceV1 = (weddingId) =>
+  apiV1Fetch(`/api/v1/couple/weddings/${weddingId}/workspace`)
+export const updateCoupleWeddingProfileV1 = (weddingId, payload) =>
+  apiV1Fetch(`/api/v1/couple/weddings/${weddingId}`, { method: 'PATCH', body: JSON.stringify(payload) })
 export const addCoupleGuestProfileV1 = (weddingId, payload) =>
   apiV1Fetch(`/api/v1/couple/weddings/${weddingId}/guests`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+export const deleteCoupleGuestV1 = (weddingId, guestId) =>
+  apiV1Fetch(`/api/v1/couple/weddings/${weddingId}/guests/${guestId}`, { method: 'DELETE' })
+export const submitCoupleSeatingPreferenceV1 = (weddingId, payload) =>
+  apiV1Fetch(`/api/v1/couple/weddings/${weddingId}/seating-preferences`, {
     method: 'POST',
     body: JSON.stringify(payload),
   })

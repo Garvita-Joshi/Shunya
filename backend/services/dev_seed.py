@@ -14,12 +14,18 @@ from backend.models import (
     EmployeeProfile,
     GuestProfile,
     Invitation,
+    Notification,
     Organisation,
     OrganisationMembership,
+    SeatingPreference,
+    SupportTicket,
+    SupportTicketMessage,
     User,
     Wedding,
+    WeddingAnnouncement,
     WeddingFunction,
     WeddingMembership,
+    WeddingTask,
     allocate_next_employee_code,
     seed_roles_and_permissions,
 )
@@ -313,6 +319,130 @@ def seed_dev_test_accounts(db: Session, settings: Settings | None = None) -> Non
                     status="pending",
                     expires_at=utc_now() + timedelta(days=30),
                     created_by_user_id=org_owner.id,
+                )
+            )
+
+    # 7. Seed Phase D sample tasks, family member, seating preference, announcement, ticket & notifications
+    if db.scalar(select(GuestProfile).where(GuestProfile.wedding_id == w1.id, GuestProfile.solver_guest_id == 102)) is None:
+        db.add(
+            GuestProfile(
+                wedding_id=w1.id,
+                solver_guest_id=102,
+                full_name="Sunita Auntie",
+                phone="+919800003334",
+                family_id="FAM-01",
+            )
+        )
+
+    if emp_user is not None and db.scalar(select(WeddingTask).where(WeddingTask.wedding_id == w1.id)) is None:
+        db.add_all(
+            [
+                WeddingTask(
+                    organisation_id=org.id,
+                    wedding_id=w1.id,
+                    assigned_to_user_id=emp_user.id,
+                    title="Finalise wheelchair-accessible VIP table layout",
+                    description="Confirm 2 wheelchair bays and draught-free heaters for Sharma elders.",
+                    priority="high",
+                    status="in_progress",
+                    due_date="2026-11-18",
+                    created_by_user_id=org_owner.id,
+                ),
+                WeddingTask(
+                    organisation_id=org.id,
+                    wedding_id=w1.id,
+                    assigned_to_user_id=emp_user.id,
+                    title="Confirm Sangeet stage sound check",
+                    description="Verify AV vendor setup at Surya Mahal Courtyard.",
+                    priority="medium",
+                    status="completed",
+                    due_date="2026-11-15",
+                    completed_at=utc_now(),
+                    created_by_user_id=org_owner.id,
+                ),
+            ]
+        )
+
+    if db.scalar(select(SeatingPreference).where(SeatingPreference.wedding_id == w1.id)) is None:
+        db.add(
+            SeatingPreference(
+                wedding_id=w1.id,
+                guest_name="Rajesh Uncle & Family",
+                submitted_by_user_id=bride.id,
+                family_grouping_note="Seat entire FAM-01 family together near main stage",
+                elderly_comfort=True,
+                wheelchair_accessible=False,
+                conflict_note="Keep separate from Uncle Rakesh",
+                status="reviewed",
+            )
+        )
+
+    if db.scalar(select(WeddingAnnouncement).where(WeddingAnnouncement.wedding_id == w1.id)) is None:
+        db.add(
+            WeddingAnnouncement(
+                organisation_id=org.id,
+                wedding_id=w1.id,
+                author_user_id=org_owner.id,
+                author_role="organisation",
+                author_name=org_owner.full_name,
+                title="Welcome to Ananya & Vikram's Royal Celebration!",
+                body="Sangeet begins at 7:30 PM at Surya Mahal Courtyard. Shuttle cars depart from Rambagh Gate at 7:00 PM.",
+                audience="all",
+            )
+        )
+
+    if db.scalar(select(SupportTicket).where(SupportTicket.ticket_code == "SHN-0001")) is None:
+        t = SupportTicket(
+            ticket_code="SHN-0001",
+            organisation_id=org.id,
+            wedding_id=w1.id,
+            created_by_user_id=guest.id,
+            creator_role="guest",
+            category="seating",
+            subject="Confirm family seating together at Reception",
+            description="Could you please confirm that Rajesh Uncle and Sunita Auntie are seated at the same table?",
+            priority="medium",
+            status="open",
+            assigned_employee_user_id=emp_user.id if emp_user else None,
+            solver_guest_id=101,
+        )
+        db.add(t)
+        db.flush()
+        db.add(
+            SupportTicketMessage(
+                ticket_id=t.id,
+                sender_user_id=guest.id,
+                sender_role="guest",
+                sender_name=guest.full_name,
+                message=t.description,
+            )
+        )
+
+    if db.scalar(select(Notification).where(Notification.user_id == org_owner.id)) is None:
+        for uid, ttl, msg in [
+            (org_owner.id, "New support ticket SHN-0001", "Rajesh Uncle asked to confirm family seating for Reception."),
+            (bride.id, "Welcome to your shared wedding dashboard", "Both Bride & Groom accounts share live wedding updates."),
+            (guest.id, "Invitation confirmed", "Your invitation to Ananya & Vikram Royal Wedding is active."),
+        ]:
+            db.add(
+                Notification(
+                    user_id=uid,
+                    organisation_id=org.id,
+                    wedding_id=w1.id,
+                    category="general",
+                    title=ttl,
+                    message=msg,
+                )
+            )
+        if emp_user is not None:
+            db.add(
+                Notification(
+                    user_id=emp_user.id,
+                    organisation_id=org.id,
+                    wedding_id=w1.id,
+                    category="task",
+                    title="Assigned task: Finalise VIP table layout",
+                    message="High-priority seating task assigned for Ananya & Vikram Royal Wedding.",
                 )
             )
 

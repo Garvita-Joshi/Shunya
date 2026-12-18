@@ -361,3 +361,10 @@ export const addSupportTicketMessageV1 = (ticketId, message) =>
     method: 'POST',
     body: JSON.stringify({ message }),
   })
+
+// --- Notifications v1 ---
+export const fetchNotificationsV1 = () => apiV1Fetch('/api/v1/notifications')
+export const markNotificationReadV1 = (id) =>
+  apiV1Fetch(`/api/v1/notifications/${id}/read`, { method: 'POST' })
+export const markAllNotificationsReadV1 = () =>
+  apiV1Fetch('/api/v1/notifications/read-all', { method: 'POST' })

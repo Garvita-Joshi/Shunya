@@ -53,12 +53,17 @@ import HomePage from './pages/HomePage'
 import AuthExperience from './auth/AuthExperience'
 import { ProtectedRoute, defaultRouteForRole, useAuth } from './auth/AuthContext'
 import {
-  AdminDashboardV1,
-  CoupleDashboardV1,
-  EmployeeDashboardV1,
-  GuestDashboardV1,
-  OrganisationDashboardV1,
-} from './auth/RoleDashboardsV1'
+  fetchNotificationsV1,
+  fetchOrgWeddingSeatingV1,
+  markAllNotificationsReadV1,
+  markNotificationReadV1,
+} from './auth/authV1Api'
+import AdminDashboardD from './dashboards/AdminDashboardD'
+import CoupleDashboardD from './dashboards/CoupleDashboardD'
+import EmployeeDashboardD from './dashboards/EmployeeDashboardD'
+import GuestDashboardD from './dashboards/GuestDashboardD'
+import OrganisationDashboardD from './dashboards/OrganisationDashboardD'
+import SupportTicketsPanel from './dashboards/SupportTicketsPanel'
 import {
   fetchCurrentUser,
   fetchNotifications,
@@ -179,9 +184,9 @@ export default function App() {
   }
 
   const refreshNotifications = async () => {
-    if (!getStoredToken()) return
+    if (!authUser) return
     try {
-      const res = await fetchNotifications()
+      const res = await fetchNotificationsV1()
       setNotifications(res.notifications || [])
       setUnreadCount(res.unread_count || 0)
     } catch {
@@ -192,6 +197,7 @@ export default function App() {
   useEffect(() => {
     if (authUser) {
       setPhaseTab(defaultTabForRole(authUser.role))
+      refreshNotifications()
       if (typeof window !== 'undefined') {
         const target = defaultRouteForRole(authUser.role)
         if (!window.location.pathname.startsWith('/dashboard')) {
@@ -223,7 +229,7 @@ export default function App() {
 
   const handleOpenWeddingInStudio = async (weddingId, targetMode = 'event') => {
     try {
-      const res = await fetchWeddingSeating(weddingId)
+      const res = await fetchOrgWeddingSeatingV1(weddingId)
       if (!res?.problem) return
       const loadedProb = cloneProblem(res.problem)
       if (targetMode === 'live') {
@@ -874,7 +880,7 @@ export default function App() {
                       <button
                         type="button"
                         onClick={async () => {
-                          await markAllNotificationsRead()
+                          await markAllNotificationsReadV1()
                           refreshNotifications()
                         }}
                         className="text-[10px] font-semibold text-[#9f1d45] hover:underline cursor-pointer"
@@ -891,17 +897,16 @@ export default function App() {
                             key={n.id}
                             type="button"
                             onClick={async () => {
-                              await markNotificationRead(n.id)
+                              await markNotificationReadV1(n.id)
                               refreshNotifications()
                               setShowNotifMenu(false)
-                              if (n.link_tab === 'support') setPhaseTab('support')
                             }}
                             className={`w-full text-left px-4 py-2.5 hover:bg-[#fdf0f5] transition cursor-pointer ${
                               !n.is_read ? 'bg-[#fdf0f5]/60' : 'bg-white'
                             }`}
                           >
                             <div className="font-bold text-[#3b1521]">{n.title}</div>
-                            <div className="text-[11px] text-[#6e525b] mt-0.5">{n.body}</div>
+                            <div className="text-[11px] text-[#6e525b] mt-0.5">{n.message}</div>
                           </button>
                         ))
                       )}
@@ -959,26 +964,41 @@ export default function App() {
           />
         ) : phaseTab === 'admin' ? (
           <ProtectedRoute allowedRoles={['admin']} onUnauthorized={() => navigatePublic('auth', 'admin')}>
-            <AdminDashboardV1 onOpenSolver={() => setPhaseTab('event')} />
+            <AdminDashboardD
+              onOpenSolver={() => setPhaseTab('event')}
+              supportPanel={<SupportTicketsPanel onActivity={refreshNotifications} />}
+            />
           </ProtectedRoute>
         ) : phaseTab === 'org' || phaseTab === 'org_calendar' ? (
           <ProtectedRoute allowedRoles={['organisation', 'admin']} onUnauthorized={() => navigatePublic('auth', 'organisation')}>
-            <OrganisationDashboardV1 onOpenSolver={() => setPhaseTab('event')} />
+            <OrganisationDashboardD
+              key={phaseTab}
+              initialTab={phaseTab === 'org_calendar' ? 'calendar' : 'weddings'}
+              onOpenWeddingInStudio={handleOpenWeddingInStudio}
+              supportPanel={<SupportTicketsPanel onActivity={refreshNotifications} />}
+            />
           </ProtectedRoute>
         ) : phaseTab === 'employee' ? (
           <ProtectedRoute allowedRoles={['employee', 'admin']} onUnauthorized={() => navigatePublic('auth', 'employee')}>
-            <EmployeeDashboardV1
-              onOpenSolver={() => setPhaseTab('event')}
+            <EmployeeDashboardD
+              onOpenWeddingInStudio={handleOpenWeddingInStudio}
               onUserUpdated={(updated) => setAuthUserState(updated)}
+              supportPanel={<SupportTicketsPanel onActivity={refreshNotifications} />}
             />
           </ProtectedRoute>
         ) : phaseTab === 'couple' || phaseTab === 'couple_seating' ? (
           <ProtectedRoute allowedRoles={['bride', 'groom', 'couple', 'admin']} onUnauthorized={() => navigatePublic('auth', 'couple')}>
-            <CoupleDashboardV1 user={authUser} />
+            <CoupleDashboardD
+              user={authUser}
+              supportPanel={<SupportTicketsPanel onActivity={refreshNotifications} />}
+            />
           </ProtectedRoute>
         ) : phaseTab === 'guest' ? (
           <ProtectedRoute allowedRoles={['guest', 'admin']} onUnauthorized={() => navigatePublic('auth', 'guest')}>
-            <GuestDashboardV1 user={authUser} />
+            <GuestDashboardD
+              user={authUser}
+              supportPanel={<SupportTicketsPanel onActivity={refreshNotifications} />}
+            />
           </ProtectedRoute>
         ) : phaseTab === 'live' ? (
           <Phase2Workspace

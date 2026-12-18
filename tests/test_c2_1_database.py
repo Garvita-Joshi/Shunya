@@ -569,5 +569,6 @@ def test_startup_safety_blocks_console_otp_outside_development() -> None:
         refresh_token_days=7,
         invitation_expiry_hours=72,
         password_reset_minutes=30,
+        jwt_secret_key="prod-secret-key-with-more-than-thirty-two-chars",
     )
     prod_safe.validate_startup_safety()  # Must not raise

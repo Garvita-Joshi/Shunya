@@ -1,5 +1,15 @@
 """Shaadi Seating Solver — Constraint Optimisation Engine for Indian Weddings."""
 
+from .constraints import (
+    CONSTRAINT_CATALOG,
+    EVENT_TYPE_LABELS,
+    EVENT_TYPE_PROFILES,
+    EVENT_TYPES,
+    ConstraintConfig,
+    ConstraintRuleSchema,
+    EventConfig,
+    constraint_catalog_dicts,
+)
 from .cpsat_solver import solve_cpsat
 from .explainer import (
     build_relationship_graph_payload,
@@ -34,6 +44,14 @@ from .relationships import (
     ResolvedRelationship,
     build_sparse_relationship_graph,
 )
+from .strategies import (
+    SOLVER_STRATEGIES,
+    CpsatStrategy,
+    GreedyStrategy,
+    SolverStrategy,
+    run_optimisation,
+    serialize_generalised_solution,
+)
 from .validator import (
     evaluate_solution,
     validate_and_diagnose,
@@ -41,8 +59,17 @@ from .validator import (
 )
 
 __all__ = [
+    "CONSTRAINT_CATALOG",
+    "ConstraintConfig",
+    "ConstraintRuleSchema",
+    "CpsatStrategy",
     "DEFAULT_RELATIONSHIP_WEIGHTS",
     "DiagnosticIssue",
+    "EVENT_TYPES",
+    "EVENT_TYPE_LABELS",
+    "EVENT_TYPE_PROFILES",
+    "EventConfig",
+    "GreedyStrategy",
     "Guest",
     "PHASE2_DEFAULT_WEIGHTS",
     "RELATIONSHIP_LABELS",
@@ -53,18 +80,23 @@ __all__ = [
     "RelationshipEdge",
     "RelationshipGroup",
     "ResolvedRelationship",
+    "SOLVER_STRATEGIES",
     "ScoreBreakdown",
     "SeatingProblem",
     "SeatingSession",
     "SeatingSolution",
+    "SolverStrategy",
     "SolverWeights",
     "Table",
     "build_relationship_graph_payload",
     "build_sparse_relationship_graph",
+    "constraint_catalog_dicts",
     "evaluate_solution",
     "explain_alternative_table",
     "explain_guest_seat",
     "explain_relocated_guest",
+    "run_optimisation",
+    "serialize_generalised_solution",
     "serialize_phase2_solution",
     "solve_cpsat",
     "solve_greedy",

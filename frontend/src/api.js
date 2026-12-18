@@ -262,3 +262,55 @@ export async function fetchAlternativeExplanation({
   }
   return res.json()
 }
+
+// ---------------------------------------------------------------------------
+// Generalised Event Platform & Developer Mode Benchmark API
+// ---------------------------------------------------------------------------
+
+export async function fetchPlatformSchema() {
+  const res = await fetch('/api/platform/schema')
+  if (!res.ok) throw new Error(`Failed to fetch platform schema (${res.status})`)
+  return res.json()
+}
+
+export async function createEventConfiguration(payload) {
+  const res = await fetch('/api/events/create', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}))
+    throw new Error(err.detail || `Failed to create event configuration (${res.status})`)
+  }
+  return res.json()
+}
+
+export async function solveGeneralisedEvent({
+  problem,
+  strategy = 'compare',
+  mode = null,
+  timeLimitSeconds = 10.0,
+}) {
+  const res = await fetch('/api/events/solve', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      problem,
+      strategy,
+      mode,
+      time_limit_seconds: timeLimitSeconds,
+    }),
+  })
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}))
+    throw new Error(err.detail || `Event optimisation failed (${res.status})`)
+  }
+  return res.json()
+}
+
+export async function fetchBenchmarksReport() {
+  const res = await fetch('/api/benchmarks/report')
+  if (!res.ok) throw new Error(`Failed to load benchmarks (${res.status})`)
+  return res.json()
+}

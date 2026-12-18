@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import random
 
+from .constraints import EVENT_TYPE_PROFILES, ConstraintConfig, EventConfig
 from .models import Guest, SeatingProblem, SolverWeights, Table
 from .relationships import RelationshipEdge, RelationshipGroup
 
@@ -231,6 +232,204 @@ def generate_wedding_scenario(
         tables=tables,
         relationships=relationships,
         relationship_groups=relationship_groups,
+    )
+
+
+def generate_event_scenario(
+    event_name: str = "Real-World Event",
+    event_type: str = "wedding",
+    num_guests: int = 36,
+    num_tables: int = 5,
+    default_capacity: int = 10,
+    reserved_seats_default: int = 0,
+    seed: int = 2026,
+    include_relationships: bool = True,
+    variable_capacities: bool = True,
+) -> SeatingProblem:
+    """Generate a rich, generalised mixed-constraint real-world event scenario.
+
+    Combines variable table capacities, reserved host/VIP seats, venue zones,
+    overlapping social groups, accessibility + wheelchair bays, elderly/grandparents,
+    facility comfort preferences (heater/fan/shade), VIP priorities, mandatory
+    sit-together companions, conflicts, and weighted social relationships.
+    """
+    rng = random.Random(seed)
+    profile = EVENT_TYPE_PROFILES.get(event_type, EVENT_TYPE_PROFILES["custom"])
+    zones = profile.get("zones", ["Main Hall", "East Wing", "Garden", "Stage Front"])
+    prof_weights = dict(profile["weights"])
+
+    tables: list[Table] = []
+    heater_count = max(1, round(num_tables * 0.45))
+    acc_count = max(1, round(num_tables * 0.3))
+
+    for idx in range(1, num_tables + 1):
+        row = (idx - 1) // 4 + 1
+        delta = rng.choice([-2, 0, 0, 2]) if (variable_capacities and default_capacity >= 6) else 0
+        cap = max(4, default_capacity + delta)
+        res = min(max(0, cap - 2), reserved_seats_default)
+        is_heater = idx <= heater_count
+        is_acc = idx <= acc_count
+        facs = []
+        if is_heater:
+            facs.append("heater")
+        if rng.random() < 0.65:
+            facs.append("fan")
+        if rng.random() < 0.60:
+            facs.append("shade")
+        tables.append(
+            Table(
+                id=idx,
+                name=f"Table {idx}",
+                capacity=cap,
+                reserved_seats=res,
+                near_heater=is_heater,
+                accessible=is_acc,
+                draught_free=is_heater or rng.random() < 0.75,
+                wheelchair_spots=max(2, cap // 4) if is_acc else 0,
+                distance_from_stage=row,
+                available=True,
+                facilities=facs,
+                zone=zones[(idx - 1) % len(zones)],
+                x=float(((idx - 1) % 4) * 140 + 80),
+                y=float(((idx - 1) // 4) * 140 + 80),
+                landmark_distances={"stage": float(row), "entrance": float(max(1, 5 - row))},
+            )
+        )
+
+    # Ensure enough total allocatable capacity for num_guests + safety margin
+    total_allocatable = sum(max(0, t.capacity - t.reserved_seats) for t in tables)
+    if total_allocatable < num_guests + max(2, num_guests // 10):
+        deficit = (num_guests + max(2, num_guests // 10)) - total_allocatable
+        per_table = (deficit + num_tables - 1) // max(1, num_tables)
+        for t in tables:
+            t.capacity += per_table
+
+    if event_type in ("conference", "corporate_event"):
+        group_pool = ["Keynote Track", "AI Systems", "Cloud Infra", "Founders Circle", "Design Guild"]
+    else:
+        group_pool = ["College Friends", "Sangeet Core", "Jaipur Neighbours", "Office Crew", "Cousins"]
+
+    guests: list[Guest] = []
+    guest_id = 101
+    fam_idx = 1
+    while len(guests) < num_guests:
+        remaining = num_guests - len(guests)
+        if remaining >= 2 and rng.random() < 0.65:
+            fam_size = min(remaining, rng.randint(2, 4))
+            fam_id = f"F{fam_idx:02d}"
+            surname = SURNAMES[(fam_idx - 1) % len(SURNAMES)]
+            fam_idx += 1
+            for m_idx in range(fam_size):
+                elderly = m_idx == 0 and rng.random() < 0.35
+                grandparent = elderly and rng.random() < 0.45
+                wheelchair = elderly and rng.random() < 0.30
+                vip_prio = 2 if (fam_idx <= 2 and m_idx == 0) else (1 if rng.random() < 0.15 else 0)
+                first = rng.choice(FIRST_NAMES)
+                display = f"{rng.choice(ELDER_PREFIXES)} {first} {surname}" if elderly else f"{first} {surname}"
+                sgs = rng.sample(group_pool, k=rng.choice([0, 1, 1, 2]))
+                comforts = []
+                if rng.random() < 0.25:
+                    comforts.append(rng.choice(["fan", "shade"]))
+                guests.append(
+                    Guest(
+                        id=guest_id,
+                        name=display,
+                        family_id=fam_id,
+                        elderly=elderly,
+                        grandparent=grandparent,
+                        wheelchair=wheelchair,
+                        prefers_warm=elderly or rng.random() < 0.15,
+                        space_required=2 if wheelchair else 1,
+                        vip=vip_prio > 0,
+                        vip_priority=vip_prio,
+                        age_category="senior" if elderly else "adult",
+                        social_groups=sgs,
+                        comfort_preferences=comforts,
+                    )
+                )
+                guest_id += 1
+        else:
+            first = rng.choice(FIRST_NAMES)
+            surname = rng.choice(SURNAMES)
+            vip_prio = 2 if rng.random() < 0.08 else (1 if rng.random() < 0.18 else 0)
+            sgs = rng.sample(group_pool, k=rng.choice([1, 1, 2]))
+            guests.append(
+                Guest(
+                    id=guest_id,
+                    name=f"{first} {surname}",
+                    family_id=None,
+                    elderly=rng.random() < 0.08,
+                    vip=vip_prio > 0,
+                    vip_priority=vip_prio,
+                    age_category="adult",
+                    social_groups=sgs,
+                    comfort_preferences=[rng.choice(["fan", "shade"])] if rng.random() < 0.2 else [],
+                )
+            )
+            guest_id += 1
+
+    # Cap wheelchair & grandparent counts within available venue capacity safely
+    acc_spots = sum(t.wheelchair_spots or t.capacity for t in tables if t.accessible)
+    wc_guests = [g for g in guests if g.wheelchair]
+    for extra in wc_guests[max(1, acc_spots // 2) :]:
+        extra.wheelchair = False
+        extra.accessibility_needs = []
+        extra.space_required = 1
+
+    warm_df_cap = sum(max(0, t.capacity - t.reserved_seats) for t in tables if t.near_heater and t.draught_free)
+    gp_guests = [g for g in guests if g.grandparent]
+    for extra in gp_guests[max(1, warm_df_cap // 3) :]:
+        extra.grandparent = False
+
+    # Link one mandatory companion pair (e.g. caregiver + elderly/wheelchair guest) if >= 6 guests
+    if len(guests) >= 6:
+        wc_or_gp = next((g for g in guests if g.wheelchair or g.grandparent), guests[0])
+        companion = next(
+            (g for g in guests if g.id != wc_or_gp.id and not g.wheelchair and not g.grandparent),
+            None,
+        )
+        if companion is not None:
+            wc_or_gp.must_sit_with = [companion.id]
+            companion.must_sit_with = [wc_or_gp.id]
+
+    # Realistic conflicts across non-mandatory pairs
+    must_pairs = {
+        (min(g.id, m), max(g.id, m)) for g in guests for m in g.must_sit_with
+    }
+    num_conflicts = max(1, num_guests // 10)
+    added_conflicts: set[tuple[int, int]] = set()
+    attempts = 0
+    while len(added_conflicts) < num_conflicts and attempts < num_conflicts * 15:
+        attempts += 1
+        ga, gb = rng.sample(guests, 2)
+        if ga.family_id and ga.family_id == gb.family_id:
+            continue
+        pair = (min(ga.id, gb.id), max(ga.id, gb.id))
+        if pair in added_conflicts or pair in must_pairs:
+            continue
+        added_conflicts.add(pair)
+        ga.conflicts.append(gb.id)
+        gb.conflicts.append(ga.id)
+
+    rels, rel_groups = (
+        generate_social_relationships(guests, seed=seed) if include_relationships else ([], [])
+    )
+
+    return SeatingProblem(
+        name=event_name or f"{profile['label']} ({num_guests} guests, {num_tables} tables)",
+        event_config=EventConfig(
+            event_name=event_name or f"{profile['label']} ({num_guests} guests)",
+            event_type=event_type,
+            default_table_capacity=default_capacity,
+            reserved_seats_default=reserved_seats_default,
+            optimisation_mode="weighted",
+        ),
+        constraints=ConstraintConfig(),
+        weights=SolverWeights.from_dict(prof_weights),
+        guests=guests,
+        tables=tables,
+        relationships=rels,
+        relationship_groups=rel_groups,
     )
 
 

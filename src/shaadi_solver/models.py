@@ -1,4 +1,4 @@
-"""Core data models and JSON serialization for Shaadi Seating Solver."""
+"""Core data models and JSON serialization for Shunya Seating Platform."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Optional
 
+from .constraints import ConstraintConfig, EventConfig
 from .relationships import (
     DEFAULT_RELATIONSHIP_WEIGHTS,
     RelationshipEdge,
@@ -26,6 +27,9 @@ class SolverWeights:
     vip_distance: int = 0
     warm_preference: int = 15
     relationship_scale: int = 1
+    social_group_split: int = 60
+    comfort_facility: int = 25
+    spatial_distance: int = 0
 
     @classmethod
     def from_dict(cls, data: Optional[dict[str, Any]]) -> "SolverWeights":
@@ -38,12 +42,15 @@ class SolverWeights:
             vip_distance=int(data.get("vip_distance", 0)),
             warm_preference=int(data.get("warm_preference", 15)),
             relationship_scale=max(0, int(data.get("relationship_scale", 1))),
+            social_group_split=max(0, int(data.get("social_group_split", 60))),
+            comfort_facility=max(0, int(data.get("comfort_facility", 25))),
+            spatial_distance=max(0, int(data.get("spatial_distance", 0))),
         )
 
 
 @dataclass
 class Guest:
-    """Represents a single wedding guest and their seating requirements."""
+    """Represents a single guest and their multi-dimensional seating requirements."""
 
     id: int
     name: str
@@ -59,6 +66,52 @@ class Guest:
     grandparent: bool = False
     prefers_warm: bool = False
     space_required: int = 1
+    # Generalised platform attributes (backward-compatible defaults)
+    social_groups: list[str] = field(default_factory=list)
+    age_category: Optional[str] = None
+    accessibility_needs: list[str] = field(default_factory=list)
+    comfort_preferences: list[str] = field(default_factory=list)
+    vip_priority: int = 0
+    must_sit_with: list[int] = field(default_factory=list)
+    arrival_status: str = "confirmed"
+    custom_requirements: dict[str, Any] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        # Synchronize multi-attribute lists seamlessly with legacy boolean flags
+        self.social_groups = [str(g).strip() for g in self.social_groups if str(g).strip()]
+        self.accessibility_needs = [
+            str(a).strip().lower() for a in self.accessibility_needs if str(a).strip()
+        ]
+        if self.wheelchair and "wheelchair" not in self.accessibility_needs:
+            self.accessibility_needs.append("wheelchair")
+        elif "wheelchair" in self.accessibility_needs:
+            self.wheelchair = True
+
+        self.comfort_preferences = [
+            str(c).strip().lower() for c in self.comfort_preferences if str(c).strip()
+        ]
+        if self.prefers_warm and "heater" not in self.comfort_preferences:
+            self.comfort_preferences.append("heater")
+        elif "heater" in self.comfort_preferences:
+            self.prefers_warm = True
+
+        self.vip_priority = max(0, int(self.vip_priority or 0))
+        if self.vip and self.vip_priority == 0:
+            self.vip_priority = 1
+        elif self.vip_priority > 0:
+            self.vip = True
+
+        if self.cancelled:
+            self.arrival_status = "cancelled"
+        elif self.arrival_status == "cancelled":
+            self.cancelled = True
+        elif self.is_new and self.arrival_status == "confirmed":
+            self.arrival_status = "unexpected"
+        elif self.arrival_status == "unexpected":
+            self.is_new = True
+
+        self.must_sit_with = sorted({int(m) for m in self.must_sit_with if int(m) != int(self.id)})
+        self.conflicts = [int(c) for c in self.conflicts]
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "Guest":
@@ -69,6 +122,7 @@ class Guest:
         )
         raw_space = data.get("space_required", 1)
         space_req = max(1, int(raw_space)) if raw_space is not None else 1
+        raw_age = data.get("age_category")
         return cls(
             id=int(data["id"]),
             name=str(data["name"]),
@@ -84,12 +138,30 @@ class Guest:
             grandparent=bool(data.get("grandparent", False)),
             prefers_warm=bool(data.get("prefers_warm", False)),
             space_required=space_req,
+            social_groups=[
+                str(s).strip() for s in (data.get("social_groups") or []) if str(s).strip()
+            ],
+            age_category=str(raw_age).strip().lower() if raw_age else None,
+            accessibility_needs=[
+                str(a).strip().lower()
+                for a in (data.get("accessibility_needs") or [])
+                if str(a).strip()
+            ],
+            comfort_preferences=[
+                str(c).strip().lower()
+                for c in (data.get("comfort_preferences") or [])
+                if str(c).strip()
+            ],
+            vip_priority=int(data.get("vip_priority", 0) or 0),
+            must_sit_with=[int(m) for m in (data.get("must_sit_with") or [])],
+            arrival_status=str(data.get("arrival_status", "confirmed")).strip().lower(),
+            custom_requirements=dict(data.get("custom_requirements") or {}),
         )
 
 
 @dataclass
 class Table:
-    """Represents a banquet table and its physical attributes."""
+    """Represents a banquet/venue table and its physical, spatial & facility attributes."""
 
     id: int
     capacity: int
@@ -99,11 +171,38 @@ class Table:
     available: bool = True
     draught_free: bool = True
     wheelchair_spots: Optional[int] = None
+    # Generalised venue attributes
+    name: Optional[str] = None
+    reserved_seats: int = 0
+    facilities: list[str] = field(default_factory=list)
+    zone: Optional[str] = None
+    x: Optional[float] = None
+    y: Optional[float] = None
+    landmark_distances: dict[str, float] = field(default_factory=dict)
+    custom_attributes: dict[str, Any] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        self.reserved_seats = max(0, int(self.reserved_seats or 0))
+        self.facilities = [str(f).strip().lower() for f in self.facilities if str(f).strip()]
+        if self.near_heater and "heater" not in self.facilities:
+            self.facilities.append("heater")
+        elif "heater" in self.facilities:
+            self.near_heater = True
+        if self.draught_free and "draught_free" not in self.facilities:
+            self.facilities.append("draught_free")
+
+    def effective_capacity(self, enforce_reserved: bool = True) -> int:
+        if enforce_reserved and self.reserved_seats > 0:
+            return max(0, self.capacity - self.reserved_seats)
+        return max(0, self.capacity)
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "Table":
         raw_wc_spots = data.get("wheelchair_spots")
         wc_spots = int(raw_wc_spots) if raw_wc_spots is not None else None
+        raw_x = data.get("x")
+        raw_y = data.get("y")
+        raw_lm = data.get("landmark_distances")
         return cls(
             id=int(data["id"]),
             capacity=int(data["capacity"]),
@@ -113,12 +212,24 @@ class Table:
             available=bool(data.get("available", True)),
             draught_free=bool(data.get("draught_free", True)),
             wheelchair_spots=wc_spots,
+            name=str(data["name"]).strip() if data.get("name") else None,
+            reserved_seats=max(0, int(data.get("reserved_seats", 0) or 0)),
+            facilities=[
+                str(f).strip().lower() for f in (data.get("facilities") or []) if str(f).strip()
+            ],
+            zone=str(data["zone"]).strip() if data.get("zone") else None,
+            x=float(raw_x) if raw_x is not None else None,
+            y=float(raw_y) if raw_y is not None else None,
+            landmark_distances={
+                str(k): float(v) for k, v in raw_lm.items()
+            } if isinstance(raw_lm, dict) else {},
+            custom_attributes=dict(data.get("custom_attributes") or {}),
         )
 
 
 @dataclass
 class SeatingProblem:
-    """Complete input specification for a seating optimisation run."""
+    """Complete input specification for a generalised seating optimisation run."""
 
     guests: list[Guest]
     tables: list[Table]
@@ -129,6 +240,17 @@ class SeatingProblem:
     relationship_type_weights: dict[str, int] = field(
         default_factory=lambda: dict(DEFAULT_RELATIONSHIP_WEIGHTS)
     )
+    event_config: EventConfig = field(default_factory=EventConfig)
+    constraints: ConstraintConfig = field(default_factory=ConstraintConfig)
+
+    def __post_init__(self) -> None:
+        if self.name and (
+            not self.event_config.event_name
+            or self.event_config.event_name == "Untitled Seating Event"
+        ):
+            self.event_config.event_name = self.name
+        elif self.event_config.event_name and not self.name:
+            self.name = self.event_config.event_name
 
     def active_guests(self) -> list[Guest]:
         """Return guests who are currently attending (not cancelled)."""
@@ -150,25 +272,30 @@ class SeatingProblem:
     def available_tables(self) -> list[Table]:
         return [t for t in self.tables if t.available]
 
+    def effective_table_capacity(self, table: Table) -> int:
+        return table.effective_capacity(enforce_reserved=self.constraints.reserved_seats)
+
     def resolved_relationship_graph(
         self,
     ) -> tuple[list[ResolvedRelationship], dict[int, dict[int, ResolvedRelationship]], set[tuple[int, int]]]:
         """Return (resolved_edges, adjacency_map, graph_hard_conflicts) for active guests."""
         if not self.relationships and not self.relationship_groups:
             return [], {}, set()
+        fam_weight = (
+            self.weights.family_split if self.constraints.family_grouping else 0
+        )
         return build_sparse_relationship_graph(
             active_guest_map=self.active_guest_map(),
             relationships=self.relationships,
             relationship_groups=self.relationship_groups,
-            family_split_weight=self.weights.family_split,
+            family_split_weight=fam_weight,
             relationship_type_weights=self.relationship_type_weights,
         )
 
     def symmetric_conflicts(self) -> set[tuple[int, int]]:
-        """Return deduplicated unordered pairs (min_id, max_id) of conflicting active guests.
-
-        Includes both legacy Guest.conflicts lists and Social Graph `strict_conflict` edges.
-        """
+        """Return deduplicated unordered pairs (min_id, max_id) of conflicting active guests."""
+        if not self.constraints.mandatory_separation:
+            return set()
         active = self.active_guests()
         valid_ids = {g.id for g in active}
         pairs: set[tuple[int, int]] = set()
@@ -182,6 +309,47 @@ class SeatingProblem:
             pairs |= graph_conflicts
         return pairs
 
+    def mandatory_grouping_pairs(self) -> set[tuple[int, int]]:
+        """Return deduplicated unordered pairs (min_id, max_id) linked via Guest.must_sit_with."""
+        if not self.constraints.mandatory_grouping:
+            return set()
+        active = self.active_guests()
+        valid_ids = {g.id for g in active}
+        pairs: set[tuple[int, int]] = set()
+        for g in active:
+            for other_id in g.must_sit_with:
+                if other_id != g.id and other_id in valid_ids:
+                    a, b = (g.id, other_id) if g.id < other_id else (other_id, g.id)
+                    pairs.add((a, b))
+        return pairs
+
+    def mandatory_grouping_components(self) -> list[list[int]]:
+        """Return connected components of active guests required to sit at the exact same table."""
+        pairs = self.mandatory_grouping_pairs()
+        if not pairs:
+            return []
+        adj: dict[int, set[int]] = {}
+        for a, b in pairs:
+            adj.setdefault(a, set()).add(b)
+            adj.setdefault(b, set()).add(a)
+        visited: set[int] = set()
+        components: list[list[int]] = []
+        for start in sorted(adj.keys()):
+            if start in visited:
+                continue
+            comp: list[int] = []
+            stack = [start]
+            visited.add(start)
+            while stack:
+                cur = stack.pop()
+                comp.append(cur)
+                for nxt in sorted(adj[cur]):
+                    if nxt not in visited:
+                        visited.add(nxt)
+                        stack.append(nxt)
+            components.append(sorted(comp))
+        return components
+
     def families(self) -> dict[str, list[int]]:
         """Return mapping of family_id -> active member guest IDs for families with >= 2 active members."""
         grouped: dict[str, list[int]] = {}
@@ -189,6 +357,14 @@ class SeatingProblem:
             if g.family_id:
                 grouped.setdefault(g.family_id, []).append(g.id)
         return {fid: members for fid, members in grouped.items() if len(members) >= 2}
+
+    def social_groups_map(self) -> dict[str, list[int]]:
+        """Return mapping of social_group_tag -> active member guest IDs for overlapping groups (>= 2)."""
+        grouped: dict[str, list[int]] = {}
+        for g in self.active_guests():
+            for tag in g.social_groups:
+                grouped.setdefault(tag, []).append(g.id)
+        return {tag: sorted(set(members)) for tag, members in grouped.items() if len(set(members)) >= 2}
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "SeatingProblem":
@@ -198,8 +374,9 @@ class SeatingProblem:
             for k, v in raw_type_weights.items():
                 if k in merged_type_weights and v is not None:
                     merged_type_weights[str(k)] = int(v)
+        name_val = str(data.get("name", ""))
         return cls(
-            name=str(data.get("name", "")),
+            name=name_val,
             weights=SolverWeights.from_dict(data.get("weights")),
             guests=[Guest.from_dict(g) for g in data.get("guests", [])],
             tables=[Table.from_dict(t) for t in data.get("tables", [])],
@@ -211,6 +388,8 @@ class SeatingProblem:
                 for rg in data.get("relationship_groups", [])
             ],
             relationship_type_weights=merged_type_weights,
+            event_config=EventConfig.from_dict(data.get("event_config"), fallback_name=name_val),
+            constraints=ConstraintConfig.from_dict(data.get("constraints")),
         )
 
     @classmethod
@@ -221,6 +400,8 @@ class SeatingProblem:
     def to_dict(self) -> dict[str, Any]:
         out: dict[str, Any] = {
             "name": self.name,
+            "event_config": self.event_config.to_dict(),
+            "constraints": self.constraints.to_dict(),
             "weights": asdict(self.weights),
             "guests": [asdict(g) for g in self.guests],
             "tables": [asdict(t) for t in self.tables],
@@ -268,6 +449,12 @@ class ScoreBreakdown:
     negative_relationships_total: int = 0
     strict_conflicts_respected: int = 0
     strict_conflicts_total: int = 0
+    social_group_splits: int = 0
+    social_group_split_penalty: int = 0
+    comfort_unmet: int = 0
+    comfort_penalty: int = 0
+    reserved_seats_total: int = 0
+    mandatory_groups_count: int = 0
 
 
 @dataclass

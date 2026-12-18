@@ -29,14 +29,18 @@ def _relationship_label(rel_type: str) -> str:
     return RELATIONSHIP_LABELS.get(rel_type, rel_type.replace("_", " ").title())
 
 
-def _table_summary(table: Table, occupants: list[Guest]) -> dict[str, Any]:
+def _table_summary(table: Table, occupants: list[Guest], eff_capacity: int | None = None) -> dict[str, Any]:
     used_space = sum(max(1, g.space_required) for g in occupants)
     wc_used = sum(1 for g in occupants if g.wheelchair)
+    cap_avail = eff_capacity if eff_capacity is not None else table.capacity
     return {
         "id": table.id,
+        "name": table.name or f"Table {table.id}",
         "capacity": table.capacity,
+        "reserved_seats": table.reserved_seats,
+        "effective_capacity": cap_avail,
         "used_space": used_space,
-        "free_space": max(0, table.capacity - used_space),
+        "free_space": max(0, cap_avail - used_space),
         "occupant_count": len(occupants),
         "near_heater": table.near_heater,
         "accessible": table.accessible,
@@ -45,6 +49,8 @@ def _table_summary(table: Table, occupants: list[Guest]) -> dict[str, Any]:
         "wheelchair_used": wc_used,
         "distance_from_stage": table.distance_from_stage,
         "available": table.available,
+        "zone": table.zone,
+        "facilities": list(table.facilities),
     }
 
 
@@ -140,9 +146,13 @@ def explain_guest_seat(
         },
         {
             "code": "H2_TABLE_CAPACITY",
-            "label": "Table capacity respected",
-            "satisfied": used_space <= table.capacity,
-            "detail": f"Table {table.id} uses {used_space} of {table.capacity} seat-units.",
+            "label": "Table capacity & reserved seats respected",
+            "satisfied": used_space <= problem.effective_table_capacity(table),
+            "detail": (
+                f"Table {table.id} uses {used_space} of {problem.effective_table_capacity(table)} "
+                f"allocatable seat-units"
+                + (f" ({table.reserved_seats} reserved)." if table.reserved_seats > 0 else ".")
+            ),
         },
     ]
 
@@ -384,7 +394,9 @@ def explain_guest_seat(
             "previous_table": guest.previous_table,
         },
         "assigned_table_id": table.id,
-        "assigned_table": _table_summary(table, table_occupants),
+        "assigned_table": _table_summary(
+            table, table_occupants, eff_capacity=problem.effective_table_capacity(table)
+        ),
         "co_occupants": [
             {
                 "guest_id": g.id,
@@ -507,21 +519,34 @@ def explain_alternative_table(
             f"{guest.name} is manually locked to Table {guest.previous_table} (hard constraint H6)."
         )
     need_space = max(1, guest.space_required)
-    if need_space > target_table.capacity:
+    eff_target_cap = problem.effective_table_capacity(target_table)
+    if need_space > eff_target_cap:
         hard_blockers.append(
-            f"{guest.name} requires {need_space} seat-units, exceeding Table {target_table_id}'s total capacity ({target_table.capacity})."
+            f"{guest.name} requires {need_space} seat-units, exceeding Table {target_table_id}'s "
+            f"allocatable capacity ({eff_target_cap})."
         )
-    if guest.wheelchair and (
+    if problem.constraints.wheelchair_accessibility and guest.wheelchair and (
         not target_table.accessible
         or (target_table.wheelchair_spots is not None and target_table.wheelchair_spots <= 0)
     ):
         hard_blockers.append(
             f"{guest.name} requires wheelchair access, and Table {target_table_id} is not accessible (hard constraint H3)."
         )
-    if guest.grandparent and (not target_table.near_heater or not target_table.draught_free):
+    if problem.constraints.grandparent_comfort and guest.grandparent and (
+        not target_table.near_heater or not target_table.draught_free
+    ):
         hard_blockers.append(
             f"{guest.name} is a grandparent requiring heater warmth and draught-free seating, which Table {target_table_id} lacks."
         )
+    for comp in problem.mandatory_grouping_components():
+        if guest_id in comp:
+            for mid in comp:
+                if mid != guest_id:
+                    other = active_by_id.get(mid)
+                    if other and other.locked and other.previous_table != target_table_id:
+                        hard_blockers.append(
+                            f"{guest.name} must sit with locked guest {other.name} (#{other.id}) at Table {other.previous_table}."
+                        )
 
     conflict_ids = {
         (b if a == guest_id else a)
@@ -563,7 +588,7 @@ def explain_alternative_table(
         if tid == target_table_id and gid in active_by_id
     ]
     used_space = sum(max(1, g.space_required) for g in target_occupants)
-    free_space = target_table.capacity - used_space
+    free_space = eff_target_cap - used_space
     wc_used = sum(1 for g in target_occupants if g.wheelchair)
     wc_free = (
         (target_table.wheelchair_spots - wc_used)
@@ -575,7 +600,7 @@ def explain_alternative_table(
     local_observations: list[str] = []
     if free_space < need_space:
         local_observations.append(
-            f"Table {target_table_id} currently has {free_space} free seat-unit(s) ({used_space}/{target_table.capacity} used), "
+            f"Table {target_table_id} currently has {free_space} free seat-unit(s) ({used_space}/{eff_target_cap} allocatable used), "
             f"so seating {guest.name} there requires relocating at least one current occupant."
         )
     if guest.wheelchair and wc_free < 1:

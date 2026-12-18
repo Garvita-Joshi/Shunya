@@ -66,13 +66,21 @@ def _build_warm_start_assignments(
     avail_tables = problem.available_tables()
     if not active_guests or not avail_tables:
         return None
+    if problem.mandatory_grouping_components():
+        # Let solve_greedy's atomic mandatory-group placement or CP-SAT handle must_sit_with cleanly
+        greedy_sol = solve_greedy(problem)
+        if not forced_assignments and greedy_sol.feasible and not greedy_sol.hard_violations:
+            return greedy_sol.assignments
+        return None
 
+    cfg = problem.constraints
     table_by_id = {t.id: t for t in avail_tables}
-    remaining_cap = {t.id: t.capacity for t in avail_tables}
+    remaining_cap = {t.id: problem.effective_table_capacity(t) for t in avail_tables}
     remaining_wc = {
         t.id: (t.wheelchair_spots if t.wheelchair_spots is not None else t.capacity)
         for t in avail_tables
     }
+    table_facs = {t.id: set(t.facilities) for t in avail_tables}
     table_occ: dict[int, set[int]] = {t.id: set() for t in avail_tables}
     conflict_adj: dict[int, set[int]] = defaultdict(set)
     for a, b in problem.symmetric_conflicts():
@@ -110,9 +118,11 @@ def _build_warm_start_assignments(
         need = max(1, g.space_required)
         if remaining_cap[tid] < need:
             return False
-        if g.wheelchair and (not t.accessible or remaining_wc[tid] <= 0):
+        if g.wheelchair and cfg.wheelchair_accessibility and (
+            not t.accessible or remaining_wc[tid] <= 0
+        ):
             return False
-        if g.grandparent and (not t.near_heater or not t.draught_free):
+        if g.grandparent and cfg.grandparent_comfort and (not t.near_heater or not t.draught_free):
             return False
         if conflict_adj[g.id] & table_occ[tid]:
             return False
@@ -132,13 +142,14 @@ def _build_warm_start_assignments(
             _assign(g, forced_tid)
 
     # 1. Locked active guests first
-    for g in active_guests:
-        if g.id in assignments:
-            continue
-        if g.locked and g.previous_table is not None:
-            if not _can_place_guest(g, g.previous_table):
-                return None
-            _assign(g, g.previous_table)
+    if cfg.locked_assignments:
+        for g in active_guests:
+            if g.id in assignments:
+                continue
+            if g.locked and g.previous_table is not None:
+                if not _can_place_guest(g, g.previous_table):
+                    return None
+                _assign(g, g.previous_table)
 
     # 2. Keep previously-seated unlocked guests at their previous table when valid
     for g in active_guests:
@@ -204,16 +215,23 @@ def _build_warm_start_assignments(
                     continue
 
                 pen = 0
-                if fam_id and existing_fam_tids and t.id not in existing_fam_tids:
+                if fam_id and cfg.family_grouping and existing_fam_tids and t.id not in existing_fam_tids:
                     pen += weights.family_split
                 for g in grp:
-                    if g.elderly and not t.near_heater:
-                        pen += weights.elderly_no_heater
-                    if g.prefers_warm and not t.near_heater:
-                        pen += weights.warm_preference
-                    if g.vip:
-                        pen += weights.vip_distance * t.distance_from_stage
-                    if rel_scale > 0 and g.id in rel_adj:
+                    if cfg.comfort_preferences:
+                        if g.elderly and not t.near_heater:
+                            pen += weights.elderly_no_heater
+                        if g.prefers_warm and not t.near_heater:
+                            pen += weights.warm_preference
+                        if weights.comfort_facility > 0:
+                            for pref in g.comfort_preferences:
+                                if pref not in ("heater", "draught_free") and pref not in table_facs[t.id]:
+                                    pen += weights.comfort_facility
+                    if cfg.vip_stage_proximity and weights.vip_distance > 0:
+                        eff_vip = g.vip_priority if g.vip_priority > 0 else (1 if g.vip else 0)
+                        if eff_vip > 0:
+                            pen += weights.vip_distance * eff_vip * t.distance_from_stage
+                    if cfg.relationship_compatibility and rel_scale > 0 and g.id in rel_adj:
                         for other_id, rel in rel_adj[g.id].items():
                             if rel.is_hard_conflict or other_id not in assignments:
                                 continue
@@ -252,15 +270,22 @@ def _build_warm_start_assignments(
             if not _can_place_guest(g, t.id):
                 continue
             pen = 0
-            if fam_id and existing_fam_tids and t.id not in existing_fam_tids:
+            if fam_id and cfg.family_grouping and existing_fam_tids and t.id not in existing_fam_tids:
                 pen += weights.family_split
-            if g.elderly and not t.near_heater:
-                pen += weights.elderly_no_heater
-            if g.prefers_warm and not t.near_heater:
-                pen += weights.warm_preference
-            if g.vip:
-                pen += weights.vip_distance * t.distance_from_stage
-            if rel_scale > 0 and g.id in rel_adj:
+            if cfg.comfort_preferences:
+                if g.elderly and not t.near_heater:
+                    pen += weights.elderly_no_heater
+                if g.prefers_warm and not t.near_heater:
+                    pen += weights.warm_preference
+                if weights.comfort_facility > 0:
+                    for pref in g.comfort_preferences:
+                        if pref not in ("heater", "draught_free") and pref not in table_facs[t.id]:
+                            pen += weights.comfort_facility
+            if cfg.vip_stage_proximity and weights.vip_distance > 0:
+                eff_vip = g.vip_priority if g.vip_priority > 0 else (1 if g.vip else 0)
+                if eff_vip > 0:
+                    pen += weights.vip_distance * eff_vip * t.distance_from_stage
+            if cfg.relationship_compatibility and rel_scale > 0 and g.id in rel_adj:
                 for other_id, rel in rel_adj[g.id].items():
                     if rel.is_hard_conflict or other_id not in assignments:
                         continue
@@ -432,7 +457,7 @@ def _lns_cpsat_polish(
         for t in avail_tables:
             if t.id in hotspot_seen:
                 continue
-            free = t.capacity - used_space[t.id]
+            free = problem.effective_table_capacity(t) - used_space[t.id]
             if free > 0 or (need_heater_partner and t.near_heater) or (need_acc_partner and t.accessible):
                 partner_tids.append(t.id)
         # Prioritize tables that directly help resolve current hotspots (heaters/accessible/free space)
@@ -440,7 +465,7 @@ def _lns_cpsat_polish(
             key=lambda tid: (
                 0 if (need_acc_partner and table_by_id[tid].accessible) else 1,
                 0 if (need_heater_partner and table_by_id[tid].near_heater) else 1,
-                -(table_by_id[tid].capacity - used_space[tid]),
+                -(problem.effective_table_capacity(table_by_id[tid]) - used_space[tid]),
                 tid,
             )
         )
@@ -494,6 +519,8 @@ def _lns_cpsat_polish(
                 relationships=sub_rels,
                 relationship_groups=sub_groups,
                 relationship_type_weights=dict(problem.relationship_type_weights),
+                event_config=problem.event_config,
+                constraints=problem.constraints,
             )
             sub_limit = min(remaining, 2.5)
             sub_sol = solve_cpsat(
@@ -563,10 +590,10 @@ def _solve_by_venue_zones(
         zone_tables[z].append(t)
         table_to_zone[t.id] = z
 
-    zone_cap = [sum(t.capacity for t in zt) for zt in zone_tables]
+    zone_cap = [sum(problem.effective_table_capacity(t) for t in zt) for zt in zone_tables]
     zone_acc = [
         sum(
-            t.capacity
+            problem.effective_table_capacity(t)
             for t in zt
             if t.accessible and (t.wheelchair_spots is None or t.wheelchair_spots > 0)
         )
@@ -574,17 +601,17 @@ def _solve_by_venue_zones(
     ]
     zone_wc_spots = [
         sum(
-            (t.wheelchair_spots if t.wheelchair_spots is not None else t.capacity)
+            (t.wheelchair_spots if t.wheelchair_spots is not None else problem.effective_table_capacity(t))
             for t in zt
             if t.accessible
         )
         for zt in zone_tables
     ]
     zone_gp = [
-        sum(t.capacity for t in zt if t.near_heater and t.draught_free)
+        sum(problem.effective_table_capacity(t) for t in zt if t.near_heater and t.draught_free)
         for zt in zone_tables
     ]
-    zone_heat = [sum(t.capacity for t in zt if t.near_heater) for zt in zone_tables]
+    zone_heat = [sum(problem.effective_table_capacity(t) for t in zt if t.near_heater) for zt in zone_tables]
 
     zone_guests: list[list[Guest]] = [[] for _ in range(num_zones)]
     assigned_guest_ids: set[int] = set()
@@ -712,6 +739,8 @@ def _solve_by_venue_zones(
             relationships=z_rels,
             relationship_groups=z_groups,
             relationship_type_weights=dict(problem.relationship_type_weights),
+            event_config=problem.event_config,
+            constraints=problem.constraints,
         )
         z_sol = solve_cpsat(
             z_problem,
@@ -947,7 +976,8 @@ def solve_cpsat(
                     ],
                     optimisation_mode=mode,
                 )
-            if max(1, g_obj.space_required) > t_obj.capacity:
+            eff_t_cap = problem.effective_table_capacity(t_obj)
+            if max(1, g_obj.space_required) > eff_t_cap:
                 elapsed_ms = (time.perf_counter() - start) * 1000.0
                 return SeatingSolution(
                     solver_name="CP-SAT",
@@ -960,14 +990,14 @@ def solve_cpsat(
                             code="FORCED_CAPACITY_EXCEEDED",
                             message=(
                                 f"Guest {g_obj.name} (#{fgid}) requires {g_obj.space_required} seat-units, "
-                                f"exceeding Table {ftid} capacity ({t_obj.capacity})."
+                                f"exceeding Table {ftid} allocatable capacity ({eff_t_cap})."
                             ),
-                            suggestion="Select a table with sufficient physical capacity.",
+                            suggestion="Select a table with sufficient allocatable capacity.",
                         )
                     ],
                     optimisation_mode=mode,
                 )
-            if g_obj.wheelchair and (
+            if problem.constraints.wheelchair_accessibility and g_obj.wheelchair and (
                 not t_obj.accessible
                 or (t_obj.wheelchair_spots is not None and t_obj.wheelchair_spots <= 0)
             ):
@@ -1026,8 +1056,9 @@ def solve_cpsat(
     model = cp_model.CpModel()
 
     # Decision variables: x[(guest_id, table_id)] in {0, 1} for active guests & eligible tables.
-    # Skipping cancelled guests, unavailable tables, inaccessible tables, and cold/draughty tables
-    # for grandparents directly encodes H3, H5, H7, and H_GP.
+    # Skipping unavailable tables, inaccessible tables (when enforced), and cold/draughty tables
+    # for grandparents (when enforced) directly encodes H3, H5, H7, and H_GP.
+    cfg = problem.constraints
     guest_map = problem.guest_map()
     x: dict[tuple[int, int], cp_model.IntVar] = {}
     eligible_tables_for_guest: dict[int, list[int]] = {}
@@ -1036,12 +1067,12 @@ def solve_cpsat(
     for g in active_guests:
         eligible_tids: list[int] = []
         for t in avail_tables:
-            if g.wheelchair and (
+            if cfg.wheelchair_accessibility and g.wheelchair and (
                 not t.accessible
                 or (t.wheelchair_spots is not None and t.wheelchair_spots <= 0)
             ):
                 continue
-            if g.grandparent and (not t.near_heater or not t.draught_free):
+            if cfg.grandparent_comfort and g.grandparent and (not t.near_heater or not t.draught_free):
                 continue
             var = model.NewBoolVar(f"x_g{g.id}_t{t.id}")
             x[(g.id, t.id)] = var
@@ -1054,15 +1085,18 @@ def solve_cpsat(
         tids = eligible_tables_for_guest[g.id]
         model.AddExactlyOne(x[(g.id, tid)] for tid in tids)
 
-    # H2: Table physical space capacity cannot be exceeded (supports wheelchair extra clearance)
+    # H2 & H_RES: Table physical space capacity (minus reserved_seats when enabled) cannot be exceeded
     # H3b: Table physical wheelchair bay limits cannot be exceeded
     for t in avail_tables:
         gids = eligible_guests_for_table[t.id]
         if gids:
             cap_vars = [x[(gid, t.id)] for gid in gids]
             cap_coeffs = [max(1, guest_map[gid].space_required) for gid in gids]
-            model.Add(cp_model.LinearExpr.WeightedSum(cap_vars, cap_coeffs) <= t.capacity)
-            if t.wheelchair_spots is not None:
+            model.Add(
+                cp_model.LinearExpr.WeightedSum(cap_vars, cap_coeffs)
+                <= problem.effective_table_capacity(t)
+            )
+            if cfg.wheelchair_accessibility and t.wheelchair_spots is not None:
                 wc_vars = [x[(gid, t.id)] for gid in gids if guest_map[gid].wheelchair]
                 if wc_vars:
                     model.Add(cp_model.LinearExpr.Sum(wc_vars) <= t.wheelchair_spots)
@@ -1073,10 +1107,23 @@ def solve_cpsat(
             if (a, t.id) in x and (b, t.id) in x:
                 model.AddBoolOr([x[(a, t.id)].Not(), x[(b, t.id)].Not()])
 
+    # H_GROUP: Mandatory sit-together guests (must_sit_with) occupy the exact same table
+    for a, b in problem.mandatory_grouping_pairs():
+        for t in avail_tables:
+            in_a = (a, t.id) in x
+            in_b = (b, t.id) in x
+            if in_a and in_b:
+                model.Add(x[(a, t.id)] == x[(b, t.id)])
+            elif in_a:
+                model.Add(x[(a, t.id)] == 0)
+            elif in_b:
+                model.Add(x[(b, t.id)] == 0)
+
     # H6: Locked active guests retain their previous_table
-    for g in active_guests:
-        if g.locked and g.previous_table is not None:
-            model.Add(x[(g.id, g.previous_table)] == 1)
+    if cfg.locked_assignments:
+        for g in active_guests:
+            if g.locked and g.previous_table is not None:
+                model.Add(x[(g.id, g.previous_table)] == 1)
 
     # H_CF: Counterfactual forced assignments (if provided)
     if forced_assignments:
@@ -1112,17 +1159,19 @@ def solve_cpsat(
     # Auxiliary variables are tracked so warm-start hints stay 100% consistent
     y_vars_meta: list[tuple[cp_model.IntVar, str, int]] = []
     split_vars_meta: list[tuple[cp_model.IntVar, str]] = []
+    sg_y_meta: list[tuple[cp_model.IntVar, str, int]] = []
+    sg_split_meta: list[tuple[cp_model.IntVar, str]] = []
     rel_apart_meta: list[tuple[cp_model.IntVar, int, int]] = []
     rel_together_meta: list[tuple[cp_model.IntVar, int, int]] = []
 
     def build_preference_terms() -> tuple[list[cp_model.IntVar], list[int], int]:
-        """Add family-split & sparse relationship variables; return (vars, coeffs, const_offset)."""
+        """Add family, social-group & sparse relationship variables; return (vars, coeffs, const_offset)."""
         obj_vars: list[cp_model.IntVar] = []
         obj_coeffs: list[int] = []
         const_penalty = 0
 
         # S1: Family grouping — extra tables beyond 1 per active family of size >= 2
-        if weights.family_split > 0:
+        if cfg.family_grouping and weights.family_split > 0:
             for fam_id, member_ids in problem.families().items():
                 fam_table_vars: list[cp_model.IntVar] = []
                 for t in avail_tables:
@@ -1135,8 +1184,6 @@ def solve_cpsat(
                         model.AddImplication(x[(gid, t.id)], y)
                     fam_table_vars.append(y)
                 if fam_table_vars:
-                    # Explicit non-negative split count variable so CP-SAT's domain lower bound is >= 0
-                    # (avoids negative trivial bounds on large 400-guest instances).
                     split_var = model.NewIntVar(
                         0, max(0, len(fam_table_vars) - 1), f"split_{fam_id}"
                     )
@@ -1145,12 +1192,43 @@ def solve_cpsat(
                     obj_vars.append(split_var)
                     obj_coeffs.append(weights.family_split)
 
-        # S2, S4, S5: Guest-table linear preference penalties combined cleanly per (guest, table)
+        # S_GRP: Overlapping social groups — extra tables beyond 1 per tag
+        if cfg.social_groups_grouping and weights.social_group_split > 0:
+            for sg_tag, member_ids in problem.social_groups_map().items():
+                sg_table_vars: list[cp_model.IntVar] = []
+                for t in avail_tables:
+                    members_at_t = [gid for gid in member_ids if (gid, t.id) in x]
+                    if not members_at_t:
+                        continue
+                    yg = model.NewBoolVar(f"ysg_{sg_tag}_t{t.id}")
+                    sg_y_meta.append((yg, sg_tag, t.id))
+                    for gid in members_at_t:
+                        model.AddImplication(x[(gid, t.id)], yg)
+                    sg_table_vars.append(yg)
+                if sg_table_vars:
+                    sg_split = model.NewIntVar(
+                        0, max(0, len(sg_table_vars) - 1), f"sgsplit_{sg_tag}"
+                    )
+                    sg_split_meta.append((sg_split, sg_tag))
+                    model.Add(sg_split >= cp_model.LinearExpr.Sum(sg_table_vars) - 1)
+                    obj_vars.append(sg_split)
+                    obj_coeffs.append(weights.social_group_split)
+
+        # S2, S4, S5, S_COMFORT: Guest-table linear preference penalties combined cleanly per (guest, table)
         for g in active_guests:
-            need_elderly = weights.elderly_no_heater > 0 and g.elderly
-            need_vip = weights.vip_distance > 0 and g.vip
-            need_warm = weights.warm_preference > 0 and g.prefers_warm
-            if not (need_elderly or need_vip or need_warm):
+            need_elderly = cfg.comfort_preferences and weights.elderly_no_heater > 0 and g.elderly
+            eff_vip = g.vip_priority if g.vip_priority > 0 else (1 if g.vip else 0)
+            need_vip = cfg.vip_stage_proximity and weights.vip_distance > 0 and eff_vip > 0
+            need_warm = cfg.comfort_preferences and weights.warm_preference > 0 and g.prefers_warm
+            extra_comfort = [
+                p for p in g.comfort_preferences if p not in ("heater", "draught_free")
+            ]
+            need_facility = (
+                cfg.comfort_preferences
+                and weights.comfort_facility > 0
+                and len(extra_comfort) > 0
+            )
+            if not (need_elderly or need_vip or need_warm or need_facility):
                 continue
             for t in avail_tables:
                 var = x.get((g.id, t.id))
@@ -1160,18 +1238,22 @@ def solve_cpsat(
                 if need_elderly and not t.near_heater:
                     coeff += weights.elderly_no_heater
                 if need_vip and t.distance_from_stage > 0:
-                    coeff += weights.vip_distance * t.distance_from_stage
+                    coeff += weights.vip_distance * eff_vip * t.distance_from_stage
                 if need_warm and not t.near_heater:
                     coeff += weights.warm_preference
+                if need_facility:
+                    t_facs = set(t.facilities)
+                    for pref in extra_comfort:
+                        if pref not in t_facs:
+                            coeff += weights.comfort_facility
                 if coeff > 0:
                     obj_vars.append(var)
                     obj_coeffs.append(coeff)
 
         # S6: Sparse social relationship graph compatibility (positive bonds & negative dislikes)
-        #     Strict conflicts are enforced above as hard constraint H4 via symmetric_conflicts().
-        #     Same-family positive relationships are zeroed in effective_objective_weight when
-        #     family_split > 0 so family cohesion is never double-counted.
-        rel_scale = max(0, weights.relationship_scale)
+        rel_scale = (
+            max(0, weights.relationship_scale) if cfg.relationship_compatibility else 0
+        )
         if rel_scale > 0:
             resolved_rels, _, _ = problem.resolved_relationship_graph()
             for rel in resolved_rels:
@@ -1246,6 +1328,18 @@ def solve_cpsat(
             for split_var, fam_id in split_vars_meta:
                 used = len(fam_used_tables[fam_id])
                 model.AddHint(split_var, max(0, used - 1))
+        if sg_y_meta or sg_split_meta:
+            sg_used_tables: dict[str, set[int]] = defaultdict(set)
+            for gid, tid in hint_assignments.items():
+                g_obj = guest_map.get(gid)
+                if g_obj and g_obj.social_groups:
+                    for tag in g_obj.social_groups:
+                        sg_used_tables[tag].add(tid)
+            for yg_var, sg_tag, tid in sg_y_meta:
+                model.AddHint(yg_var, 1 if tid in sg_used_tables[sg_tag] else 0)
+            for sgsplit_var, sg_tag in sg_split_meta:
+                used = len(sg_used_tables[sg_tag])
+                model.AddHint(sgsplit_var, max(0, used - 1))
         for apart_var, a, b in rel_apart_meta:
             model.AddHint(
                 apart_var,
@@ -1389,7 +1483,7 @@ def solve_cpsat(
     has_objective = (
         bool(pref_vars)
         or pref_const > 0
-        or (weights.guest_movement > 0 and has_previous_seating)
+        or (cfg.minimum_movement and weights.guest_movement > 0 and has_previous_seating)
     )
 
     if has_objective:
@@ -1398,7 +1492,7 @@ def solve_cpsat(
             if pref_vars
             else pref_const
         )
-        if weights.guest_movement > 0 and has_previous_seating:
+        if cfg.minimum_movement and weights.guest_movement > 0 and has_previous_seating:
             weighted_expr = weighted_expr + weights.guest_movement * movement_expr
         model.Minimize(weighted_expr)
 

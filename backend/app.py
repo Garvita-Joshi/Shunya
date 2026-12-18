@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import json
 import sys
 from pathlib import Path
 from typing import Any, Optional
@@ -17,17 +18,27 @@ sys.path.insert(0, str(ROOT_DIR / "src"))
 
 from shaadi_solver import (  # noqa: E402
     DEFAULT_RELATIONSHIP_WEIGHTS,
+    EVENT_TYPES,
+    EVENT_TYPE_LABELS,
+    EVENT_TYPE_PROFILES,
     PHASE2_DEFAULT_WEIGHTS,
     RELATIONSHIP_LABELS,
     RELATIONSHIP_TYPES,
+    ConstraintConfig,
+    EventConfig,
+    Guest,
     ReallocationEvent,
     ReallocationService,
     SeatingProblem,
     SeatingSolution,
+    SolverWeights,
+    Table,
     build_relationship_graph_payload,
+    constraint_catalog_dicts,
     explain_alternative_table,
     explain_guest_seat,
     explain_relocated_guest,
+    run_optimisation,
     solve_cpsat,
     solve_greedy,
     validate_and_diagnose,
@@ -35,6 +46,7 @@ from shaadi_solver import (  # noqa: E402
 )
 from shaadi_solver.generator import (  # noqa: E402
     create_unexpected_guests,
+    generate_event_scenario,
     generate_social_relationships,
     generate_wedding_scenario,
 )
@@ -312,14 +324,23 @@ def _summarize_problem(problem: SeatingProblem) -> dict[str, Any]:
         "table_count": len(problem.tables),
         "available_table_count": len(avail_tables),
         "total_seats": sum(max(0, t.capacity) for t in avail_tables),
-        "accessible_seats": sum(max(0, t.capacity) for t in avail_tables if t.accessible),
-        "heater_seats": sum(max(0, t.capacity) for t in avail_tables if t.near_heater),
+        "allocatable_seats": sum(problem.effective_table_capacity(t) for t in avail_tables),
+        "reserved_seats": sum(
+            t.reserved_seats for t in avail_tables if problem.constraints.reserved_seats
+        ),
+        "accessible_seats": sum(problem.effective_table_capacity(t) for t in avail_tables if t.accessible),
+        "heater_seats": sum(problem.effective_table_capacity(t) for t in avail_tables if t.near_heater),
         "family_count": len(problem.families()),
+        "social_group_count": len(problem.social_groups_map()),
+        "mandatory_group_count": len(problem.mandatory_grouping_components()),
         "elderly_count": sum(1 for g in active if g.elderly),
+        "grandparent_count": sum(1 for g in active if g.grandparent),
         "wheelchair_count": sum(1 for g in active if g.wheelchair),
+        "vip_count": sum(1 for g in active if g.vip or g.vip_priority > 0),
         "conflict_pairs": len(problem.symmetric_conflicts()),
         "relationship_edges": len(problem.relationships),
         "relationship_groups": len(problem.relationship_groups),
+        "event_type": problem.event_config.event_type,
     }
 
 
@@ -660,6 +681,165 @@ def explain_alternative_endpoint(req: AlternativeExplainRequest) -> dict[str, An
         )
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+# ---------------------------------------------------------------------------
+# Generalised Event Platform & Developer Mode Endpoints
+# ---------------------------------------------------------------------------
+
+
+class EventCreateRequest(BaseModel):
+    event_name: str = Field(default="Shunya Royal Reception", max_length=140)
+    event_type: str = Field(default="reception")
+    guest_count: int = Field(default=36, ge=1, le=10000)
+    table_count: int = Field(default=5, ge=1, le=1500)
+    default_table_capacity: int = Field(default=10, ge=1, le=100)
+    reserved_seats_default: int = Field(default=0, ge=0, le=50)
+    mode: str = Field(default="realistic", pattern="^(realistic|blank)$")
+    variable_capacities: bool = Field(default=True)
+    include_relationships: bool = Field(default=True)
+    seed: int = Field(default=2026, ge=0, le=999999)
+    constraints: Optional[dict[str, Any]] = None
+    weights: Optional[dict[str, Any]] = None
+
+
+class EventSolveRequest(BaseModel):
+    problem: dict[str, Any]
+    strategy: str = Field(default="compare", pattern="^(compare|cpsat|greedy)$")
+    mode: Optional[str] = Field(default=None, pattern="^(weighted|lexicographic)$")
+    time_limit_seconds: float = Field(default=10.0, ge=0.5, le=120.0)
+
+
+@app.get("/api/platform/schema")
+def get_platform_schema() -> dict[str, Any]:
+    """Return event types, typed constraint catalog schema, starter weights, and relationship tiers."""
+    return {
+        "event_types": [
+            {
+                "id": et,
+                "label": EVENT_TYPE_LABELS[et],
+                "default_table_capacity": EVENT_TYPE_PROFILES[et]["default_table_capacity"],
+                "default_weights": EVENT_TYPE_PROFILES[et]["weights"],
+                "zones": EVENT_TYPE_PROFILES[et]["zones"],
+            }
+            for et in EVENT_TYPES
+        ],
+        "constraint_catalog": constraint_catalog_dicts(),
+        "default_constraints": ConstraintConfig().to_dict(),
+        "relationship_types": list(RELATIONSHIP_TYPES),
+        "relationship_weights": dict(DEFAULT_RELATIONSHIP_WEIGHTS),
+        "relationship_labels": dict(RELATIONSHIP_LABELS),
+    }
+
+
+@app.post("/api/events/create")
+def create_generalised_event(req: EventCreateRequest) -> dict[str, Any]:
+    """Create either a mixed real-world event roster or an editable parametric custom event."""
+    et = req.event_type if req.event_type in EVENT_TYPES else "custom"
+    profile = EVENT_TYPE_PROFILES[et]
+
+    if req.mode == "realistic":
+        problem = generate_event_scenario(
+            event_name=req.event_name.strip() or profile["label"],
+            event_type=et,
+            num_guests=req.guest_count,
+            num_tables=req.table_count,
+            default_capacity=req.default_table_capacity,
+            reserved_seats_default=req.reserved_seats_default,
+            seed=req.seed,
+            include_relationships=req.include_relationships,
+            variable_capacities=req.variable_capacities,
+        )
+    else:
+        zones = profile["zones"]
+        tables = [
+            Table(
+                id=i + 1,
+                name=f"Table {i + 1}",
+                capacity=req.default_table_capacity,
+                reserved_seats=min(req.reserved_seats_default, max(0, req.default_table_capacity - 1)),
+                near_heater=i < max(1, round(req.table_count * 0.4)),
+                accessible=i < max(1, round(req.table_count * 0.25)),
+                draught_free=True,
+                distance_from_stage=(i // 4) + 1,
+                available=True,
+                zone=zones[i % len(zones)],
+            )
+            for i in range(req.table_count)
+        ]
+        guests = [
+            Guest(id=101 + i, name=f"Guest {i + 1}")
+            for i in range(req.guest_count)
+        ]
+        problem = SeatingProblem(
+            name=req.event_name.strip() or f"Custom {profile['label']}",
+            event_config=EventConfig(
+                event_name=req.event_name.strip() or f"Custom {profile['label']}",
+                event_type=et,
+                default_table_capacity=req.default_table_capacity,
+                reserved_seats_default=req.reserved_seats_default,
+            ),
+            constraints=ConstraintConfig(),
+            weights=SolverWeights.from_dict(profile["weights"]),
+            guests=guests,
+            tables=tables,
+        )
+
+    if req.constraints:
+        problem.constraints = ConstraintConfig.from_dict(req.constraints)
+    if req.weights:
+        problem.weights = SolverWeights.from_dict({**problem.weights.__dict__, **req.weights})
+
+    diagnostics = validate_and_diagnose(problem)
+    return {
+        "problem": problem.to_dict(),
+        "summary": _summarize_problem(problem),
+        "diagnostics": [
+            {"code": d.code, "message": d.message, "suggestion": d.suggestion}
+            for d in diagnostics
+        ],
+    }
+
+
+@app.post("/api/events/solve")
+def solve_generalised_event(req: EventSolveRequest) -> dict[str, Any]:
+    """Run the unified constraint optimisation engine across any event configuration."""
+    try:
+        problem = SeatingProblem.from_dict(req.problem)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Invalid event problem payload: {exc}") from exc
+
+    try:
+        results = run_optimisation(
+            problem,
+            strategy=req.strategy,
+            time_limit_seconds=req.time_limit_seconds,
+            mode=req.mode,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    return {
+        "problem": problem.to_dict(),
+        "summary": _summarize_problem(problem),
+        **results,
+    }
+
+
+@app.get("/api/benchmarks/report")
+def get_measured_benchmarks_report() -> dict[str, Any]:
+    """Return actual measured benchmark JSON files from `benchmarks/` for Developer Mode Lab."""
+    bench_dir = ROOT_DIR / "benchmarks"
+    phase2_path = bench_dir / "phase2_results.json"
+    phase4a_path = bench_dir / "phase4a_results.json"
+    return {
+        "phase2": json.loads(phase2_path.read_text(encoding="utf-8"))
+        if phase2_path.exists()
+        else None,
+        "phase4a": json.loads(phase4a_path.read_text(encoding="utf-8"))
+        if phase4a_path.exists()
+        else None,
+    }
 
 
 # Optional: serve production frontend build if present

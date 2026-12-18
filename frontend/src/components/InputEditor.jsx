@@ -18,6 +18,13 @@ function parseConflictInput(value) {
     .filter((n) => !Number.isNaN(n))
 }
 
+function parseTagInput(val) {
+  return String(val || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean)
+}
+
 export default function InputEditor({
   problem,
   onChangeProblem,
@@ -66,8 +73,12 @@ export default function InputEditor({
           id: nextId,
           name: `Guest ${problem.guests.length + 1}`,
           family_id: null,
+          social_groups: [],
           elderly: false,
           wheelchair: false,
+          vip_priority: 0,
+          comfort_preferences: [],
+          must_sit_with: [],
           conflicts: [],
         },
       ],
@@ -97,9 +108,15 @@ export default function InputEditor({
         ...problem.tables,
         {
           id: nextId,
+          name: `Table ${nextId}`,
           capacity: Number(quickTableCap) || 8,
+          reserved_seats: 0,
           near_heater: false,
+          draught_free: true,
           accessible: false,
+          zone: 'Main Hall',
+          facilities: [],
+          distance_from_stage: 1,
           available: true,
         },
       ],
@@ -360,12 +377,16 @@ export default function InputEditor({
                     <th className="px-4 py-2.5 font-semibold w-16">ID</th>
                     <th className="px-3 py-2.5 font-semibold">Name</th>
                     <th className="px-3 py-2.5 font-semibold w-24">Family ID</th>
+                    <th className="px-3 py-2.5 font-semibold w-28">Social Circles</th>
                     <th className="px-2 py-2.5 font-semibold text-center w-20">Grandparent</th>
                     <th className="px-2 py-2.5 font-semibold text-center w-16">Elderly</th>
                     <th className="px-2 py-2.5 font-semibold text-center w-20">Wheelchair</th>
                     <th className="px-2 py-2.5 font-semibold text-center w-16">Space</th>
                     <th className="px-2 py-2.5 font-semibold text-center w-16">Warm</th>
-                    <th className="px-3 py-2.5 font-semibold w-32">Conflicts</th>
+                    <th className="px-2 py-2.5 font-semibold text-center w-16">VIP</th>
+                    <th className="px-3 py-2.5 font-semibold w-28">Comfort</th>
+                    <th className="px-3 py-2.5 font-semibold w-24">Sit With</th>
+                    <th className="px-3 py-2.5 font-semibold w-28">Conflicts</th>
                     <th className="px-2 py-2.5 font-semibold w-10"></th>
                   </tr>
                 </thead>
@@ -392,6 +413,18 @@ export default function InputEditor({
                             updateGuestById(g.id, { family_id: e.target.value.trim() || null })
                           }
                           className="w-full rounded-md border border-transparent hover:border-slate-200 focus:border-indigo-500 bg-transparent focus:bg-white px-2 py-1 font-mono text-indigo-700 focus:outline-none"
+                        />
+                      </td>
+                      <td className="px-3 py-1.5">
+                        <input
+                          type="text"
+                          placeholder="e.g. College"
+                          defaultValue={(g.social_groups || []).join(', ')}
+                          key={`sg-${g.id}-${(g.social_groups || []).join(',')}`}
+                          onBlur={(e) =>
+                            updateGuestById(g.id, { social_groups: parseTagInput(e.target.value) })
+                          }
+                          className="w-full rounded-md border border-transparent hover:border-slate-200 focus:border-indigo-500 bg-transparent focus:bg-white px-2 py-1 text-emerald-700 focus:outline-none"
                         />
                       </td>
                       <td className="px-2 py-1.5 text-center">
@@ -445,6 +478,45 @@ export default function InputEditor({
                           className="h-3.5 w-3.5 accent-amber-500 rounded cursor-pointer"
                         />
                       </td>
+                      <td className="px-2 py-1.5 text-center">
+                        <select
+                          value={Number(g.vip_priority ?? (g.vip ? 1 : 0))}
+                          onChange={(e) => {
+                            const tier = Number(e.target.value) || 0
+                            updateGuestById(g.id, { vip_priority: tier, vip: tier > 0 })
+                          }}
+                          className="rounded border border-slate-200 bg-white px-1 py-0.5 font-mono text-[11px] text-slate-800"
+                        >
+                          <option value={0}>0</option>
+                          <option value={1}>T1</option>
+                          <option value={2}>T2</option>
+                          <option value={3}>T3</option>
+                        </select>
+                      </td>
+                      <td className="px-3 py-1.5">
+                        <input
+                          type="text"
+                          placeholder="fan, shade"
+                          defaultValue={(g.comfort_preferences || []).join(', ')}
+                          key={`cp-${g.id}-${(g.comfort_preferences || []).join(',')}`}
+                          onBlur={(e) =>
+                            updateGuestById(g.id, { comfort_preferences: parseTagInput(e.target.value) })
+                          }
+                          className="w-full rounded-md border border-transparent hover:border-slate-200 focus:border-indigo-500 bg-transparent focus:bg-white px-2 py-1 text-slate-700 focus:outline-none"
+                        />
+                      </td>
+                      <td className="px-3 py-1.5">
+                        <input
+                          type="text"
+                          placeholder="e.g. 102"
+                          defaultValue={(g.must_sit_with || []).join(', ')}
+                          key={`msw-${g.id}-${(g.must_sit_with || []).join(',')}`}
+                          onBlur={(e) =>
+                            updateGuestById(g.id, { must_sit_with: parseConflictInput(e.target.value) })
+                          }
+                          className="w-full rounded-md border border-transparent hover:border-slate-200 focus:border-indigo-500 bg-transparent focus:bg-white px-2 py-1 font-mono text-indigo-700 focus:outline-none"
+                        />
+                      </td>
                       <td className="px-3 py-1.5">
                         <input
                           type="text"
@@ -471,7 +543,7 @@ export default function InputEditor({
                   ))}
                   {filteredGuests.length === 0 && (
                     <tr>
-                      <td colSpan={10} className="px-5 py-6 text-center text-slate-400">
+                      <td colSpan={14} className="px-5 py-6 text-center text-slate-400">
                         No guests match the current search or filter.
                       </td>
                     </tr>
@@ -517,12 +589,17 @@ export default function InputEditor({
               <table className="w-full text-left text-xs">
                 <thead className="sticky top-0 z-10 bg-slate-50 text-slate-500 border-b border-slate-200">
                   <tr>
-                    <th className="px-4 py-2.5 font-semibold w-24">Table ID</th>
-                    <th className="px-3 py-2.5 font-semibold w-28">Capacity</th>
-                    <th className="px-3 py-2.5 font-semibold text-center w-28">Near Heater</th>
-                    <th className="px-3 py-2.5 font-semibold text-center w-28">Draught-Free</th>
-                    <th className="px-3 py-2.5 font-semibold text-center w-28">Accessible</th>
-                    <th className="px-3 py-2.5 font-semibold text-center w-28">WC Bays</th>
+                    <th className="px-4 py-2.5 font-semibold w-16">ID</th>
+                    <th className="px-3 py-2.5 font-semibold w-28">Label</th>
+                    <th className="px-3 py-2.5 font-semibold w-24">Zone</th>
+                    <th className="px-3 py-2.5 font-semibold w-20">Capacity</th>
+                    <th className="px-3 py-2.5 font-semibold w-20">Reserved</th>
+                    <th className="px-3 py-2.5 font-semibold text-center w-20">Stage Dist</th>
+                    <th className="px-3 py-2.5 font-semibold text-center w-20">Heater</th>
+                    <th className="px-3 py-2.5 font-semibold text-center w-24">Draught-Free</th>
+                    <th className="px-3 py-2.5 font-semibold text-center w-20">Accessible</th>
+                    <th className="px-3 py-2.5 font-semibold text-center w-20">WC Bays</th>
+                    <th className="px-3 py-2.5 font-semibold w-32">Facilities</th>
                     <th className="px-3 py-2.5 font-semibold"></th>
                   </tr>
                 </thead>
@@ -536,13 +613,55 @@ export default function InputEditor({
                       <td className="px-4 py-2 font-mono font-semibold text-slate-800">T{t.id}</td>
                       <td className="px-3 py-1.5">
                         <input
+                          type="text"
+                          value={t.name || `Table ${t.id}`}
+                          onChange={(e) => updateTable(idx, { name: e.target.value })}
+                          className="w-full rounded-md border border-transparent hover:border-slate-200 focus:border-indigo-500 bg-transparent focus:bg-white px-2 py-1 text-slate-900 focus:outline-none"
+                        />
+                      </td>
+                      <td className="px-3 py-1.5">
+                        <input
+                          type="text"
+                          value={t.zone || 'Main Hall'}
+                          onChange={(e) => updateTable(idx, { zone: e.target.value })}
+                          className="w-full rounded-md border border-transparent hover:border-slate-200 focus:border-indigo-500 bg-transparent focus:bg-white px-2 py-1 text-slate-700 focus:outline-none"
+                        />
+                      </td>
+                      <td className="px-3 py-1.5">
+                        <input
                           type="number"
                           min="0"
                           value={t.capacity}
                           onChange={(e) =>
                             updateTable(idx, { capacity: Math.max(0, Number(e.target.value) || 0) })
                           }
-                          className="w-20 rounded-md border border-slate-200 bg-white px-2 py-1 font-mono text-slate-900 focus:border-indigo-500 focus:outline-none"
+                          className="w-16 rounded-md border border-slate-200 bg-white px-2 py-1 font-mono text-slate-900 focus:border-indigo-500 focus:outline-none"
+                        />
+                      </td>
+                      <td className="px-3 py-1.5">
+                        <input
+                          type="number"
+                          min="0"
+                          value={t.reserved_seats || 0}
+                          onChange={(e) =>
+                            updateTable(idx, {
+                              reserved_seats: Math.max(0, Number(e.target.value) || 0),
+                            })
+                          }
+                          className="w-16 rounded-md border border-slate-200 bg-white px-2 py-1 font-mono text-slate-800 focus:border-indigo-500 focus:outline-none"
+                        />
+                      </td>
+                      <td className="px-3 py-1.5 text-center">
+                        <input
+                          type="number"
+                          min="1"
+                          value={t.distance_from_stage || 1}
+                          onChange={(e) =>
+                            updateTable(idx, {
+                              distance_from_stage: Math.max(1, Number(e.target.value) || 1),
+                            })
+                          }
+                          className="w-14 rounded-md border border-slate-200 bg-white px-2 py-1 text-center font-mono text-slate-800 focus:border-indigo-500 focus:outline-none"
                         />
                       </td>
                       <td className="px-3 py-1.5 text-center">
@@ -582,6 +701,18 @@ export default function InputEditor({
                             })
                           }
                           className="w-16 rounded-md border border-slate-200 bg-white px-2 py-1 text-center font-mono text-slate-800 focus:border-indigo-500 focus:outline-none"
+                        />
+                      </td>
+                      <td className="px-3 py-1.5">
+                        <input
+                          type="text"
+                          placeholder="fan, shade"
+                          defaultValue={(t.facilities || []).join(', ')}
+                          key={`fac-${t.id}-${(t.facilities || []).join(',')}`}
+                          onBlur={(e) =>
+                            updateTable(idx, { facilities: parseTagInput(e.target.value) })
+                          }
+                          className="w-full rounded-md border border-transparent hover:border-slate-200 focus:border-indigo-500 bg-transparent focus:bg-white px-2 py-1 text-slate-700 focus:outline-none"
                         />
                       </td>
                       <td className="px-3 py-1.5 text-right">
@@ -659,8 +790,12 @@ export default function InputEditor({
                   {JSON.stringify(
                     {
                       name: problem.name,
+                      event_config: problem.event_config,
+                      constraints: problem.constraints,
+                      weights: problem.weights,
                       guests: problem.guests.slice(0, 100),
                       tables: problem.tables.slice(0, 50),
+                      relationships: (problem.relationships || []).slice(0, 100),
                     },
                     null,
                     2

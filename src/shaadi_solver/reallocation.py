@@ -401,7 +401,20 @@ class ReallocationService:
                 relationship_scale=int(
                     payload.get("relationship_scale", candidate.weights.relationship_scale)
                 ),
+                social_group_split=int(
+                    payload.get("social_group_split", candidate.weights.social_group_split)
+                ),
+                comfort_facility=int(
+                    payload.get("comfort_facility", candidate.weights.comfort_facility)
+                ),
+                spatial_distance=int(
+                    payload.get("spatial_distance", candidate.weights.spatial_distance)
+                ),
             )
+            if isinstance(payload.get("constraints"), dict):
+                candidate.constraints = candidate.constraints.from_dict(
+                    {**candidate.constraints.to_dict(), **payload["constraints"]}
+                )
 
         elif etype == "upsert_relationship":
             rel_data = dict(payload.get("relationship", payload))

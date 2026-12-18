@@ -394,8 +394,10 @@ export default function SeatingCanvas({
                   const cy = padY + row * cellH + cellH / 2
                   const seated = guestsByTable.get(table.id) || []
                   const usedSpace = seated.reduce((sum, g) => sum + Math.max(1, Number(g.space_required || 1)), 0)
+                  const reserved = Math.max(0, Number(table.reserved_seats || 0))
+                  const allocatableCap = Math.max(0, table.capacity - reserved)
                   const slots = Math.max(table.capacity, seated.length)
-                  const overCap = usedSpace > table.capacity
+                  const overCap = usedSpace > allocatableCap
 
                   return (
                     <g key={table.id} transform={`translate(${cx}, ${cy})`}>
@@ -425,11 +427,11 @@ export default function SeatingCanvas({
                       <text
                         y="-10"
                         textAnchor="middle"
-                        fontSize="13"
+                        fontSize="12"
                         fontWeight="700"
                         fill="#0f172a"
                       >
-                        Table {table.id}
+                        {table.name && table.name !== `Table ${table.id}` ? `T${table.id} · ${table.name.slice(0, 10)}` : `Table ${table.id}`}
                       </text>
                       <text
                         y="6"
@@ -438,7 +440,7 @@ export default function SeatingCanvas({
                         fontFamily="JetBrains Mono, ui-monospace, monospace"
                         fill={overCap ? '#dc2626' : '#475569'}
                       >
-                        {usedSpace}/{table.capacity}
+                        {reserved > 0 ? `${usedSpace}/${allocatableCap} (+${reserved}R)` : `${usedSpace}/${table.capacity}`}
                       </text>
                       <text
                         y="21"
@@ -448,6 +450,7 @@ export default function SeatingCanvas({
                         fill="#64748b"
                       >
                         {[
+                          table.zone && table.zone !== 'Main Hall' ? table.zone.slice(0, 10) : null,
                           table.near_heater ? 'Heater' : null,
                           table.accessible ? 'Accessible' : null,
                         ]
@@ -599,9 +602,12 @@ export default function SeatingCanvas({
                 {visibleCardTables.map((table) => {
                 const seated = guestsByTable.get(table.id) || []
                 const usedSpace = seated.reduce((sum, g) => sum + Math.max(1, Number(g.space_required || 1)), 0)
-                const overCap = usedSpace > table.capacity
+                const reserved = Math.max(0, Number(table.reserved_seats || 0))
+                const allocatableCap = Math.max(0, table.capacity - reserved)
+                const overCap = usedSpace > allocatableCap
                 const pct =
-                  table.capacity > 0 ? Math.min(100, Math.round((usedSpace / table.capacity) * 100)) : 0
+                  allocatableCap > 0 ? Math.min(100, Math.round((usedSpace / allocatableCap) * 100)) : 0
+                const tableTitle = table.name && table.name !== `Table ${table.id}` ? `${table.id} · ${table.name}` : `Table ${table.id}`
                 return (
                   <div
                     key={table.id}
@@ -614,10 +620,15 @@ export default function SeatingCanvas({
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2 mb-2">
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
                         <span className="font-mono text-xs font-bold text-slate-900">
-                          Table {table.id}
+                          {tableTitle}
                         </span>
+                        {table.zone && table.zone !== 'Main Hall' && (
+                          <span className="inline-flex items-center rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-600">
+                            {table.zone}
+                          </span>
+                        )}
                         {table.near_heater && (
                           <span
                             title="Near Heater"
@@ -634,14 +645,26 @@ export default function SeatingCanvas({
                             <Accessibility className="h-2.5 w-2.5 mr-0.5" /> Access
                           </span>
                         )}
+                        {Array.isArray(table.facilities) &&
+                          table.facilities
+                            .filter((f) => f && f !== 'heater' && f !== 'accessible' && f !== 'draught_free')
+                            .slice(0, 2)
+                            .map((fac) => (
+                              <span
+                                key={fac}
+                                className="inline-flex items-center rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700"
+                              >
+                                {fac}
+                              </span>
+                            ))}
                       </div>
                       <span
-                        className={`font-mono text-[11px] font-semibold ${
+                        className={`font-mono text-[11px] font-semibold shrink-0 ${
                           overCap ? 'text-red-600' : 'text-slate-500'
                         }`}
-                        title={`${seated.length} guests using ${usedSpace}/${table.capacity} physical seat-units`}
+                        title={`${seated.length} guests using ${usedSpace}/${allocatableCap} allocatable seats (${reserved} reserved)`}
                       >
-                        {usedSpace}/{table.capacity}
+                        {reserved > 0 ? `${usedSpace}/${allocatableCap} (+${reserved}R)` : `${usedSpace}/${table.capacity}`}
                       </span>
                     </div>
 

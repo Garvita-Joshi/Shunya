@@ -79,6 +79,17 @@ export function parseCsvRows(text) {
   return rows.filter((r) => r.some((cell) => cell !== ''))
 }
 
+function parseStringList(val) {
+  if (!val) return []
+  if (Array.isArray(val)) {
+    return val.map((item) => String(item).trim()).filter(Boolean)
+  }
+  return String(val)
+    .split(/[;|,]/)
+    .map((item) => item.trim())
+    .filter(Boolean)
+}
+
 function normalizeHeader(h) {
   return String(h || '')
     .trim()
@@ -134,6 +145,23 @@ export function parseGuestsCsv(csvText) {
     const parsedSpace = rawSpace !== undefined ? parseInt(rawSpace, 10) : NaN
     const spaceRequired = !Number.isNaN(parsedSpace) ? Math.max(1, parsedSpace) : wheelchair ? 2 : 1
     const vip = parseBool(getField(record, ['vip', 'is_vip']), false)
+    const rawVipPriority = getField(record, ['vip_priority', 'vip_tier'])
+    const parsedVipPriority = rawVipPriority !== undefined ? parseInt(rawVipPriority, 10) : NaN
+    const vipPriority = !Number.isNaN(parsedVipPriority)
+      ? Math.max(0, parsedVipPriority)
+      : vip
+        ? 1
+        : 0
+    const socialGroups = parseStringList(
+      getField(record, ['social_groups', 'circles', 'communities', 'tags'])
+    )
+    const comfortPrefs = parseStringList(
+      getField(record, ['comfort_preferences', 'comfort', 'facilities_needed'])
+    )
+    const mustSitWith = parseConflictList(
+      getField(record, ['must_sit_with', 'mandatory_with', 'companion_ids'])
+    )
+    const ageCategory = String(getField(record, ['age_category', 'age_group']) || (grandparent ? 'grandparent' : elderly ? 'elderly' : 'adult')).trim() || 'adult'
     const locked = parseBool(getField(record, ['locked', 'is_locked']), false)
     const conflicts = parseConflictList(
       getField(record, ['conflicts', 'conflict_ids', 'avoid', 'cannot_sit_with'])
@@ -145,17 +173,23 @@ export function parseGuestsCsv(csvText) {
       id,
       name: String(name),
       family_id: familyId ? String(familyId).trim() : null,
+      social_groups: socialGroups,
+      age_category: ageCategory,
       elderly,
       wheelchair,
       grandparent,
       prefers_warm: prefersWarm,
+      comfort_preferences: comfortPrefs,
       space_required: spaceRequired,
-      vip,
+      vip: vip || vipPriority > 0,
+      vip_priority: vipPriority,
       conflicts,
+      must_sit_with: mustSitWith,
       previous_table: Number.isNaN(prevParsed) ? null : prevParsed,
       locked,
       cancelled: false,
       is_new: false,
+      arrival_status: 'confirmed',
     })
   }
 
@@ -203,14 +237,23 @@ export function parseTablesCsv(csvText) {
     const wheelchairSpots = !Number.isNaN(parsedWcSpots) ? Math.max(0, parsedWcSpots) : null
     const rawDist = getField(record, ['distance_from_stage', 'distance', 'row'])
     const parsedDist = rawDist !== undefined ? parseInt(rawDist, 10) : 1
+    const tableName = getField(record, ['name', 'table_name', 'label'])
+    const rawReserved = getField(record, ['reserved_seats', 'reserved', 'buffer_seats'])
+    const parsedReserved = rawReserved !== undefined ? parseInt(rawReserved, 10) : 0
+    const facilities = parseStringList(getField(record, ['facilities', 'amenities']))
+    const zone = getField(record, ['zone', 'venue_zone', 'section']) || 'Main Hall'
 
     tables.push({
       id,
+      name: tableName ? String(tableName).trim() : `Table ${id}`,
       capacity,
+      reserved_seats: Number.isNaN(parsedReserved) ? 0 : Math.max(0, parsedReserved),
       near_heater: nearHeater,
       accessible,
       draught_free: draughtFree,
       wheelchair_spots: wheelchairSpots,
+      facilities,
+      zone: String(zone).trim() || 'Main Hall',
       distance_from_stage: Number.isNaN(parsedDist) ? 1 : Math.max(0, parsedDist),
       available,
     })
@@ -274,6 +317,14 @@ export function normalizeDatasetJson(raw, fallbackName = 'Custom Uploaded Datase
     }
     seenGuestIds.add(id)
 
+    const vipFlag = parseBool(g.vip, false)
+    const vipPriority =
+      g.vip_priority !== undefined && g.vip_priority !== null
+        ? Math.max(0, parseInt(g.vip_priority, 10) || 0)
+        : vipFlag
+          ? 1
+          : 0
+
     return {
       id,
       name: String(g.name || `Guest ${id}`).trim(),
@@ -281,14 +332,22 @@ export function normalizeDatasetJson(raw, fallbackName = 'Custom Uploaded Datase
         g.family_id !== null && g.family_id !== undefined && String(g.family_id).trim() !== ''
           ? String(g.family_id).trim()
           : null,
+      social_groups: parseStringList(g.social_groups),
+      age_category: String(
+        g.age_category || (parseBool(g.grandparent, false) ? 'grandparent' : parseBool(g.elderly, false) ? 'elderly' : 'adult')
+      ).trim(),
       elderly: parseBool(g.elderly, false),
       wheelchair: parseBool(g.wheelchair, false),
       grandparent: parseBool(g.grandparent, false),
       prefers_warm: parseBool(g.prefers_warm, false),
+      accessibility_needs: parseStringList(g.accessibility_needs),
+      comfort_preferences: parseStringList(g.comfort_preferences),
       space_required:
         g.space_required !== undefined ? Math.max(1, parseInt(g.space_required, 10) || 1) : 1,
-      vip: parseBool(g.vip, false),
+      vip: vipFlag || vipPriority > 0,
+      vip_priority: vipPriority,
       conflicts: parseConflictList(g.conflicts),
+      must_sit_with: parseConflictList(g.must_sit_with),
       previous_table:
         g.previous_table !== null && g.previous_table !== undefined
           ? parseInt(g.previous_table, 10)
@@ -296,6 +355,9 @@ export function normalizeDatasetJson(raw, fallbackName = 'Custom Uploaded Datase
       locked: parseBool(g.locked, false),
       cancelled: parseBool(g.cancelled, false),
       is_new: parseBool(g.is_new, false),
+      arrival_status: String(g.arrival_status || (parseBool(g.cancelled, false) ? 'cancelled' : parseBool(g.is_new, false) ? 'walk_in' : 'confirmed')),
+      custom_requirements:
+        g.custom_requirements && typeof g.custom_requirements === 'object' ? g.custom_requirements : {},
     }
   })
 
@@ -320,7 +382,12 @@ export function normalizeDatasetJson(raw, fallbackName = 'Custom Uploaded Datase
 
     return {
       id,
+      name: t.name ? String(t.name).trim() : `Table ${id}`,
       capacity,
+      reserved_seats:
+        t.reserved_seats !== undefined && t.reserved_seats !== null
+          ? Math.max(0, parseInt(t.reserved_seats, 10) || 0)
+          : 0,
       near_heater: parseBool(t.near_heater, false),
       accessible: parseBool(t.accessible, false),
       draught_free: parseBool(t.draught_free, true),
@@ -328,32 +395,54 @@ export function normalizeDatasetJson(raw, fallbackName = 'Custom Uploaded Datase
         t.wheelchair_spots !== null && t.wheelchair_spots !== undefined
           ? Math.max(0, parseInt(t.wheelchair_spots, 10) || 0)
           : null,
+      facilities: parseStringList(t.facilities),
+      zone: String(t.zone || 'Main Hall').trim() || 'Main Hall',
+      x: t.x !== null && t.x !== undefined && Number.isFinite(Number(t.x)) ? Number(t.x) : null,
+      y: t.y !== null && t.y !== undefined && Number.isFinite(Number(t.y)) ? Number(t.y) : null,
+      landmark_distances:
+        t.landmark_distances && typeof t.landmark_distances === 'object' ? t.landmark_distances : {},
       distance_from_stage:
         t.distance_from_stage !== undefined ? Math.max(0, parseInt(t.distance_from_stage, 10) || 1) : 1,
       available: parseBool(t.available, true),
+      custom_attributes:
+        t.custom_attributes && typeof t.custom_attributes === 'object' ? t.custom_attributes : {},
     }
   })
 
   const rawWeights = raw.weights && typeof raw.weights === 'object' ? raw.weights : {}
   const weights = {
     family_split: Number.isFinite(Number(rawWeights.family_split)) ? Number(rawWeights.family_split) : 100,
+    social_group_split: Number.isFinite(Number(rawWeights.social_group_split))
+      ? Number(rawWeights.social_group_split)
+      : 40,
     elderly_no_heater: Number.isFinite(Number(rawWeights.elderly_no_heater))
       ? Number(rawWeights.elderly_no_heater)
       : 50,
     guest_movement: Number.isFinite(Number(rawWeights.guest_movement))
       ? Number(rawWeights.guest_movement)
       : 200,
-    vip_distance: Number.isFinite(Number(rawWeights.vip_distance)) ? Number(rawWeights.vip_distance) : 0,
+    vip_distance: Number.isFinite(Number(rawWeights.vip_distance)) ? Number(rawWeights.vip_distance) : 10,
     warm_preference: Number.isFinite(Number(rawWeights.warm_preference))
       ? Number(rawWeights.warm_preference)
       : 15,
+    comfort_facility: Number.isFinite(Number(rawWeights.comfort_facility))
+      ? Number(rawWeights.comfort_facility)
+      : 35,
+    spatial_distance: Number.isFinite(Number(rawWeights.spatial_distance))
+      ? Number(rawWeights.spatial_distance)
+      : 0,
   }
 
   return {
     name: String(raw.name || fallbackName).trim() || fallbackName,
+    description: raw.description ? String(raw.description) : undefined,
+    event_config: raw.event_config && typeof raw.event_config === 'object' ? raw.event_config : undefined,
+    constraints: raw.constraints && typeof raw.constraints === 'object' ? raw.constraints : undefined,
     weights,
     guests,
     tables,
+    relationships: Array.isArray(raw.relationships) ? raw.relationships : [],
+    relationship_groups: Array.isArray(raw.relationship_groups) ? raw.relationship_groups : [],
   }
 }
 
@@ -363,12 +452,25 @@ export function summarizeDataset(problem) {
   const activeGuests = guests.filter((g) => !g.cancelled)
   const tables = problem.tables || []
   const availTables = tables.filter((t) => t.available !== false)
+  const enforceReserved = problem?.constraints?.reserved_seats !== false
 
   const familyGroups = new Map()
+  const socialGroupSet = new Set()
+  const mustSitSet = new Set()
   activeGuests.forEach((g) => {
     if (g.family_id) {
       familyGroups.set(g.family_id, (familyGroups.get(g.family_id) || 0) + 1)
     }
+    ;(g.social_groups || []).forEach((tag) => {
+      if (tag) socialGroupSet.add(tag)
+    })
+    ;(g.must_sit_with || []).forEach((otherId) => {
+      if (otherId !== g.id) {
+        const a = Math.min(g.id, otherId)
+        const b = Math.max(g.id, otherId)
+        mustSitSet.add(`${a}-${b}`)
+      }
+    })
   })
   const multiMemberFamilies = Array.from(familyGroups.values()).filter((c) => c >= 2).length
 
@@ -385,20 +487,34 @@ export function summarizeDataset(problem) {
   })
 
   const totalSeats = availTables.reduce((sum, t) => sum + Number(t.capacity || 0), 0)
+  const reservedSeats = enforceReserved
+    ? availTables.reduce((sum, t) => sum + Math.max(0, Number(t.reserved_seats || 0)), 0)
+    : 0
+  const allocatableSeats = Math.max(0, totalSeats - reservedSeats)
   const accessibleSeats = availTables
     .filter((t) => t.accessible)
-    .reduce((sum, t) => sum + Number(t.capacity || 0), 0)
+    .reduce(
+      (sum, t) =>
+        sum + Math.max(0, Number(t.capacity || 0) - (enforceReserved ? Number(t.reserved_seats || 0) : 0)),
+      0
+    )
   const heaterSeats = availTables
     .filter((t) => t.near_heater)
-    .reduce((sum, t) => sum + Number(t.capacity || 0), 0)
+    .reduce(
+      (sum, t) =>
+        sum + Math.max(0, Number(t.capacity || 0) - (enforceReserved ? Number(t.reserved_seats || 0) : 0)),
+      0
+    )
 
   const elderlyCount = activeGuests.filter((g) => g.elderly).length
+  const grandparentCount = activeGuests.filter((g) => g.grandparent).length
   const wheelchairCount = activeGuests.filter((g) => g.wheelchair).length
+  const vipCount = activeGuests.filter((g) => g.vip || Number(g.vip_priority || 0) > 0).length
 
   const warnings = []
-  if (activeGuests.length > totalSeats) {
+  if (activeGuests.length > allocatableSeats) {
     warnings.push(
-      `Seat shortage: ${activeGuests.length} guests vs ${totalSeats} available seats (CP-SAT will prove INFEASIBLE).`
+      `Seat shortage: ${activeGuests.length} guests vs ${allocatableSeats} allocatable seats (${reservedSeats} reserved) — CP-SAT will prove INFEASIBLE.`
     )
   }
   if (wheelchairCount > accessibleSeats) {
@@ -411,13 +527,20 @@ export function summarizeDataset(problem) {
     guestCount: activeGuests.length,
     tableCount: availTables.length,
     totalSeats,
+    reservedSeats,
+    allocatableSeats,
     accessibleSeats,
     heaterSeats,
     familyCount: multiMemberFamilies,
+    socialGroupCount: socialGroupSet.size,
+    mandatoryGroupCount: mustSitSet.size,
     elderlyCount,
+    grandparentCount,
     wheelchairCount,
+    vipCount,
     conflictPairs: conflictPairs.size,
-    utilizationPct: totalSeats > 0 ? Math.min(100, Math.round((activeGuests.length / totalSeats) * 100)) : 0,
+    utilizationPct:
+      allocatableSeats > 0 ? Math.min(100, Math.round((activeGuests.length / allocatableSeats) * 100)) : 0,
     warnings,
   }
 }

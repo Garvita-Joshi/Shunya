@@ -56,14 +56,22 @@ def validate_and_diagnose(problem: SeatingProblem) -> list[DiagnosticIssue]:
                 )
             )
 
-    # 2. Total physical space capacity check (active non-cancelled guests only)
+    # 2. Total physical space capacity check (active non-cancelled guests vs effective table capacity)
     avail_tables = problem.available_tables()
     total_guests = len(active_guests)
     total_space_required = sum(max(1, g.space_required) for g in active_guests)
-    total_available_seats = sum(max(0, t.capacity) for t in avail_tables)
+    total_available_seats = sum(problem.effective_table_capacity(t) for t in avail_tables)
+    reserved_total = sum(
+        t.reserved_seats for t in avail_tables if problem.constraints.reserved_seats
+    )
     if total_space_required > total_available_seats:
         deficit = total_space_required - total_available_seats
         unavailable_count = len(problem.tables) - len(avail_tables)
+        res_hint = (
+            f" ({reserved_total} seat(s) held in reserve)"
+            if reserved_total > 0
+            else ""
+        )
         extra_hint = (
             f" or reopen unavailable table(s) ({unavailable_count} currently unavailable)"
             if unavailable_count > 0
@@ -74,7 +82,7 @@ def validate_and_diagnose(problem: SeatingProblem) -> list[DiagnosticIssue]:
                 code="INSUFFICIENT_CAPACITY",
                 message=(
                     f"{total_guests} active guests require {total_space_required} physical seat-unit(s), "
-                    f"but only {total_available_seats} available seat-unit(s) exist (short by {deficit})."
+                    f"but only {total_available_seats} allocatable seat-unit(s) exist{res_hint} (short by {deficit})."
                 ),
                 suggestion=f"Add at least {deficit} more seat-unit(s){extra_hint}.",
             )
@@ -84,16 +92,21 @@ def validate_and_diagnose(problem: SeatingProblem) -> list[DiagnosticIssue]:
     wheelchair_guests = [g for g in active_guests if g.wheelchair]
     wheelchair_space_needed = sum(max(1, g.space_required) for g in wheelchair_guests)
     accessible_seats = sum(
-        max(0, t.capacity)
+        problem.effective_table_capacity(t)
         for t in avail_tables
         if t.accessible and (t.wheelchair_spots is None or t.wheelchair_spots > 0)
     )
     accessible_wc_spots = sum(
-        (t.wheelchair_spots if t.wheelchair_spots is not None else max(0, t.capacity))
+        min(
+            problem.effective_table_capacity(t),
+            (t.wheelchair_spots if t.wheelchair_spots is not None else problem.effective_table_capacity(t)),
+        )
         for t in avail_tables
         if t.accessible
     )
-    if wheelchair_space_needed > accessible_seats or len(wheelchair_guests) > accessible_wc_spots:
+    if problem.constraints.wheelchair_accessibility and (
+        wheelchair_space_needed > accessible_seats or len(wheelchair_guests) > accessible_wc_spots
+    ):
         deficit_space = max(0, wheelchair_space_needed - accessible_seats)
         deficit_spots = max(0, len(wheelchair_guests) - accessible_wc_spots)
         issues.append(
@@ -113,10 +126,10 @@ def validate_and_diagnose(problem: SeatingProblem) -> list[DiagnosticIssue]:
 
     # 3b. Grandparents warm & draught-free guaranteed capacity check
     grandparent_guests = [g for g in active_guests if g.grandparent]
-    if grandparent_guests:
+    if grandparent_guests and problem.constraints.grandparent_comfort:
         gp_space_needed = sum(max(1, g.space_required) for g in grandparent_guests)
         warm_df_seats = sum(
-            max(0, t.capacity)
+            problem.effective_table_capacity(t)
             for t in avail_tables
             if t.near_heater and t.draught_free
         )
@@ -136,7 +149,7 @@ def validate_and_diagnose(problem: SeatingProblem) -> list[DiagnosticIssue]:
         if wc_gp:
             wc_gp_space = sum(max(1, g.space_required) for g in wc_gp)
             wc_gp_seats = sum(
-                max(0, t.capacity)
+                problem.effective_table_capacity(t)
                 for t in avail_tables
                 if t.accessible
                 and t.near_heater
@@ -144,7 +157,10 @@ def validate_and_diagnose(problem: SeatingProblem) -> list[DiagnosticIssue]:
                 and (t.wheelchair_spots is None or t.wheelchair_spots > 0)
             )
             wc_gp_spots = sum(
-                (t.wheelchair_spots if t.wheelchair_spots is not None else max(0, t.capacity))
+                min(
+                    problem.effective_table_capacity(t),
+                    (t.wheelchair_spots if t.wheelchair_spots is not None else problem.effective_table_capacity(t)),
+                )
                 for t in avail_tables
                 if t.accessible and t.near_heater and t.draught_free
             )
@@ -227,15 +243,16 @@ def validate_and_diagnose(problem: SeatingProblem) -> list[DiagnosticIssue]:
     guest_map_diag = problem.guest_map()
     for tid, gids in locked_by_table.items():
         t_obj = table_map[tid]
+        eff_cap = problem.effective_table_capacity(t_obj)
         locked_space = sum(max(1, guest_map_diag[gid].space_required) for gid in gids)
-        if locked_space > t_obj.capacity:
+        if locked_space > eff_cap:
             issues.append(
                 DiagnosticIssue(
                     code="LOCKED_CAPACITY_EXCEEDED",
                     message=(
-                        f"Locked guests at Table {tid} require {locked_space} seat-units, exceeding its capacity of {t_obj.capacity}."
+                        f"Locked guests at Table {tid} require {locked_space} seat-units, exceeding its allocatable capacity of {eff_cap}."
                     ),
-                    suggestion=f"Unlock guest(s) at Table {tid} or increase its capacity.",
+                    suggestion=f"Unlock guest(s) at Table {tid}, lower reserved seats, or increase capacity.",
                 )
             )
         if t_obj.wheelchair_spots is not None:
@@ -270,6 +287,68 @@ def validate_and_diagnose(problem: SeatingProblem) -> list[DiagnosticIssue]:
                         f"are both locked to Table {ga.previous_table}."
                     ),
                     suggestion="Unlock at least one of these conflicting guests.",
+                )
+            )
+
+    # 5. Mandatory sit-together grouping checks (must_sit_with connected components)
+    for comp in problem.mandatory_grouping_components():
+        comp_set = set(comp)
+        comp_guests = [guest_map_diag[gid] for gid in comp]
+        # Internal conflict check
+        for a, b in conflicts:
+            if a in comp_set and b in comp_set:
+                issues.append(
+                    DiagnosticIssue(
+                        code="MANDATORY_GROUP_CONFLICT",
+                        message=(
+                            f"Guests {a} ({guest_map_diag[a].name}) and {b} ({guest_map_diag[b].name}) "
+                            f"are linked via must_sit_with AND have a strict conflict."
+                        ),
+                        suggestion="Remove either the mandatory sit-together link or the conflict.",
+                    )
+                )
+        # Conflicting locked tables within component
+        locked_tids = {
+            g.previous_table for g in comp_guests if g.locked and g.previous_table is not None
+        }
+        if len(locked_tids) > 1:
+            issues.append(
+                DiagnosticIssue(
+                    code="MANDATORY_GROUP_LOCK_MISMATCH",
+                    message=(
+                        f"Mandatory sit-together group {comp} has members locked to different tables {sorted(locked_tids)}."
+                    ),
+                    suggestion="Unlock conflicting members or lock them to the same table.",
+                )
+            )
+        # Verify at least one available table can fit the whole component simultaneously
+        comp_space = sum(max(1, g.space_required) for g in comp_guests)
+        comp_wc = sum(1 for g in comp_guests if g.wheelchair)
+        comp_gp = any(g.grandparent for g in comp_guests)
+        fitting_tables = [
+            t
+            for t in avail_tables
+            if problem.effective_table_capacity(t) >= comp_space
+            and (
+                not problem.constraints.wheelchair_accessibility
+                or comp_wc == 0
+                or (t.accessible and (t.wheelchair_spots is None or t.wheelchair_spots >= comp_wc))
+            )
+            and (
+                not problem.constraints.grandparent_comfort
+                or not comp_gp
+                or (t.near_heater and t.draught_free)
+            )
+            and (not locked_tids or t.id in locked_tids)
+        ]
+        if not fitting_tables:
+            issues.append(
+                DiagnosticIssue(
+                    code="MANDATORY_GROUP_NO_ELIGIBLE_TABLE",
+                    message=(
+                        f"Mandatory sit-together group {comp} ({comp_space} seat-units) cannot fit together at any available table."
+                    ),
+                    suggestion="Increase table capacity, add accessibility/heater support, or split must_sit_with links.",
                 )
             )
 
@@ -315,31 +394,43 @@ def evaluate_solution(
             )
         # H3: Accessibility
         g = guest_map.get(gid)
-        if g and g.wheelchair and not t.accessible:
+        if problem.constraints.wheelchair_accessibility and g and g.wheelchair and not t.accessible:
             violations.append(
                 f"H3 (Accessibility): Wheelchair guest {g.id} ({g.name}) assigned to non-accessible Table {tid}."
             )
         # H_GP: Grandparents must be at warm, draught-free tables
-        if g and g.grandparent and (not t.near_heater or not t.draught_free):
+        if (
+            problem.constraints.grandparent_comfort
+            and g
+            and g.grandparent
+            and (not t.near_heater or not t.draught_free)
+        ):
             violations.append(
                 f"H_GP (Grandparent Warm & Draught-Free): Grandparent {g.id} ({g.name}) assigned to Table {tid} "
                 f"(near_heater={t.near_heater}, draught_free={t.draught_free})."
             )
         # H6: Locked seating
-        if g and g.locked and g.previous_table != tid:
+        if problem.constraints.locked_assignments and g and g.locked and g.previous_table != tid:
             violations.append(
                 f"H6 (Locked seating): Locked guest {g.id} ({g.name}) moved from Table {g.previous_table} to Table {tid}."
             )
         occupancy[tid].append(gid)
 
-    # H2: Table physical space capacity & H3b: Wheelchair physical spots
+    # H2 & H_RES: Table physical space capacity (respecting reserved_seats) & H3b: Wheelchair bays
     for t in problem.tables:
         used_space = sum(max(1, guest_map[gid].space_required) for gid in occupancy[t.id])
-        if used_space > t.capacity:
-            violations.append(
-                f"H2 (Capacity): Table {t.id} uses {used_space} seat-units ({len(occupancy[t.id])} guests), exceeding capacity {t.capacity}."
+        eff_cap = problem.effective_table_capacity(t)
+        if used_space > eff_cap:
+            res_msg = (
+                f" (capacity {t.capacity} minus {t.reserved_seats} reserved)"
+                if problem.constraints.reserved_seats and t.reserved_seats > 0
+                else ""
             )
-        if t.wheelchair_spots is not None:
+            violations.append(
+                f"H2 (Capacity): Table {t.id} uses {used_space} seat-units ({len(occupancy[t.id])} guests), "
+                f"exceeding allocatable capacity {eff_cap}{res_msg}."
+            )
+        if problem.constraints.wheelchair_accessibility and t.wheelchair_spots is not None:
             wc_count = sum(1 for gid in occupancy[t.id] if guest_map[gid].wheelchair)
             if wc_count > t.wheelchair_spots:
                 violations.append(
@@ -358,8 +449,20 @@ def evaluate_solution(
                 f"H4 (Conflict): Guests {a} ({ga.name}) and {b} ({gb.name}) share Table {assignments[a]}."
             )
 
+    # H_GROUP: Mandatory sit-together pairs
+    mandatory_pairs = problem.mandatory_grouping_pairs()
+    mandatory_components = problem.mandatory_grouping_components()
+    for a, b in mandatory_pairs:
+        if a in assignments and b in assignments and assignments[a] != assignments[b]:
+            ga = guest_map[a]
+            gb = guest_map[b]
+            violations.append(
+                f"H_GROUP (Mandatory Grouping): {a} ({ga.name}) at Table {assignments[a]} must sit with {b} ({gb.name}) at Table {assignments[b]}."
+            )
+
     # Soft constraints scoring (active guests only)
     weights = problem.weights
+    constraints_cfg = problem.constraints
 
     # S1: Family splits (extra tables beyond 1 per active family of size >= 2)
     family_splits = 0
@@ -367,7 +470,21 @@ def evaluate_solution(
         tables_used = {assignments[mid] for mid in member_ids if mid in assignments}
         if len(tables_used) > 1:
             family_splits += len(tables_used) - 1
-    family_split_penalty = family_splits * weights.family_split
+    family_split_penalty = (
+        family_splits * weights.family_split if constraints_cfg.family_grouping else 0
+    )
+
+    # S_GRP: Overlapping social_groups splits (extra tables beyond 1 per group)
+    social_group_splits = 0
+    for _grp_id, member_ids in problem.social_groups_map().items():
+        tables_used = {assignments[mid] for mid in member_ids if mid in assignments}
+        if len(tables_used) > 1:
+            social_group_splits += len(tables_used) - 1
+    social_group_split_penalty = (
+        social_group_splits * weights.social_group_split
+        if constraints_cfg.social_groups_grouping
+        else 0
+    )
 
     # S2: Elderly without heater
     elderly_without_heater = 0
@@ -376,7 +493,11 @@ def evaluate_solution(
             t = table_map.get(assignments[g.id])
             if t and not t.near_heater:
                 elderly_without_heater += 1
-    elderly_penalty = elderly_without_heater * weights.elderly_no_heater
+    elderly_penalty = (
+        elderly_without_heater * weights.elderly_no_heater
+        if constraints_cfg.comfort_preferences
+        else 0
+    )
 
     # S3: Minimum movement (only previously seated active guests; never new or cancelled)
     guests_moved = 0
@@ -387,16 +508,23 @@ def evaluate_solution(
                 guests_moved += 1
             else:
                 guests_retained += 1
-    movement_penalty = guests_moved * weights.guest_movement
+    movement_penalty = (
+        guests_moved * weights.guest_movement if constraints_cfg.minimum_movement else 0
+    )
 
-    # S4: VIP distance from stage
+    # S4: VIP distance from stage weighted by vip_priority
     vip_distance_sum = 0
     for g in active_guests:
-        if g.vip and g.id in assignments:
+        eff_vip = g.vip_priority if g.vip_priority > 0 else (1 if g.vip else 0)
+        if eff_vip > 0 and g.id in assignments:
             t = table_map.get(assignments[g.id])
             if t:
-                vip_distance_sum += t.distance_from_stage
-    vip_penalty = vip_distance_sum * weights.vip_distance
+                vip_distance_sum += eff_vip * t.distance_from_stage
+    vip_penalty = (
+        vip_distance_sum * weights.vip_distance
+        if constraints_cfg.vip_stage_proximity
+        else 0
+    )
 
     # S5: Individual warm-table preferences
     warm_pref_unmet = 0
@@ -405,11 +533,39 @@ def evaluate_solution(
             t = table_map.get(assignments[g.id])
             if t and not t.near_heater:
                 warm_pref_unmet += 1
-    warm_pref_penalty = warm_pref_unmet * weights.warm_preference
+    warm_pref_penalty = (
+        warm_pref_unmet * weights.warm_preference
+        if constraints_cfg.comfort_preferences
+        else 0
+    )
+
+    # S_COMFORT: Extended facility comfort preferences (fan, shade, quiet)
+    comfort_unmet = 0
+    for g in active_guests:
+        if g.id not in assignments:
+            continue
+        t = table_map.get(assignments[g.id])
+        if not t:
+            continue
+        facs = set(t.facilities)
+        for pref in g.comfort_preferences:
+            if pref in ("heater", "draught_free"):
+                continue  # Handled explicitly by S2/S5/H_GP so never double-counted
+            if pref not in facs:
+                comfort_unmet += 1
+    comfort_penalty = (
+        comfort_unmet * weights.comfort_facility
+        if constraints_cfg.comfort_preferences
+        else 0
+    )
 
     # S6: Weighted Social Relationship Graph
     resolved_rels, _, _ = problem.resolved_relationship_graph()
-    rel_scale = max(0, weights.relationship_scale)
+    rel_scale = (
+        max(0, weights.relationship_scale)
+        if constraints_cfg.relationship_compatibility
+        else 0
+    )
     relationship_penalty = 0
     relationship_score = 0
     pos_total = 0
@@ -452,11 +608,16 @@ def evaluate_solution(
 
     total_penalty = (
         family_split_penalty
+        + social_group_split_penalty
         + elderly_penalty
         + movement_penalty
         + vip_penalty
         + warm_pref_penalty
+        + comfort_penalty
         + relationship_penalty
+    )
+    reserved_seats_total = sum(
+        t.reserved_seats for t in problem.available_tables() if constraints_cfg.reserved_seats
     )
     breakdown = ScoreBreakdown(
         total_penalty=total_penalty,
@@ -480,6 +641,12 @@ def evaluate_solution(
         negative_relationships_total=neg_total,
         strict_conflicts_respected=strict_conflicts_respected,
         strict_conflicts_total=strict_conflicts_total,
+        social_group_splits=social_group_splits,
+        social_group_split_penalty=social_group_split_penalty,
+        comfort_unmet=comfort_unmet,
+        comfort_penalty=comfort_penalty,
+        reserved_seats_total=reserved_seats_total,
+        mandatory_groups_count=len(mandatory_components),
     )
     return violations, breakdown
 
@@ -539,17 +706,25 @@ def validate_hard_constraints(
                 f"Cancelled guest #{gid} ({guest_map[gid].name}) must not appear in allocation."
             )
 
-    # 2. Table physical space capacity
+    # 2. Table physical space capacity (respecting reserved_seats)
     for t in problem.tables:
         used_space = sum(max(1, guest_map[gid].space_required) for gid in occupancy[t.id])
-        if used_space > t.capacity:
+        eff_cap = problem.effective_table_capacity(t)
+        if used_space > eff_cap:
+            res_msg = (
+                f" (capacity {t.capacity} minus {t.reserved_seats} reserved)"
+                if problem.constraints.reserved_seats and t.reserved_seats > 0
+                else ""
+            )
             capacity_violations.append(
-                f"Table {t.id} uses {used_space} seat-units ({len(occupancy[t.id])} guests), exceeding capacity {t.capacity}."
+                f"Table {t.id} uses {used_space} seat-units ({len(occupancy[t.id])} guests), exceeding allocatable capacity {eff_cap}{res_msg}."
             )
 
     # 3. Wheelchair accessibility & physical space bays
     wheelchair_guests = [g for g in active_guests if g.wheelchair]
     for g in wheelchair_guests:
+        if not problem.constraints.wheelchair_accessibility:
+            break
         if g.id not in assignments:
             accessibility_violations.append(
                 f"Wheelchair guest #{g.id} ({g.name}) was not assigned an accessible table."
@@ -560,34 +735,45 @@ def validate_hard_constraints(
             accessibility_violations.append(
                 f"Wheelchair guest #{g.id} ({g.name}) assigned to non-accessible Table {assignments[g.id]}."
             )
-    for t in problem.tables:
-        if t.wheelchair_spots is not None:
-            wc_count = sum(1 for gid in occupancy[t.id] if guest_map[gid].wheelchair)
-            if wc_count > t.wheelchair_spots:
-                accessibility_violations.append(
-                    f"Table {t.id} has {wc_count} wheelchair guest(s), exceeding {t.wheelchair_spots} physical wheelchair bay(s)."
-                )
+    if problem.constraints.wheelchair_accessibility:
+        for t in problem.tables:
+            if t.wheelchair_spots is not None:
+                wc_count = sum(1 for gid in occupancy[t.id] if guest_map[gid].wheelchair)
+                if wc_count > t.wheelchair_spots:
+                    accessibility_violations.append(
+                        f"Table {t.id} has {wc_count} wheelchair guest(s), exceeding {t.wheelchair_spots} physical wheelchair bay(s)."
+                    )
 
     # 3b. Grandparents guaranteed warm & draught-free
     grandparent_guests = [g for g in active_guests if g.grandparent]
-    for g in grandparent_guests:
-        if g.id not in assignments:
-            grandparent_violations.append(
-                f"Grandparent #{g.id} ({g.name}) was not assigned a warm, draught-free table."
-            )
-            continue
-        t = table_map.get(assignments[g.id])
-        if t is None or not t.near_heater or not t.draught_free:
-            grandparent_violations.append(
-                f"Grandparent #{g.id} ({g.name}) assigned to Table {assignments[g.id]} "
-                f"(near_heater={getattr(t, 'near_heater', False)}, draught_free={getattr(t, 'draught_free', False)})."
-            )
+    if problem.constraints.grandparent_comfort:
+        for g in grandparent_guests:
+            if g.id not in assignments:
+                grandparent_violations.append(
+                    f"Grandparent #{g.id} ({g.name}) was not assigned a warm, draught-free table."
+                )
+                continue
+            t = table_map.get(assignments[g.id])
+            if t is None or not t.near_heater or not t.draught_free:
+                grandparent_violations.append(
+                    f"Grandparent #{g.id} ({g.name}) assigned to Table {assignments[g.id]} "
+                    f"(near_heater={getattr(t, 'near_heater', False)}, draught_free={getattr(t, 'draught_free', False)})."
+                )
 
     # 4. Guest conflicts
     for a, b in problem.symmetric_conflicts():
         if a in assignments and b in assignments and assignments[a] == assignments[b]:
             conflict_violations.append(
                 f"Conflicting guests #{a} ({guest_map[a].name}) and #{b} ({guest_map[b].name}) share Table {assignments[a]}."
+            )
+
+    # 4b. Mandatory sit-together grouping
+    mandatory_pairs = problem.mandatory_grouping_pairs()
+    mandatory_group_violations: list[str] = []
+    for a, b in mandatory_pairs:
+        if a in assignments and b in assignments and assignments[a] != assignments[b]:
+            mandatory_group_violations.append(
+                f"Mandatory sit-together guests #{a} ({guest_map[a].name}) and #{b} ({guest_map[b].name}) were separated (T{assignments[a]} vs T{assignments[b]})."
             )
 
     # 5. Locked seating (Phase 2)
@@ -655,7 +841,7 @@ def validate_hard_constraints(
         },
     ]
 
-    if grandparent_guests:
+    if grandparent_guests and problem.constraints.grandparent_comfort:
         checks.append(
             {
                 "id": "grandparent_warm_draught_free",
@@ -668,6 +854,22 @@ def validate_hard_constraints(
                     else f"{len(grandparent_violations)} grandparent placement violation(s)"
                 ),
                 "violations": grandparent_violations,
+            }
+        )
+
+    if mandatory_pairs:
+        checks.append(
+            {
+                "id": "mandatory_grouping",
+                "label": "Mandatory Sit-Together Grouping",
+                "description": "Guests linked via must_sit_with share the same table",
+                "passed": len(mandatory_group_violations) == 0,
+                "detail": (
+                    f"All {len(mandatory_pairs)} mandatory sit-together pair(s) grouped"
+                    if not mandatory_group_violations
+                    else f"{len(mandatory_group_violations)} mandatory group separation violation(s)"
+                ),
+                "violations": mandatory_group_violations,
             }
         )
 

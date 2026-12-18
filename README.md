@@ -6,6 +6,10 @@ An intelligent, explainable **resource allocation, constraint optimisation, and 
 
 ## What's Implemented
 
+### Generalised Event Seating Platform & Unified Engine
+- **Unified Multi-Constraint Engine (`constraints.py`, `strategies.py`):** Handles arbitrary guest counts, variable table capacities, `reserved_seats` buffers, mandatory companions (`must_sit_with`), overlapping `social_groups`, accessibility bays, facilities (`heater`, `draught_free`, `fan`, `shade`), tiered `vip_priority`, conflicts, and weighted social bonds simultaneously across weddings, receptions, conferences, corporate events, and custom events using `SolverStrategy` (`GreedyStrategy`, `CpsatStrategy`).
+- **Event Planning vs. Developer Mode Lab (`App.jsx`, `ConstraintConfigurator.jsx`, `DeveloperLabPanel.jsx`):** The main application starts with a parametric Event Configuration workflow + CSV/JSON upload instead of hardcoded toy scenario dropdowns, while all 7 deterministic regression fixtures and real measured scalability telemetry (`GET /api/benchmarks/report`) remain preserved inside **Developer Mode · Lab**.
+
 ### Phase 1 — Basic Constraint Optimisation & Algorithm Validation
 - Compulsory hard constraints (unique allocation, physical seat-unit capacity, wheelchair accessibility & bays, grandparent warm & draught-free comfort, symmetric interpersonal conflicts) + soft preferences (family grouping, elderly heater comfort, warm preference).
 - 7 deterministic test scenarios + independent per-constraint `PASS`/`FAIL` validator.
@@ -37,7 +41,7 @@ npm --prefix frontend run dev
 # Rebuild production frontend bundle after UI changes
 npm --prefix frontend run build
 
-# 2. Run all automated Phase 1 + Phase 2 + Phase 4A tests (51 tests)
+# 2. Run all automated regression & generalised platform tests (57 tests)
 .venv/bin/pytest -v
 
 # 3. Run reproducible scalability benchmarks (20 to 400 guests)

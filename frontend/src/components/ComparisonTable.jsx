@@ -62,6 +62,12 @@ export default function ComparisonTable({ greedy, cpsat }) {
       lowerIsBetter: true,
     },
     {
+      label: 'Social group splits',
+      greedy: fmt(greedy, (s) => (s.breakdown ? s.breakdown.social_group_splits ?? 0 : '—')),
+      cpsat: fmt(cpsat, (s) => (s.breakdown ? s.breakdown.social_group_splits ?? 0 : '—')),
+      lowerIsBetter: true,
+    },
+    {
       label: 'Elderly without heater',
       greedy: fmt(greedy, (s) => (s.breakdown ? s.breakdown.elderly_without_heater : '—')),
       cpsat: fmt(cpsat, (s) => (s.breakdown ? s.breakdown.elderly_without_heater : '—')),
@@ -71,6 +77,18 @@ export default function ComparisonTable({ greedy, cpsat }) {
       label: 'Warm preferences unmet',
       greedy: fmt(greedy, (s) => (s.breakdown ? s.breakdown.warm_pref_unmet ?? 0 : '—')),
       cpsat: fmt(cpsat, (s) => (s.breakdown ? s.breakdown.warm_pref_unmet ?? 0 : '—')),
+      lowerIsBetter: true,
+    },
+    {
+      label: 'Comfort prefs unmet (fan/shade)',
+      greedy: fmt(greedy, (s) => (s.breakdown ? s.breakdown.comfort_unmet ?? 0 : '—')),
+      cpsat: fmt(cpsat, (s) => (s.breakdown ? s.breakdown.comfort_unmet ?? 0 : '—')),
+      lowerIsBetter: true,
+    },
+    {
+      label: 'VIP distance penalty',
+      greedy: fmt(greedy, (s) => (s.breakdown ? s.breakdown.vip_penalty ?? 0 : '—')),
+      cpsat: fmt(cpsat, (s) => (s.breakdown ? s.breakdown.vip_penalty ?? 0 : '—')),
       lowerIsBetter: true,
     },
     {

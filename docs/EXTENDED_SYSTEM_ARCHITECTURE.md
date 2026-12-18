@@ -85,3 +85,22 @@ Measured via `.venv/bin/python benchmarks/run_phase4a_benchmarks.py` (`benchmark
 1. **Stateless Explanation & Graph Endpoints**: `/api/relationships/*`, `/api/explain/guest`, and `/api/explain/alternative` are **100% stateless** (accepting self-contained JSON payloads), making them horizontally scalable across concurrent AWS Lambda container instances behind Amazon API Gateway without shared memory.
 2. **Container Packaging**: `ortools` includes native C++ shared libraries (`libortools`), requiring **AWS Lambda Container Image (ECR)** (`python:3.12-slim` + `mangum` ASGI adapter, `3008–4096 MB` RAM for 4 vCPU threads, `30 s` API timeout) rather than a 250 MB unzipped Lambda ZIP archive.
 3. **Bounded Counterfactual Latency**: `time_limit_seconds` on `/api/explain/alternative` is capped (`default 3.0s`, `max 30.0s`) so interactive UI explanations remain well inside API Gateway's 29-second synchronous timeout.
+
+---
+
+## 5. Generalised Event Platform & Strategy Architecture
+
+Shunya separates event configuration, resource models, typed constraints, and solver execution from the 7 deterministic developer benchmarks so **one unified optimisation engine** solves arbitrary weddings, receptions, conferences, corporate galas, and custom events:
+
+1. **Typed Event & Constraint Schema (`src/shaadi_solver/constraints.py`)**:
+   - `EventConfig` captures `event_name`, `event_type` (`wedding`, `reception`, `conference`, `corporate_event`, `custom`), `default_table_capacity`, `reserved_seats_default`, and `optimisation_mode` (`weighted` vs `lexicographic`).
+   - `ConstraintConfig` and `CONSTRAINT_CATALOG` declare 17 typed rules with hard constraints (`unique_allocation`, `table_capacity`, `wheelchair_accessibility`, `mandatory_separation`, `mandatory_grouping`, `table_availability`, `locked_assignments`, `reserved_seats`, `grandparent_comfort`, `cancelled_excluded`) cleanly separated from soft objective preferences.
+2. **Generalised Domain Models (`src/shaadi_solver/models.py`)**:
+   - `Guest` supports overlapping `social_groups`, `age_category`, `accessibility_needs`, `comfort_preferences`, tiered `vip_priority`, mandatory companions (`must_sit_with`), `conflicts`, `previous_table`, `locked`, and `arrival_status`.
+   - `Table` supports variable `capacity`, `reserved_seats` (hard capacity buffer), `facilities` (`heater`, `draught_free`, `fan`, `shade`, `quiet`), `zone`, `(x, y)` coordinates, and `landmark_distances`.
+3. **Solver Strategy Pattern (`src/shaadi_solver/strategies.py`)**:
+   - `SolverStrategy` Protocol (`GreedyStrategy`, `CpsatStrategy`) routed through `run_optimisation()` guarantees that both Greedy and CP-SAT consume the exact same `SeatingProblem`, enforce identical `ConstraintConfig`, and return identically scored `ScoreBreakdown` + independent `validate_hard_constraints()` outputs.
+4. **Platform Endpoints (`backend/app.py`) & UI Separation**:
+   - Main **Event Planning** uses `GET /api/platform/schema`, `POST /api/events/create`, and `POST /api/events/solve`.
+   - **Developer Mode · Lab** (`DeveloperLabPanel.jsx`) isolates the 7 Phase 1 deterministic regression fixtures, custom test fixtures, and measured benchmark reports (`GET /api/benchmarks/report`).
+   - Trade-off: keeping single-process FastAPI + pure-Python dataclasses/strategies avoids microservice overhead while keeping every solver & explanation call stateless for AWS Lambda container deployment.

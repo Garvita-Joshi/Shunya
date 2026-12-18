@@ -15,7 +15,7 @@ ROOT_DIR = Path(__file__).resolve().parent.parent.parent
 if str(ROOT_DIR / "src") not in sys.path:
     sys.path.insert(0, str(ROOT_DIR / "src"))
 
-from shaadi_solver import Guest, SeatingProblem, Table, run_optimisation  # noqa: E402
+from shaadi_solver import Guest, SOLVER_STRATEGIES, SeatingProblem, Table  # noqa: E402
 from shaadi_solver.generator import generate_wedding_scenario  # noqa: E402
 
 from backend.core.database import get_db
@@ -148,7 +148,7 @@ def _build_or_load_wedding_problem(db: Session, wedding: Wedding) -> SeatingProb
                 accessible=(i == 0),
                 near_heater=(i < 2),
                 draught_free=(i < 2),
-                wheelchair_bays=2 if i == 0 else 0,
+                wheelchair_spots=2 if i == 0 else None,
             )
             for i in range(num_tables)
         ]
@@ -664,12 +664,14 @@ def org_or_employee_solve_wedding_seating(
     ctx: AuthContext = Depends(require_approved_organisation),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    """Invoke existing CP-SAT/Greedy solver via run_optimisation (without altering solver files) and persist results."""
+    """Invoke existing CP-SAT/Greedy solver via SOLVER_STRATEGIES (without altering solver files) and persist results."""
     wedding = assert_wedding_access(db, ctx, wedding_id, allow_employee=True, allow_couple=False)
     problem = _build_or_load_wedding_problem(db, wedding)
-    result = run_optimisation(
+    strategy = SOLVER_STRATEGIES.get(payload.solver)
+    if strategy is None:
+        raise HTTPException(status_code=400, detail=f"Unsupported solver '{payload.solver}'.")
+    result = strategy.solve(
         problem,
-        solver=payload.solver,
         time_limit_seconds=payload.time_limit_seconds,
     )
     assignments = {str(gid): tid for gid, tid in result.assignments.items()}
@@ -677,8 +679,8 @@ def org_or_employee_solve_wedding_seating(
         "solver": result.solver_name,
         "feasible": result.feasible,
         "status": result.status,
-        "total_penalty": result.total_penalty,
-        "solve_time_ms": result.solve_time_ms,
+        "total_penalty": result.breakdown.total_penalty if result.breakdown else 0,
+        "solve_time_ms": round(result.solve_time_ms, 3),
         "guest_count": len(problem.guests),
         "table_count": len(problem.tables),
         "solved_at": utc_now().isoformat(),

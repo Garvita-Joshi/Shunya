@@ -13,11 +13,18 @@ from backend.core.security import clear_refresh_cookie, set_refresh_cookie
 from backend.schemas.auth import (
     AdminLoginRequest,
     EmployeeLoginRequest,
+    InvitationOnboardRequest,
+    InvitationValidateRequest,
     LogoutRequest,
     OTPLoginPayload,
     OTPRequestPayload,
     OrganisationLoginRequest,
     OrganisationRegisterRequest,
+)
+from backend.services.invitation_service import (
+    complete_couple_onboarding,
+    complete_guest_onboarding,
+    validate_invitation_code,
 )
 from backend.services.auth_service import (
     authenticate_admin,
@@ -313,3 +320,83 @@ def get_me(
         raise HTTPException(status_code=401, detail="Missing bearer access token.")
     user = get_user_from_access_token(db, token, get_settings())
     return {"user": serialize_user_profile(db, user)}
+
+
+@router.post("/invitations/validate")
+def invitations_validate(
+    payload: InvitationValidateRequest,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    return validate_invitation_code(db, access_code=payload.access_code)
+
+
+@router.post("/couple/onboard")
+def couple_onboard(
+    payload: InvitationOnboardRequest,
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    cfg = get_settings()
+    user, membership, _ = complete_couple_onboarding(
+        db,
+        access_code=payload.access_code,
+        destination=payload.destination,
+        channel=payload.channel,
+        otp_code=payload.otp_code,
+        full_name=payload.full_name,
+        ip_address=_client_ip(request),
+        settings=cfg,
+    )
+    access_token, expires_in, raw_refresh, _ = create_auth_session(
+        db,
+        user=user,
+        user_agent=request.headers.get("user-agent"),
+        ip_address=_client_ip(request),
+        settings=cfg,
+    )
+    set_refresh_cookie(response, raw_refresh, cfg)
+    return {
+        "access_token": access_token,
+        "token_type": "bearer",
+        "expires_in": expires_in,
+        "wedding_id": membership.wedding_id,
+        "member_role": membership.member_role,
+        "user": serialize_user_profile(db, user),
+    }
+
+
+@router.post("/guest/onboard")
+def guest_onboard(
+    payload: InvitationOnboardRequest,
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    cfg = get_settings()
+    user, membership, _ = complete_guest_onboarding(
+        db,
+        access_code=payload.access_code,
+        destination=payload.destination,
+        channel=payload.channel,
+        otp_code=payload.otp_code,
+        full_name=payload.full_name,
+        ip_address=_client_ip(request),
+        settings=cfg,
+    )
+    access_token, expires_in, raw_refresh, _ = create_auth_session(
+        db,
+        user=user,
+        user_agent=request.headers.get("user-agent"),
+        ip_address=_client_ip(request),
+        settings=cfg,
+    )
+    set_refresh_cookie(response, raw_refresh, cfg)
+    return {
+        "access_token": access_token,
+        "token_type": "bearer",
+        "expires_in": expires_in,
+        "wedding_id": membership.wedding_id,
+        "solver_guest_id": membership.solver_guest_id,
+        "user": serialize_user_profile(db, user),
+    }

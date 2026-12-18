@@ -47,3 +47,15 @@ class OTPLoginPayload(BaseModel):
 
 class LogoutRequest(BaseModel):
     revoke_all: bool = False
+
+
+class InvitationValidateRequest(BaseModel):
+    access_code: str = Field(..., min_length=4, max_length=64)
+
+
+class InvitationOnboardRequest(BaseModel):
+    access_code: str = Field(..., min_length=4, max_length=64)
+    destination: str = Field(..., min_length=3, max_length=255)
+    channel: Literal["email", "sms"] = "sms"
+    otp_code: str = Field(..., min_length=4, max_length=12)
+    full_name: Optional[str] = Field(default=None, max_length=160)

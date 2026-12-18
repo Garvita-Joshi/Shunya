@@ -298,6 +298,14 @@ export const regenerateOrgInvitationV1 = (invId) =>
   apiV1Fetch(`/api/v1/org/invitations/${invId}/regenerate`, { method: 'POST' })
 
 export const fetchEmployeeDashboardV1 = () => apiV1Fetch('/api/v1/employee/dashboard')
+export const fetchEmployeeWeddingV1 = (weddingId) => apiV1Fetch(`/api/v1/employee/weddings/${weddingId}`)
+export const fetchEmployeeTasksV1 = (status = '') =>
+  apiV1Fetch(`/api/v1/employee/tasks${status ? `?status=${encodeURIComponent(status)}` : ''}`)
+export const updateEmployeeTaskStatusV1 = (taskId, status) =>
+  apiV1Fetch(`/api/v1/employee/tasks/${taskId}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ status }),
+  })
 
 export const fetchCoupleDashboardV1 = () => apiV1Fetch('/api/v1/couple/dashboard')
 export const fetchCoupleWeddingV1 = (weddingId) => apiV1Fetch(`/api/v1/couple/weddings/${weddingId}`)

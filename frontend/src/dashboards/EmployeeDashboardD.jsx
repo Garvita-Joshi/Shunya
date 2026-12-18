@@ -1,0 +1,365 @@
+import { useCallback, useEffect, useState } from 'react'
+import {
+  Calendar,
+  CheckCircle2,
+  CheckSquare,
+  Cpu,
+  History,
+  KeyRound,
+  LifeBuoy,
+  RefreshCw,
+  UserCheck,
+} from 'lucide-react'
+import {
+  changeOwnPassword,
+  fetchEmployeeDashboardV1,
+  fetchEmployeeTasksV1,
+  fetchEmployeeWeddingV1,
+  updateEmployeeTaskStatusV1,
+} from '../auth/authV1Api'
+import {
+  EmptyState,
+  FeedbackBanners,
+  KpiCard,
+  LoadingCard,
+  StatusPill,
+  SubTabBar,
+} from './DashboardUI'
+
+export default function EmployeeDashboardD({ onOpenWeddingInStudio, onUserUpdated, supportPanel }) {
+  const [tab, setTab] = useState('weddings')
+  const [dash, setDash] = useState(null)
+  const [tasksData, setTasksData] = useState({ tasks: [], summary: {} })
+  const [selectedWeddingId, setSelectedWeddingId] = useState(null)
+  const [weddingSchedule, setWeddingSchedule] = useState(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState(null)
+  const [message, setMessage] = useState(null)
+
+  const [currentPassword, setCurrentPassword] = useState('')
+  const [newPassword, setNewPassword] = useState('')
+
+  const load = useCallback(async () => {
+    setLoading(true)
+    setError(null)
+    try {
+      const [d, t] = await Promise.all([fetchEmployeeDashboardV1(), fetchEmployeeTasksV1()])
+      setDash(d)
+      setTasksData(t)
+      setSelectedWeddingId((prev) => prev || d.assigned_weddings?.[0]?.id || null)
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    load()
+  }, [load])
+
+  useEffect(() => {
+    if (!selectedWeddingId) return
+    fetchEmployeeWeddingV1(selectedWeddingId)
+      .then(setWeddingSchedule)
+      .catch(() => {})
+  }, [selectedWeddingId])
+
+  const handlePasswordChange = async (e) => {
+    e.preventDefault()
+    setError(null)
+    try {
+      const res = await changeOwnPassword(currentPassword, newPassword)
+      setMessage('Password updated successfully.')
+      setCurrentPassword('')
+      setNewPassword('')
+      if (onUserUpdated && res.user) onUserUpdated(res.user)
+      await load()
+    } catch (err) {
+      setError(err.message)
+    }
+  }
+
+  const handleTaskStatus = async (taskId, nextStatus) => {
+    setError(null)
+    try {
+      await updateEmployeeTaskStatusV1(taskId, nextStatus)
+      setMessage(`Task status updated to ${nextStatus.replace('_', ' ')}.`)
+      await load()
+    } catch (err) {
+      setError(err.message)
+    }
+  }
+
+  if (loading && !dash) return <LoadingCard text="Loading Employee Workspace..." />
+
+  const emp = dash?.employee || {}
+  const activeTasks = (tasksData.tasks || []).filter((t) => t.status !== 'completed')
+  const completedTasks = (tasksData.tasks || []).filter((t) => t.status === 'completed')
+
+  const tabs = [
+    { id: 'weddings', label: 'Assigned Weddings & Schedule', icon: Calendar },
+    { id: 'tasks', label: 'My Tasks', icon: CheckSquare, badge: activeTasks.length },
+    { id: 'support', label: 'Assigned Tickets', icon: LifeBuoy },
+    { id: 'history', label: 'Work History', icon: History },
+  ]
+
+  return (
+    <div className="space-y-5">
+      {/* Header */}
+      <div className="jaipur-card rounded-2xl p-5 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <div className="h-11 w-11 rounded-xl bg-gradient-to-br from-[#0d9488] to-[#1f2a68] text-white flex items-center justify-center shadow-xs">
+            <UserCheck className="h-5 w-5" />
+          </div>
+          <div>
+            <h2 className="font-royal text-2xl font-bold text-[#7a1837]">
+              {emp.full_name || 'Employee Workspace'} ·{' '}
+              <span className="font-mono text-[#0f766e]">{emp.employee_code}</span>
+            </h2>
+            <p className="text-xs text-[#7c5647]">
+              {emp.organisation_name} · {emp.designation}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={load}
+            className="inline-flex items-center gap-1 rounded-xl border border-[#dfbda7] bg-white px-3 py-2 text-xs font-semibold text-[#7a1837] cursor-pointer"
+          >
+            <RefreshCw className="h-3.5 w-3.5" /> Refresh
+          </button>
+          {selectedWeddingId && onOpenWeddingInStudio && (
+            <button
+              type="button"
+              onClick={() => onOpenWeddingInStudio(selectedWeddingId, 'event')}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#9f1d45] to-[#c23b5a] px-4 py-2 text-xs font-bold text-[#fff8f0] cursor-pointer"
+            >
+              <Cpu className="h-3.5 w-3.5" /> Open Seating Studio
+            </button>
+          )}
+        </div>
+      </div>
+
+      <FeedbackBanners
+        error={error}
+        message={message}
+        onClearError={() => setError(null)}
+        onClearMessage={() => setMessage(null)}
+      />
+
+      {emp.must_change_password && (
+        <section className="jaipur-card rounded-2xl p-5 border-2 border-amber-300 space-y-3">
+          <h3 className="font-royal text-lg font-bold text-[#7a1837] flex items-center gap-2">
+            <KeyRound className="h-4 w-4 text-amber-600" /> Password Update Required
+          </h3>
+          <form onSubmit={handlePasswordChange} className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+            <input
+              type="password"
+              required
+              placeholder="Current Password"
+              value={currentPassword}
+              onChange={(e) => setCurrentPassword(e.target.value)}
+              className="rounded-xl border border-[#dfbda7] bg-white px-3 py-2"
+            />
+            <input
+              type="password"
+              required
+              placeholder="New Password (8+ chars, Aa1)"
+              value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)}
+              className="rounded-xl border border-[#dfbda7] bg-white px-3 py-2"
+            />
+            <button
+              type="submit"
+              className="rounded-xl bg-gradient-to-r from-[#0d9488] to-[#1f2a68] py-2 font-bold text-white cursor-pointer"
+            >
+              Update Password
+            </button>
+          </form>
+        </section>
+      )}
+
+      {/* KPIs */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <KpiCard label="Weddings Handled" value={dash?.weddings_handled_count ?? 0} sub="Assigned in org" accent="teal" />
+        <KpiCard label="Open Tasks" value={activeTasks.length} sub={`${tasksData.summary?.in_progress ?? 0} in progress`} accent="amber" />
+        <KpiCard label="Completed Tasks" value={completedTasks.length} sub="Work history" />
+        <KpiCard
+          label="Role Assignments"
+          value={(dash?.assignments || []).length}
+          sub={`${(dash?.assignments || []).filter((a) => a.assignment_role === 'head').length} as Head`}
+          accent="indigo"
+        />
+      </div>
+
+      <SubTabBar tabs={tabs} active={tab} onChange={setTab} />
+
+      {/* TAB 1: ASSIGNED WEDDINGS & SCHEDULE */}
+      {tab === 'weddings' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          <section className="lg:col-span-5 jaipur-card rounded-2xl p-5 space-y-2.5">
+            <h3 className="font-royal text-lg font-bold text-[#7a1837]">My Assigned Weddings</h3>
+            {(dash?.assigned_weddings || []).length === 0 ? (
+              <EmptyState title="No weddings assigned yet" description="Your organisation admin will assign weddings to you." />
+            ) : (
+              (dash?.assigned_weddings || []).map((w) => (
+                <button
+                  key={w.id}
+                  type="button"
+                  onClick={() => setSelectedWeddingId(w.id)}
+                  className={`w-full text-left rounded-xl border p-3.5 text-xs transition cursor-pointer ${
+                    selectedWeddingId === w.id ? 'border-[#0d9488] bg-[#f0fdfa]' : 'border-[#e6cab6] bg-white'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-bold text-sm text-[#3b1521]">{w.title}</span>
+                    <StatusPill value={w.status} />
+                  </div>
+                  <p className="text-[#7c5647] mt-0.5">
+                    {w.couple_names} · {w.venue}, {w.city}
+                  </p>
+                  <p className="text-[11px] text-[#7c5647] mt-0.5">
+                    {w.start_date} to {w.end_date}
+                  </p>
+                </button>
+              ))
+            )}
+          </section>
+
+          <section className="lg:col-span-7 jaipur-card rounded-2xl p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="font-royal text-lg font-bold text-[#7a1837]">
+                {weddingSchedule?.wedding?.title || 'Wedding Schedule & Responsibilities'}
+              </h3>
+              {selectedWeddingId && onOpenWeddingInStudio && (
+                <button
+                  type="button"
+                  onClick={() => onOpenWeddingInStudio(selectedWeddingId, 'live')}
+                  className="rounded-xl border border-[#dfbda7] bg-white px-3 py-1.5 text-xs font-semibold text-[#7a1837] cursor-pointer"
+                >
+                  Live Reallocation
+                </button>
+              )}
+            </div>
+
+            <div className="space-y-2">
+              <p className="text-[11px] font-bold uppercase text-[#7c5647]">My Responsibilities</p>
+              {(dash?.assignments || [])
+                .filter((a) => !selectedWeddingId || a.wedding_id === selectedWeddingId)
+                .map((a) => (
+                  <div key={a.id} className="rounded-xl border border-[#e6cab6] bg-[#fffaf4] p-3 text-xs flex items-center justify-between gap-2">
+                    <div>
+                      <p className="font-bold text-[#3b1521]">{a.responsibility}</p>
+                      <p className="text-[11px] text-[#7c5647]">{a.schedule_notes || a.wedding_title}</p>
+                    </div>
+                    <StatusPill value={a.assignment_role} />
+                  </div>
+                ))}
+            </div>
+
+            <div className="space-y-2">
+              <p className="text-[11px] font-bold uppercase text-[#7c5647]">Ceremony Schedule</p>
+              {(weddingSchedule?.functions || []).length === 0 ? (
+                <EmptyState title="No ceremonies listed yet" />
+              ) : (
+                (weddingSchedule?.functions || []).map((fn) => (
+                  <div key={fn.id} className="rounded-xl border border-[#e6cab6] bg-white p-3 text-xs flex items-center justify-between gap-2">
+                    <div>
+                      <p className="font-bold text-[#3b1521]">{fn.name}</p>
+                      <p className="text-[11px] text-[#7c5647]">
+                        {fn.event_date} · {fn.start_time}–{fn.end_time} · {fn.venue}
+                      </p>
+                    </div>
+                    <StatusPill value={fn.status} />
+                  </div>
+                ))
+              )}
+            </div>
+          </section>
+        </div>
+      )}
+
+      {/* TAB 2: MY TASKS */}
+      {tab === 'tasks' && (
+        <section className="jaipur-card rounded-2xl p-5 space-y-3">
+          <h3 className="font-royal text-lg font-bold text-[#7a1837]">Active Tasks ({activeTasks.length})</h3>
+          {activeTasks.length === 0 ? (
+            <EmptyState title="All caught up!" description="You have no pending or in-progress tasks." />
+          ) : (
+            <div className="space-y-2.5">
+              {activeTasks.map((t) => (
+                <div key={t.id} className="rounded-xl border border-[#e6cab6] bg-white p-4 text-xs flex flex-wrap items-center justify-between gap-3">
+                  <div className="space-y-0.5">
+                    <div className="flex items-center gap-2">
+                      <span className="font-bold text-sm text-[#3b1521]">{t.title}</span>
+                      <StatusPill value={t.priority} />
+                      <StatusPill value={t.status} />
+                    </div>
+                    <p className="text-[#7c5647]">
+                      {t.wedding_title} {t.due_date ? `· Due ${t.due_date}` : ''}
+                    </p>
+                    {t.description && <p className="text-[#5a2b20]">{t.description}</p>}
+                  </div>
+                  <div className="flex gap-1.5">
+                    {t.status === 'pending' && (
+                      <button
+                        type="button"
+                        onClick={() => handleTaskStatus(t.id, 'in_progress')}
+                        className="rounded-xl border border-amber-300 bg-amber-50 px-3 py-1.5 font-bold text-amber-900 cursor-pointer"
+                      >
+                        Start Task
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => handleTaskStatus(t.id, 'completed')}
+                      className="rounded-xl bg-emerald-600 px-3 py-1.5 font-bold text-white cursor-pointer"
+                    >
+                      Mark Completed
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* TAB 3: ASSIGNED SUPPORT TICKETS */}
+      {tab === 'support' && (supportPanel || <EmptyState title="Assigned support tickets ready" />)}
+
+      {/* TAB 4: WORK HISTORY */}
+      {tab === 'history' && (
+        <section className="jaipur-card rounded-2xl p-5 space-y-3">
+          <h3 className="font-royal text-lg font-bold text-[#7a1837]">
+            Completed Tasks &amp; Work History ({completedTasks.length})
+          </h3>
+          {completedTasks.length === 0 ? (
+            <EmptyState title="No completed tasks yet" description="Completed tasks appear here automatically." />
+          ) : (
+            <div className="space-y-2">
+              {completedTasks.map((t) => (
+                <div key={t.id} className="rounded-xl border border-emerald-200 bg-emerald-50/40 p-3 text-xs flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
+                    <div>
+                      <p className="font-bold text-[#3b1521]">{t.title}</p>
+                      <p className="text-[11px] text-[#7c5647]">
+                        {t.wedding_title} · Completed{' '}
+                        {t.completed_at ? new Date(t.completed_at).toLocaleString() : ''}
+                      </p>
+                    </div>
+                  </div>
+                  <StatusPill value="completed" />
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+    </div>
+  )
+}

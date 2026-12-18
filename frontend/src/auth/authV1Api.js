@@ -332,6 +332,8 @@ export const issueCoupleGuestInviteV1 = (weddingId, payload) =>
   })
 
 export const fetchGuestDashboardV1 = () => apiV1Fetch('/api/v1/guest/dashboard')
+export const fetchGuestExperienceV1 = (weddingId) =>
+  apiV1Fetch(`/api/v1/guest/weddings/${weddingId}/experience`)
 export const updateGuestRsvpV1 = (weddingId, rsvpStatus) =>
   apiV1Fetch(`/api/v1/guest/weddings/${weddingId}/rsvp`, {
     method: 'PATCH',

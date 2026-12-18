@@ -107,6 +107,9 @@ export default function AuthExperience({ onAuthenticated, initialTab = 'organisa
     setShowReset(false)
     setError(null)
     setInfo(null)
+    setAccessCode('')
+    setDestination('')
+    setFullName('')
     setInvitePreview(null)
     setOtpSent(false)
     setOtpCode('')
@@ -216,21 +219,31 @@ export default function AuthExperience({ onAuthenticated, initialTab = 'organisa
     setError(null)
     setInfo(null)
     try {
+      let resolvedInvite = invitePreview
+      if (otpFlowMode === 'onboard' && activeTab === 'couple') {
+        resolvedInvite = await validateInvitationCode(accessCode.trim())
+        if (!['bride', 'groom'].includes(resolvedInvite.invite_type)) {
+          throw new Error('This access code is for a guest. Please use the Relative / Guest portal.')
+        }
+        setInvitePreview(resolvedInvite)
+      }
       const purpose =
         otpFlowMode === 'returning'
           ? 'otp_login'
           : activeTab === 'guest'
             ? 'guest_onboard'
-            : `${invitePreview?.invite_type || 'bride'}_onboard`
+            : `${resolvedInvite?.invite_type || 'bride'}_onboard`
 
       const res = await requestOtp({
-        destination,
+        destination: destination.trim(),
         channel,
         purpose,
-        access_code: otpFlowMode === 'onboard' ? accessCode : null,
+        access_code: otpFlowMode === 'onboard' ? accessCode.trim() : null,
       })
       setOtpSent(true)
-      setInfo(`${res.message} (Expires in ${res.expires_in_minutes} minutes; in development mode check backend console.)`)
+      setInfo(
+        `${res.message} Look at your backend (uvicorn) terminal for "[SHUNYA DEV OTP] -> OTP CODE: XXXXXX" (expires in ${res.expires_in_minutes} min).`
+      )
     } catch (err) {
       setError(err.message)
     } finally {
@@ -240,27 +253,36 @@ export default function AuthExperience({ onAuthenticated, initialTab = 'organisa
 
   const handleCompleteOtp = async (e) => {
     e.preventDefault()
+    if (!otpSent) {
+      await handleSendOtp()
+      return
+    }
+    const cleanOtp = otpCode.trim()
+    if (!cleanOtp) {
+      setError('Please enter the 6-digit OTP printed in the backend terminal.')
+      return
+    }
     setLoading(true)
     setError(null)
     try {
       let res
       if (otpFlowMode === 'returning') {
-        res = await loginWithOtp({ destination, channel, otp_code: otpCode })
+        res = await loginWithOtp({ destination: destination.trim(), channel, otp_code: cleanOtp })
       } else if (activeTab === 'couple') {
         res = await onboardCouple({
-          access_code: accessCode,
-          destination,
+          access_code: accessCode.trim(),
+          destination: destination.trim(),
           channel,
-          otp_code: otpCode,
-          full_name: fullName || null,
+          otp_code: cleanOtp,
+          full_name: fullName.trim() || null,
         })
       } else {
         res = await onboardGuest({
-          access_code: accessCode,
-          destination,
+          access_code: accessCode.trim(),
+          destination: destination.trim(),
           channel,
-          otp_code: otpCode,
-          full_name: fullName || null,
+          otp_code: cleanOtp,
+          full_name: fullName.trim() || null,
         })
       }
       onAuthenticated(res)
@@ -936,13 +958,13 @@ export default function AuthExperience({ onAuthenticated, initialTab = 'organisa
 
                     {otpSent && (
                       <div className="flex flex-wrap items-end gap-3 pt-1">
-                        <label className="block text-xs w-48">
+                        <label className="block text-xs w-56">
                           <span className="font-semibold text-[#5a2b20]">6-Digit OTP Code</span>
                           <input
                             required
                             value={otpCode}
                             onChange={(e) => setOtpCode(e.target.value)}
-                            placeholder="123456"
+                            placeholder="Check backend terminal"
                             maxLength={8}
                             className="mt-1 w-full rounded-xl border border-[#dfbda7] bg-white px-3 py-2 text-xs font-mono tracking-widest"
                           />
@@ -968,12 +990,12 @@ export default function AuthExperience({ onAuthenticated, initialTab = 'organisa
                               {otpFlowMode === 'returning' ? (
                                 <>
                                   Test Bride: <code className="font-mono font-bold text-[#7a1837]">+919800001111</code> · Groom:{' '}
-                                  <code className="font-mono font-bold text-[#7a1837]">+919800002222</code> (OTP prints in backend console)
+                                  <code className="font-mono font-bold text-[#7a1837]">+919800002222</code> · Live OTP prints in backend terminal
                                 </>
                               ) : (
                                 <>
                                   Test Invite: <code className="font-mono font-bold text-[#7a1837]">RBEBR-TEST-0001</code> · Phone:{' '}
-                                  <code className="font-mono font-bold text-[#7a1837]">+919800004444</code>
+                                  <code className="font-mono font-bold text-[#7a1837]">+919800004444</code> · Live OTP prints in backend terminal
                                 </>
                               )}
                             </span>
@@ -998,12 +1020,12 @@ export default function AuthExperience({ onAuthenticated, initialTab = 'organisa
                             <span>
                               {otpFlowMode === 'returning' ? (
                                 <>
-                                  Test Guest: <code className="font-mono font-bold text-[#7a1837]">+919800003333</code> (OTP prints in backend console)
+                                  Test Guest: <code className="font-mono font-bold text-[#7a1837]">+919800003333</code> · Live OTP prints in backend terminal
                                 </>
                               ) : (
                                 <>
                                   Test Code: <code className="font-mono font-bold text-[#7a1837]">RBEGU-TEST-0001</code> · Phone:{' '}
-                                  <code className="font-mono font-bold text-[#7a1837]">+919800003333</code>
+                                  <code className="font-mono font-bold text-[#7a1837]">+919800003333</code> · Live OTP prints in backend terminal
                                 </>
                               )}
                             </span>

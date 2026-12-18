@@ -58,8 +58,13 @@ class ConsoleOTPProvider(OTPProvider):
         if self._app_env != "development":
             raise RuntimeError("Refusing to log OTP outside development environment.")
         msg = (
-            f"[SHUNYA DEV OTP] channel={channel} destination={destination} "
-            f"purpose={purpose} code={code} expires_in={expires_minutes}m"
+            f"\n==================== [SHUNYA DEV OTP] ====================\n"
+            f"  Channel    : {channel}\n"
+            f"  Destination: {destination}\n"
+            f"  Purpose    : {purpose}\n"
+            f"  OTP CODE   : {code}\n"
+            f"  Expires in : {expires_minutes} minute(s)\n"
+            f"==========================================================\n"
         )
         logger.warning(msg)
         print(msg, flush=True)

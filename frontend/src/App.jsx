@@ -50,6 +50,15 @@ import GuestDashboard from './platform/GuestDashboard'
 import OrganisationDashboard from './platform/OrganisationDashboard'
 import SupportCenter from './platform/SupportCenter'
 import HomePage from './pages/HomePage'
+import AuthExperience from './auth/AuthExperience'
+import { ProtectedRoute, defaultRouteForRole, useAuth } from './auth/AuthContext'
+import {
+  AdminDashboardV1,
+  CoupleDashboardV1,
+  EmployeeDashboardV1,
+  GuestDashboardV1,
+  OrganisationDashboardV1,
+} from './auth/RoleDashboardsV1'
 import {
   fetchCurrentUser,
   fetchNotifications,
@@ -110,10 +119,27 @@ export default function App() {
   })
   const [pendingBotUpdate, setPendingBotUpdate] = useState(null)
 
-  // RBAC Platform Auth, Public Homepage Route, Notifications & Support state
-  const [authUser, setAuthUser] = useState(null)
-  const [publicView, setPublicView] = useState(() =>
-    typeof window !== 'undefined' && window.location.pathname === '/auth' ? 'auth' : 'home'
+  // Phase C4 RBAC Auth Context, Public Homepage Route & Protected Role Routing
+  const {
+    user: authUser,
+    initializing: authInitializing,
+    sessionNotice,
+    completeAuthentication,
+    setUser: setAuthUserState,
+    signOut: signOutV1,
+  } = useAuth()
+
+  const detectPublicView = () => {
+    if (typeof window === 'undefined') return 'home'
+    const p = window.location.pathname
+    if (p.startsWith('/auth') || p.startsWith('/dashboard')) return 'auth'
+    return 'home'
+  }
+  const [publicView, setPublicView] = useState(detectPublicView)
+  const [authInitialTab, setAuthInitialTab] = useState(() =>
+    typeof window !== 'undefined' && window.location.pathname === '/auth/reset'
+      ? 'reset'
+      : 'organisation'
   )
   const [notifications, setNotifications] = useState([])
   const [unreadCount, setUnreadCount] = useState(0)
@@ -121,10 +147,12 @@ export default function App() {
   const [supportWeddings, setSupportWeddings] = useState([])
   const [defaultSupportWeddingId, setDefaultSupportWeddingId] = useState(null)
 
-  const navigatePublic = (nextView) => {
+  const navigatePublic = (nextView, tab = 'organisation') => {
     setPublicView(nextView)
+    if (nextView === 'auth') setAuthInitialTab(tab)
     if (typeof window !== 'undefined') {
-      const targetPath = nextView === 'auth' ? '/auth' : '/'
+      const targetPath =
+        nextView === 'auth' ? (tab === 'reset' ? '/auth/reset' : '/auth') : '/'
       if (window.location.pathname !== targetPath) {
         window.history.pushState({}, '', targetPath)
       }
@@ -134,7 +162,8 @@ export default function App() {
 
   useEffect(() => {
     const onPopState = () => {
-      setPublicView(window.location.pathname === '/auth' ? 'auth' : 'home')
+      setPublicView(detectPublicView())
+      if (window.location.pathname === '/auth/reset') setAuthInitialTab('reset')
     }
     window.addEventListener('popstate', onPopState)
     return () => window.removeEventListener('popstate', onPopState)
@@ -144,7 +173,7 @@ export default function App() {
     if (role === 'admin') return 'admin'
     if (role === 'organisation') return 'org'
     if (role === 'employee') return 'employee'
-    if (role === 'couple') return 'couple'
+    if (role === 'bride' || role === 'groom' || role === 'couple') return 'couple'
     if (role === 'guest') return 'guest'
     return 'event'
   }
@@ -160,32 +189,31 @@ export default function App() {
     }
   }
 
-  // Restore existing authenticated session if JWT is saved in localStorage
   useEffect(() => {
-    if (!getStoredToken()) return
-    fetchCurrentUser()
-      .then((res) => {
-        if (res?.user) {
-          setAuthUser(res.user)
-          setPhaseTab(defaultTabForRole(res.user.role))
-          refreshNotifications()
+    if (authUser) {
+      setPhaseTab(defaultTabForRole(authUser.role))
+      if (typeof window !== 'undefined') {
+        const target = defaultRouteForRole(authUser.role)
+        if (!window.location.pathname.startsWith('/dashboard')) {
+          window.history.pushState({}, '', target)
         }
-      })
-      .catch(() => {
-        setStoredToken('')
-      })
-  }, [])
+      }
+    }
+  }, [authUser?.id, authUser?.role])
 
-  const handleAuthenticated = (user) => {
-    setAuthUser(user)
-    setPhaseTab(defaultTabForRole(user.role))
-    setToast(`Signed in as ${user.full_name} (${user.role}).`)
-    refreshNotifications()
+  const handleAuthenticated = (authResponse) => {
+    const userObj = authResponse?.user || authResponse
+    completeAuthentication(authResponse?.user ? authResponse : { user: userObj })
+    setPhaseTab(defaultTabForRole(userObj.role))
+    if (typeof window !== 'undefined') {
+      window.history.pushState({}, '', defaultRouteForRole(userObj.role))
+    }
+    setToast(`Signed in as ${userObj.full_name} (${userObj.role}).`)
   }
 
-  const handleSignOut = () => {
+  const handleSignOut = async () => {
     setStoredToken('')
-    setAuthUser(null)
+    await signOutV1(false)
     setNotifications([])
     setUnreadCount(0)
     setShowNotifMenu(false)
@@ -220,9 +248,16 @@ export default function App() {
     }
   }
 
-  // Load internal solver schema & starter event ONLY for authorised authenticated roles
+  // Load internal solver schema & starter event ONLY for authorised approved roles
+  const canUseSolverStudio =
+    authUser &&
+    (authUser.role === 'admin' ||
+      authUser.role === 'employee' ||
+      (authUser.role === 'organisation' &&
+        authUser.organisation?.approval_status === 'APPROVED'))
+
   useEffect(() => {
-    if (!authUser || !['admin', 'organisation', 'employee'].includes(authUser.role)) return
+    if (!canUseSolverStudio) return
     let cancelled = false
     async function init() {
       try {
@@ -565,6 +600,14 @@ export default function App() {
   }
 
   // Public Homepage & Auth Entry Point (strictly hides internal dashboards, solver & dev tools until signed in)
+  if (authInitializing && publicView === 'auth') {
+    return (
+      <div className="min-h-screen flex items-center justify-center text-sm text-[#7c5647]">
+        Restoring your Shunya session...
+      </div>
+    )
+  }
+
   if (!authUser) {
     if (publicView === 'auth') {
       return (
@@ -605,7 +648,11 @@ export default function App() {
           </header>
 
           <main className="mx-auto max-w-7xl px-4 sm:px-6 pt-8">
-            <AuthPortal onAuthenticated={handleAuthenticated} />
+            <AuthExperience
+              initialTab={authInitialTab}
+              sessionNotice={sessionNotice}
+              onAuthenticated={handleAuthenticated}
+            />
           </main>
         </div>
       )
@@ -613,8 +660,8 @@ export default function App() {
 
     return (
       <HomePage
-        onSignIn={() => navigatePublic('auth')}
-        onGetStarted={() => navigatePublic('auth')}
+        onSignIn={() => navigatePublic('auth', 'organisation')}
+        onGetStarted={() => navigatePublic('auth', 'organisation')}
       />
     )
   }
@@ -710,29 +757,17 @@ export default function App() {
                   <UserCheck className="h-3.5 w-3.5" /> Employee Workspace
                 </button>
               )}
-              {authUser?.role === 'couple' && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => setPhaseTab('couple')}
-                    className={`inline-flex items-center gap-1 rounded-lg px-3 py-1.5 font-semibold transition cursor-pointer ${phaseTab === 'couple'
-                        ? 'bg-gradient-to-r from-[#9f1d45] to-[#c23b5a] text-[#fff8f0] shadow-xs'
-                        : 'text-[#6c4134] hover:text-[#7a1837]'
-                      }`}
-                  >
-                    <Heart className="h-3.5 w-3.5" /> My Wedding
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPhaseTab('couple_seating')}
-                    className={`inline-flex items-center gap-1 rounded-lg px-3 py-1.5 font-semibold transition cursor-pointer ${phaseTab === 'couple_seating'
-                        ? 'bg-gradient-to-r from-[#9f1d45] to-[#c23b5a] text-[#fff8f0] shadow-xs'
-                        : 'text-[#6c4134] hover:text-[#7a1837]'
-                      }`}
-                  >
-                    <Sparkles className="h-3.5 w-3.5" /> Seating Plan
-                  </button>
-                </>
+              {['bride', 'groom', 'couple'].includes(authUser?.role) && (
+                <button
+                  type="button"
+                  onClick={() => setPhaseTab('couple')}
+                  className={`inline-flex items-center gap-1 rounded-lg px-3 py-1.5 font-semibold transition cursor-pointer ${phaseTab === 'couple'
+                      ? 'bg-gradient-to-r from-[#9f1d45] to-[#c23b5a] text-[#fff8f0] shadow-xs'
+                      : 'text-[#6c4134] hover:text-[#7a1837]'
+                    }`}
+                >
+                  <Heart className="h-3.5 w-3.5" /> My Wedding ({authUser.role})
+                </button>
               )}
               {authUser?.role === 'guest' && (
                 <button
@@ -747,20 +782,7 @@ export default function App() {
                 </button>
               )}
 
-              {authUser && (
-                <button
-                  type="button"
-                  onClick={() => setPhaseTab('support')}
-                  className={`inline-flex items-center gap-1 rounded-lg px-3 py-1.5 font-semibold transition cursor-pointer ${phaseTab === 'support'
-                      ? 'bg-gradient-to-r from-[#0d9488] to-[#1f2a68] text-[#fff8f0] shadow-xs'
-                      : 'text-[#6c4134] hover:text-[#0f766e]'
-                    }`}
-                >
-                  <LifeBuoy className="h-3.5 w-3.5" /> Support
-                </button>
-              )}
-
-              {(!authUser || ['admin', 'organisation', 'employee'].includes(authUser.role)) && (
+              {canUseSolverStudio && (
                 <>
                   <button
                     type="button"
@@ -772,7 +794,7 @@ export default function App() {
                   >
                     Event Planning
                   </button>
-                  {(!authUser || ['admin', 'organisation'].includes(authUser.role)) && (
+                  {['admin', 'organisation'].includes(authUser.role) && (
                     <button
                       type="button"
                       onClick={() => setPhaseTab('compare')}
@@ -930,51 +952,34 @@ export default function App() {
         )}
 
         {phaseTab === 'portal' ? (
-          <AuthPortal onAuthenticated={handleAuthenticated} />
-        ) : phaseTab === 'admin' && authUser?.role === 'admin' ? (
-          <AdminDashboard onOpenWeddingInStudio={handleOpenWeddingInStudio} />
-        ) : (phaseTab === 'org' || phaseTab === 'org_calendar') &&
-          ['organisation', 'admin'].includes(authUser?.role) ? (
-          <OrganisationDashboard
-            initialTab={phaseTab === 'org_calendar' ? 'calendar' : 'weddings'}
-            onOpenWeddingInStudio={handleOpenWeddingInStudio}
+          <AuthExperience
+            initialTab={authInitialTab}
+            sessionNotice={sessionNotice}
+            onAuthenticated={handleAuthenticated}
           />
-        ) : phaseTab === 'employee' &&
-          ['employee', 'organisation', 'admin'].includes(authUser?.role) ? (
-          <EmployeeDashboard
-            user={authUser}
-            onOpenWeddingInStudio={handleOpenWeddingInStudio}
-            onOpenSupport={() => setPhaseTab('support')}
-          />
-        ) : (phaseTab === 'couple' || phaseTab === 'couple_seating') &&
-          ['couple', 'admin', 'organisation'].includes(authUser?.role) ? (
-          <CoupleDashboard
-            initialSection={phaseTab === 'couple_seating' ? 'seating' : 'overview'}
-            onOpenSupport={() => setPhaseTab('support')}
-            onWeddingLoaded={(list) => {
-              setSupportWeddings(list)
-              if (list[0]) setDefaultSupportWeddingId(list[0].id)
-            }}
-          />
-        ) : phaseTab === 'guest' && ['guest', 'admin'].includes(authUser?.role) ? (
-          <GuestDashboard
-            user={authUser}
-            onInvitationsLoaded={(list) => {
-              setSupportWeddings(list)
-              if (list[0]) setDefaultSupportWeddingId(list[0].id)
-            }}
-            onOpenSupport={(wid) => {
-              if (wid) setDefaultSupportWeddingId(wid)
-              setPhaseTab('support')
-            }}
-          />
-        ) : phaseTab === 'support' && authUser ? (
-          <SupportCenter
-            user={authUser}
-            availableWeddings={supportWeddings}
-            defaultWeddingId={defaultSupportWeddingId}
-            onNotificationsChanged={refreshNotifications}
-          />
+        ) : phaseTab === 'admin' ? (
+          <ProtectedRoute allowedRoles={['admin']} onUnauthorized={() => navigatePublic('auth', 'admin')}>
+            <AdminDashboardV1 onOpenSolver={() => setPhaseTab('event')} />
+          </ProtectedRoute>
+        ) : phaseTab === 'org' || phaseTab === 'org_calendar' ? (
+          <ProtectedRoute allowedRoles={['organisation', 'admin']} onUnauthorized={() => navigatePublic('auth', 'organisation')}>
+            <OrganisationDashboardV1 onOpenSolver={() => setPhaseTab('event')} />
+          </ProtectedRoute>
+        ) : phaseTab === 'employee' ? (
+          <ProtectedRoute allowedRoles={['employee', 'admin']} onUnauthorized={() => navigatePublic('auth', 'employee')}>
+            <EmployeeDashboardV1
+              onOpenSolver={() => setPhaseTab('event')}
+              onUserUpdated={(updated) => setAuthUserState(updated)}
+            />
+          </ProtectedRoute>
+        ) : phaseTab === 'couple' || phaseTab === 'couple_seating' ? (
+          <ProtectedRoute allowedRoles={['bride', 'groom', 'couple', 'admin']} onUnauthorized={() => navigatePublic('auth', 'couple')}>
+            <CoupleDashboardV1 user={authUser} />
+          </ProtectedRoute>
+        ) : phaseTab === 'guest' ? (
+          <ProtectedRoute allowedRoles={['guest', 'admin']} onUnauthorized={() => navigatePublic('auth', 'guest')}>
+            <GuestDashboardV1 user={authUser} />
+          </ProtectedRoute>
         ) : phaseTab === 'live' ? (
           <Phase2Workspace
             customDatasets={customDatasets}

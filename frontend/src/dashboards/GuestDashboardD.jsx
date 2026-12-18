@@ -5,7 +5,6 @@ import {
   LifeBuoy,
   MapPin,
   Megaphone,
-  RefreshCw,
   Sparkles,
   Users,
 } from 'lucide-react'
@@ -146,16 +145,6 @@ export default function GuestDashboardD({ user }) {
               ))}
             </select>
           )}
-          <button
-            type="button"
-            onClick={() => {
-              loadList()
-              if (selectedWeddingId) loadWedding(selectedWeddingId)
-            }}
-            className="inline-flex items-center gap-1 rounded-xl border border-[#dfbda7] bg-white px-3 py-2 text-xs font-semibold text-[#7a1837] cursor-pointer"
-          >
-            <RefreshCw className="h-3.5 w-3.5" /> Refresh
-          </button>
         </div>
       </div>
 

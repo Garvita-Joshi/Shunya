@@ -27,6 +27,7 @@ from backend.services.auth_service import (
     normalize_destination,
     normalize_email,
     normalize_phone,
+    phone_variants,
     utc_now,
     verify_otp_challenge,
 )
@@ -67,7 +68,7 @@ def _assert_destination_matches_invitation(inv: Invitation, destination: str, ch
                 detail="This email does not match the intended recipient of the invitation.",
             )
     elif channel == "sms":
-        if not inv.intended_phone or inv.intended_phone != norm_dest:
+        if not inv.intended_phone or inv.intended_phone not in phone_variants(norm_dest):
             raise HTTPException(
                 status_code=403,
                 detail="This phone number does not match the intended recipient of the invitation.",

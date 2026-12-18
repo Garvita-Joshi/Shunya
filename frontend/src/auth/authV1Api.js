@@ -147,6 +147,15 @@ export async function requestOtp(payload) {
   )
 }
 
+export async function fetchDevLatestOtp(destination, channel = 'sms') {
+  const params = new URLSearchParams({ destination, channel })
+  return apiV1Fetch(
+    `/api/v1/auth/dev-otp/latest?${params.toString()}`,
+    { method: 'GET' },
+    { retryOn401: false, includeAuth: false }
+  )
+}
+
 export async function loginWithOtp(payload) {
   const data = await apiV1Fetch(
     '/api/v1/auth/otp/login',

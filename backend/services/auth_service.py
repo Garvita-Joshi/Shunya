@@ -70,6 +70,16 @@ def normalize_phone(phone: str | None) -> str | None:
     return cleaned or None
 
 
+def phone_variants(norm_phone: str) -> list[str]:
+    """Return equivalent phone representations for 10-digit vs +91 numbers."""
+    variants = [norm_phone]
+    if norm_phone.isdigit() and len(norm_phone) == 10:
+        variants.append(f"+91{norm_phone}")
+    elif norm_phone.startswith("+91") and len(norm_phone) == 13 and norm_phone[3:].isdigit():
+        variants.append(norm_phone[3:])
+    return variants
+
+
 def normalize_destination(destination: str, channel: str) -> str:
     if channel == "email":
         norm = normalize_email(destination)
@@ -743,7 +753,8 @@ def authenticate_otp_login(
     if channel == "email":
         user = db.scalar(select(User).options(joinedload(User.role)).where(User.email == norm_dest))
     else:
-        user = db.scalar(select(User).options(joinedload(User.role)).where(User.phone == norm_dest))
+        variants = phone_variants(norm_dest)
+        user = db.scalar(select(User).options(joinedload(User.role)).where(User.phone.in_(variants)))
 
     if user is None or user.role.code not in {"bride", "groom", "guest"}:
         db.commit()  # Keep OTP consumed

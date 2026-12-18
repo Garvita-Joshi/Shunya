@@ -281,13 +281,6 @@ export default function SupportCenter({
         <div className="lg:col-span-5 jaipur-card rounded-2xl overflow-hidden flex flex-col">
           <div className="jaipur-card-header px-4 py-3 flex items-center justify-between text-xs">
             <span className="font-bold text-[#7a1837]">Tickets ({tickets.length})</span>
-            <button
-              type="button"
-              onClick={loadTickets}
-              className="text-[11px] font-semibold text-[#9f1d45] hover:underline cursor-pointer"
-            >
-              Refresh
-            </button>
           </div>
           <div className="divide-y divide-[#efdccb] max-h-[480px] overflow-y-auto">
             {loading ? (

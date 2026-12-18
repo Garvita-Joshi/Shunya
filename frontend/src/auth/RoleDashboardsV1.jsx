@@ -7,7 +7,6 @@ import {
   Heart,
   KeyRound,
   Plus,
-  RefreshCw,
   ShieldCheck,
   Sparkles,
   UserCheck,
@@ -98,13 +97,6 @@ export function AdminDashboardV1({ onOpenSolver }) {
           </div>
         </div>
         <div className="flex gap-2">
-          <button
-            type="button"
-            onClick={load}
-            className="inline-flex items-center gap-1 rounded-xl border border-[#dfbda7] bg-white px-3 py-2 text-xs font-semibold text-[#7a1837] cursor-pointer"
-          >
-            <RefreshCw className="h-3.5 w-3.5" /> Refresh
-          </button>
           {onOpenSolver && (
             <button
               type="button"

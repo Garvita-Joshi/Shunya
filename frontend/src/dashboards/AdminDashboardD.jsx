@@ -5,7 +5,6 @@ import {
   Building2,
   Calendar,
   LifeBuoy,
-  RefreshCw,
   Search,
   Settings,
   ShieldCheck,
@@ -198,13 +197,6 @@ export default function AdminDashboardD({ onOpenSolver, onOpenComparison }) {
           </div>
         </div>
         <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            onClick={load}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-[#dfbda7] bg-white px-3.5 py-2 text-xs font-semibold text-[#7a1837] hover:bg-[#fdf0f5] cursor-pointer"
-          >
-            <RefreshCw className="h-3.5 w-3.5" /> Refresh
-          </button>
           {onOpenComparison && (
             <button
               type="button"

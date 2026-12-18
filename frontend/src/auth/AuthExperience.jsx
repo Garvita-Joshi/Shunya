@@ -15,6 +15,7 @@ import {
 } from 'lucide-react'
 import {
   confirmPasswordReset,
+  fetchDevLatestOtp,
   loginAdmin,
   loginEmployee,
   loginOrganisation,
@@ -94,6 +95,7 @@ export default function AuthExperience({ onAuthenticated, initialTab = 'organisa
   const [destination, setDestination] = useState('')
   const [otpSent, setOtpSent] = useState(false)
   const [otpCode, setOtpCode] = useState('')
+  const [devOtp, setDevOtp] = useState(null)
   const [fullName, setFullName] = useState('')
 
   // Inline Password Reset state
@@ -113,6 +115,7 @@ export default function AuthExperience({ onAuthenticated, initialTab = 'organisa
     setInvitePreview(null)
     setOtpSent(false)
     setOtpCode('')
+    setDevOtp(null)
   }
 
   const openInlineReset = (mode = 'request') => {
@@ -218,12 +221,16 @@ export default function AuthExperience({ onAuthenticated, initialTab = 'organisa
     setLoading(true)
     setError(null)
     setInfo(null)
+    setDevOtp(null)
     try {
       let resolvedInvite = invitePreview
-      if (otpFlowMode === 'onboard' && activeTab === 'couple') {
+      if (otpFlowMode === 'onboard') {
         resolvedInvite = await validateInvitationCode(accessCode.trim())
-        if (!['bride', 'groom'].includes(resolvedInvite.invite_type)) {
+        if (activeTab === 'couple' && !['bride', 'groom'].includes(resolvedInvite.invite_type)) {
           throw new Error('This access code is for a guest. Please use the Relative / Guest portal.')
+        }
+        if (activeTab === 'guest' && resolvedInvite.invite_type !== 'guest') {
+          throw new Error('This access code is for a Bride or Groom. Please use the Bride / Groom portal.')
         }
         setInvitePreview(resolvedInvite)
       }
@@ -234,17 +241,30 @@ export default function AuthExperience({ onAuthenticated, initialTab = 'organisa
             ? 'guest_onboard'
             : `${resolvedInvite?.invite_type || 'bride'}_onboard`
 
+      const cleanDest = destination.trim()
       const res = await requestOtp({
-        destination: destination.trim(),
+        destination: cleanDest,
         channel,
         purpose,
         access_code: otpFlowMode === 'onboard' ? accessCode.trim() : null,
       })
       setOtpSent(true)
+      setOtpCode('')
+      if (IS_DEV) {
+        try {
+          const latest = await fetchDevLatestOtp(cleanDest, channel)
+          if (latest?.available && latest?.code) {
+            setDevOtp(latest)
+          }
+        } catch {
+          // Ignore dev-only OTP lookup errors when non-dev backend is active
+        }
+      }
       setInfo(
-        `${res.message} Look at your backend (uvicorn) terminal for "[SHUNYA DEV OTP] -> OTP CODE: XXXXXX" (expires in ${res.expires_in_minutes} min).`
+        `OTP sent via ${channel === 'sms' ? 'SMS' : 'Email'} to ${cleanDest} (expires in ${res.expires_in_minutes} min). Enter the 6-digit code below.`
       )
     } catch (err) {
+      setOtpSent(false)
       setError(err.message)
     } finally {
       setLoading(false)
@@ -776,6 +796,9 @@ export default function AuthExperience({ onAuthenticated, initialTab = 'organisa
                       onClick={() => {
                         setOtpFlowMode('onboard')
                         setOtpSent(false)
+                        setOtpCode('')
+                        setDevOtp(null)
+                        setInfo(null)
                         setError(null)
                       }}
                       className={`flex-1 rounded-lg py-1.5 font-semibold cursor-pointer ${
@@ -791,6 +814,9 @@ export default function AuthExperience({ onAuthenticated, initialTab = 'organisa
                       onClick={() => {
                         setOtpFlowMode('returning')
                         setOtpSent(false)
+                        setOtpCode('')
+                        setDevOtp(null)
+                        setInfo(null)
                         setError(null)
                       }}
                       className={`flex-1 rounded-lg py-1.5 font-semibold cursor-pointer ${
@@ -821,7 +847,15 @@ export default function AuthExperience({ onAuthenticated, initialTab = 'organisa
                                 : undefined
                             }
                             value={accessCode}
-                            onChange={(e) => setAccessCode(e.target.value.toUpperCase())}
+                            onChange={(e) => {
+                              setAccessCode(e.target.value.toUpperCase())
+                              setInvitePreview(null)
+                              if (otpSent) {
+                                setOtpSent(false)
+                                setOtpCode('')
+                                setDevOtp(null)
+                              }
+                            }}
                             placeholder={
                               activeTab === 'couple' ? 'RBEBR-TEST-0001' : 'RBEGU-TEST-0001'
                             }
@@ -865,7 +899,14 @@ export default function AuthExperience({ onAuthenticated, initialTab = 'organisa
                         <span className="font-semibold text-[#5a2b20]">Channel</span>
                         <select
                           value={channel}
-                          onChange={(e) => setChannel(e.target.value)}
+                          onChange={(e) => {
+                            setChannel(e.target.value)
+                            setOtpSent(false)
+                            setOtpCode('')
+                            setDevOtp(null)
+                            setInfo(null)
+                            setError(null)
+                          }}
                           className="mt-1 w-full rounded-xl border border-[#dfbda7] bg-white px-3 py-2 text-xs"
                         >
                           <option value="sms">Phone (SMS OTP)</option>
@@ -888,7 +929,14 @@ export default function AuthExperience({ onAuthenticated, initialTab = 'organisa
                                 : undefined
                             }
                             value={destination}
-                            onChange={(e) => setDestination(e.target.value)}
+                            onChange={(e) => {
+                              setDestination(e.target.value)
+                              if (otpSent) {
+                                setOtpSent(false)
+                                setOtpCode('')
+                                setDevOtp(null)
+                              }
+                            }}
                             placeholder={
                               channel === 'sms'
                                 ? activeTab === 'couple'
@@ -938,7 +986,7 @@ export default function AuthExperience({ onAuthenticated, initialTab = 'organisa
                             onClick={handleSendOtp}
                             className="rounded-xl border border-[#c96228] bg-[#fff4ec] px-3.5 py-2 text-xs font-bold text-[#9f1d45] hover:bg-[#9f1d45] hover:text-white transition disabled:opacity-50 cursor-pointer shrink-0"
                           >
-                            Send OTP
+                            {otpSent ? 'Resend OTP' : 'Send OTP'}
                           </button>
                         </div>
                       </label>
@@ -957,29 +1005,50 @@ export default function AuthExperience({ onAuthenticated, initialTab = 'organisa
                     )}
 
                     {otpSent && (
-                      <div className="flex flex-wrap items-end gap-3 pt-1">
-                        <label className="block text-xs w-56">
-                          <span className="font-semibold text-[#5a2b20]">6-Digit OTP Code</span>
-                          <input
-                            required
-                            value={otpCode}
-                            onChange={(e) => setOtpCode(e.target.value)}
-                            placeholder="Check backend terminal"
-                            maxLength={8}
-                            className="mt-1 w-full rounded-xl border border-[#dfbda7] bg-white px-3 py-2 text-xs font-mono tracking-widest"
-                          />
-                        </label>
-                        <button
-                          type="submit"
-                          disabled={loading || !otpCode.trim()}
-                          className="rounded-xl bg-gradient-to-r from-[#9f1d45] to-[#c23b5a] px-5 py-2.5 text-xs font-bold text-[#fff8f0] shadow-xs disabled:opacity-60 cursor-pointer"
-                        >
-                          {loading
-                            ? 'Verifying...'
-                            : otpFlowMode === 'returning'
-                              ? 'Verify & Sign In'
-                              : 'Verify OTP & Join Wedding'}
-                        </button>
+                      <div className="rounded-xl border border-[#e6cab6] bg-[#fffaf4] p-4 space-y-3">
+                        {IS_DEV && devOtp?.available && devOtp?.code && (
+                          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-950">
+                            <span>
+                              Local Dev {devOtp.channel === 'email' ? 'Email' : 'SMS'} OTP:{' '}
+                              <code className="font-mono font-bold text-[#7a1837] tracking-widest bg-white px-2 py-0.5 rounded border border-amber-300">
+                                {devOtp.code}
+                              </code>
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setOtpCode(devOtp.code)}
+                              className="rounded-lg bg-[#9f1d45] px-2.5 py-1 text-[11px] font-bold text-white hover:brightness-105 cursor-pointer"
+                            >
+                              Fill OTP
+                            </button>
+                          </div>
+                        )}
+                        <div className="flex flex-wrap items-end gap-3">
+                          <label className="block text-xs w-56">
+                            <span className="font-semibold text-[#5a2b20]">6-Digit OTP Code</span>
+                            <input
+                              required
+                              autoFocus
+                              inputMode="numeric"
+                              value={otpCode}
+                              onChange={(e) => setOtpCode(e.target.value)}
+                              placeholder="Enter 6-digit OTP"
+                              maxLength={8}
+                              className="mt-1 w-full rounded-xl border border-[#dfbda7] bg-white px-3 py-2 text-xs font-mono tracking-widest"
+                            />
+                          </label>
+                          <button
+                            type="submit"
+                            disabled={loading || !otpCode.trim()}
+                            className="rounded-xl bg-gradient-to-r from-[#9f1d45] to-[#c23b5a] px-5 py-2.5 text-xs font-bold text-[#fff8f0] shadow-xs disabled:opacity-60 cursor-pointer"
+                          >
+                            {loading
+                              ? 'Verifying...'
+                              : otpFlowMode === 'returning'
+                                ? 'Verify & Sign In'
+                                : 'Verify OTP & Join Wedding'}
+                          </button>
+                        </div>
                       </div>
                     )}
                     {IS_DEV && (
@@ -990,12 +1059,12 @@ export default function AuthExperience({ onAuthenticated, initialTab = 'organisa
                               {otpFlowMode === 'returning' ? (
                                 <>
                                   Test Bride: <code className="font-mono font-bold text-[#7a1837]">+919800001111</code> · Groom:{' '}
-                                  <code className="font-mono font-bold text-[#7a1837]">+919800002222</code> · Live OTP prints in backend terminal
+                                  <code className="font-mono font-bold text-[#7a1837]">+919800002222</code>
                                 </>
                               ) : (
                                 <>
                                   Test Invite: <code className="font-mono font-bold text-[#7a1837]">RBEBR-TEST-0001</code> · Phone:{' '}
-                                  <code className="font-mono font-bold text-[#7a1837]">+919800004444</code> · Live OTP prints in backend terminal
+                                  <code className="font-mono font-bold text-[#7a1837]">+919800004444</code>
                                 </>
                               )}
                             </span>
@@ -1003,6 +1072,11 @@ export default function AuthExperience({ onAuthenticated, initialTab = 'organisa
                               type="button"
                               onClick={() => {
                                 setChannel('sms')
+                                setOtpSent(false)
+                                setOtpCode('')
+                                setDevOtp(null)
+                                setInfo(null)
+                                setError(null)
                                 if (otpFlowMode === 'returning') {
                                   setDestination('+919800001111')
                                 } else {
@@ -1020,12 +1094,12 @@ export default function AuthExperience({ onAuthenticated, initialTab = 'organisa
                             <span>
                               {otpFlowMode === 'returning' ? (
                                 <>
-                                  Test Guest: <code className="font-mono font-bold text-[#7a1837]">+919800003333</code> · Live OTP prints in backend terminal
+                                  Test Guest: <code className="font-mono font-bold text-[#7a1837]">+919800003333</code>
                                 </>
                               ) : (
                                 <>
                                   Test Code: <code className="font-mono font-bold text-[#7a1837]">RBEGU-TEST-0001</code> · Phone:{' '}
-                                  <code className="font-mono font-bold text-[#7a1837]">+919800003333</code> · Live OTP prints in backend terminal
+                                  <code className="font-mono font-bold text-[#7a1837]">+919800003333</code>
                                 </>
                               )}
                             </span>
@@ -1033,6 +1107,11 @@ export default function AuthExperience({ onAuthenticated, initialTab = 'organisa
                               type="button"
                               onClick={() => {
                                 setChannel('sms')
+                                setOtpSent(false)
+                                setOtpCode('')
+                                setDevOtp(null)
+                                setInfo(null)
+                                setError(null)
                                 if (otpFlowMode === 'returning') {
                                   setDestination('+919800003333')
                                 } else {

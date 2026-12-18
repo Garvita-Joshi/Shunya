@@ -42,11 +42,14 @@ from backend.services.auth_service import (
     create_auth_session,
     get_user_from_access_token,
     logout_session,
+    normalize_destination,
+    phone_variants,
     register_organisation,
     request_otp_challenge,
     rotate_refresh_session,
     serialize_user_profile,
 )
+from backend.services.otp_provider import get_latest_dev_otp
 
 router = APIRouter(prefix="/api/v1/auth", tags=["Auth v1"])
 
@@ -223,6 +226,30 @@ def otp_request(
     return {
         "message": "OTP dispatched if the request is eligible.",
         "expires_in_minutes": cfg.otp_expiry_minutes,
+    }
+
+
+@router.get("/dev-otp/latest")
+def get_dev_latest_otp(
+    destination: str,
+    channel: str = "sms",
+) -> dict[str, Any]:
+    """Development-only helper returning the latest console-dispatched OTP for browser testing."""
+    cfg = get_settings()
+    if cfg.app_env != "development" or cfg.otp_provider.lower() != "console":
+        raise HTTPException(status_code=404, detail="Not available.")
+    norm_dest = normalize_destination(destination, channel)
+    candidates = phone_variants(norm_dest) if channel == "sms" else [norm_dest]
+    rec = get_latest_dev_otp(candidates, channel=channel)
+    if rec is None:
+        return {"available": False}
+    return {
+        "available": True,
+        "channel": rec.channel,
+        "destination": rec.destination,
+        "purpose": rec.purpose,
+        "code": rec.code,
+        "expires_minutes": rec.expires_minutes,
     }
 
 

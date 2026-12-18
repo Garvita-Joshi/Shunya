@@ -4,11 +4,15 @@ from __future__ import annotations
 
 import logging
 from abc import ABC, abstractmethod
+from collections import deque
 from dataclasses import dataclass
+from threading import Lock
 
 from backend.core.config import Settings, get_settings
 
 logger = logging.getLogger("shunya.otp")
+_DEV_OTP_LOCK = Lock()
+_DEV_OTP_INBOX: deque["OTPDeliveryRecord"] = deque(maxlen=50)
 
 
 @dataclass(frozen=True)
@@ -66,8 +70,32 @@ class ConsoleOTPProvider(OTPProvider):
             f"  Expires in : {expires_minutes} minute(s)\n"
             f"==========================================================\n"
         )
-        logger.warning(msg)
+        with _DEV_OTP_LOCK:
+            _DEV_OTP_INBOX.append(
+                OTPDeliveryRecord(
+                    channel=channel,
+                    destination=destination,
+                    purpose=purpose,
+                    code=code,
+                    expires_minutes=expires_minutes,
+                )
+            )
         print(msg, flush=True)
+
+
+def get_latest_dev_otp(
+    destinations: list[str] | tuple[str, ...],
+    channel: str | None = None,
+) -> OTPDeliveryRecord | None:
+    """Return the most recent dev-console OTP dispatched to any matching destination."""
+    targets = {d.strip().lower() for d in destinations if d}
+    if not targets:
+        return None
+    with _DEV_OTP_LOCK:
+        for rec in reversed(_DEV_OTP_INBOX):
+            if rec.destination.strip().lower() in targets and (channel is None or rec.channel == channel):
+                return rec
+    return None
 
 
 class ConfiguredEmailOTPProvider(OTPProvider):

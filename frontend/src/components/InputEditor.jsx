@@ -45,7 +45,7 @@ export default function InputEditor({
   const [quickTableCap, setQuickTableCap] = useState(problem.tables[0]?.capacity ?? 5)
 
   // Keep quick inputs aligned when a scenario is loaded
-  const syncKey = `${problem.name}-${problem.guests.length}-${problem.tables.length}`
+  const syncKey = `${problem.name}-${problem.guests.length}-${problem.tables.length}-${problem.tables[0]?.capacity ?? 0}`
   const [lastSyncKey, setLastSyncKey] = useState(syncKey)
   if (syncKey !== lastSyncKey) {
     setLastSyncKey(syncKey)

@@ -129,6 +129,26 @@ export default function App() {
     return () => clearTimeout(timer)
   }, [toast])
 
+  // Keep top Event Configuration bar synced whenever problem changes (uploads, resets, InputEditor edits)
+  useEffect(() => {
+    if (!problem) return
+    setEventForm((prev) => ({
+      ...prev,
+      event_name: problem.name || prev.event_name,
+      event_type: problem.event_config?.event_type || prev.event_type,
+      guest_count: problem.guests?.length ?? prev.guest_count,
+      table_count: problem.tables?.length ?? prev.table_count,
+      default_table_capacity:
+        problem.event_config?.default_table_capacity ??
+        problem.tables?.[0]?.capacity ??
+        prev.default_table_capacity,
+      reserved_seats_default:
+        problem.event_config?.reserved_seats_default ??
+        problem.tables?.[0]?.reserved_seats ??
+        prev.reserved_seats_default,
+    }))
+  }, [problem])
+
   const selectedCustom = customDatasets.find((d) => d.id === selectedDatasetId)
   const problemSummary = useMemo(() => summarizeDataset(problem), [problem])
 
@@ -265,52 +285,91 @@ export default function App() {
     setError(null)
   }
 
-  const handleResizeProblem = ({ guestCount, tableCount, tableCapacity }) => {
+  const handleResizeProblem = ({
+    guestCount = problem?.guests?.length ?? 10,
+    tableCount = problem?.tables?.length ?? 2,
+    tableCapacity = eventForm.default_table_capacity || 10,
+    reservedSeats = null,
+    updateExistingCapacity = true,
+    preserveName = false,
+  }) => {
     if (!problem) return
+    const targetGuests = Math.max(1, Number(guestCount) || 1)
+    const targetTables = Math.max(1, Number(tableCount) || 1)
+    const targetCap = Math.max(1, Number(tableCapacity) || 1)
+    const targetReserved =
+      reservedSeats !== null
+        ? Math.max(0, Number(reservedSeats) || 0)
+        : Math.max(0, Number(eventForm.reserved_seats_default) || 0)
+
     const nextGuests = []
     let maxGuestId = 100
-    for (let i = 0; i < Math.min(guestCount, problem.guests.length); i++) {
+    for (let i = 0; i < Math.min(targetGuests, problem.guests.length); i++) {
       const g = { ...problem.guests[i] }
       if (g.id > maxGuestId) maxGuestId = g.id
       nextGuests.push(g)
     }
-    for (let i = nextGuests.length; i < guestCount; i++) {
+    for (let i = nextGuests.length; i < targetGuests; i++) {
       maxGuestId += 1
       nextGuests.push({
         id: maxGuestId,
         name: `Guest ${i + 1}`,
         family_id: null,
+        social_groups: [],
         elderly: false,
         wheelchair: false,
+        vip_priority: 0,
+        comfort_preferences: [],
+        must_sit_with: [],
         conflicts: [],
       })
     }
     const validIds = new Set(nextGuests.map((g) => g.id))
     nextGuests.forEach((g) => {
       g.conflicts = (g.conflicts || []).filter((c) => validIds.has(c))
+      g.must_sit_with = (g.must_sit_with || []).filter((c) => validIds.has(c))
     })
 
     const nextTables = []
     let maxTableId = 0
-    for (let i = 0; i < Math.min(tableCount, problem.tables.length); i++) {
-      const t = { ...problem.tables[i], capacity: tableCapacity }
+    for (let i = 0; i < Math.min(targetTables, problem.tables.length); i++) {
+      const existing = problem.tables[i]
+      const cap = updateExistingCapacity ? targetCap : existing.capacity
+      const res =
+        reservedSeats !== null
+          ? Math.min(targetReserved, Math.max(0, cap - 1))
+          : Math.min(existing.reserved_seats ?? 0, Math.max(0, cap - 1))
+      const t = { ...existing, capacity: cap, reserved_seats: res }
       if (t.id > maxTableId) maxTableId = t.id
       nextTables.push(t)
     }
-    for (let i = nextTables.length; i < tableCount; i++) {
+    for (let i = nextTables.length; i < targetTables; i++) {
       maxTableId += 1
       nextTables.push({
         id: maxTableId,
-        capacity: tableCapacity,
-        near_heater: i < Math.max(1, Math.round(tableCount * 0.4)),
-        accessible: i < Math.max(1, Math.round(tableCount * 0.25)),
+        name: `Table ${maxTableId}`,
+        capacity: targetCap,
+        reserved_seats: Math.min(targetReserved, Math.max(0, targetCap - 1)),
+        near_heater: i < Math.max(1, Math.round(targetTables * 0.4)),
+        draught_free: true,
+        accessible: i < Math.max(1, Math.round(targetTables * 0.25)),
+        zone: problem.tables?.[i % Math.max(1, problem.tables.length)]?.zone || 'Main Hall',
+        facilities: [],
+        distance_from_stage: Math.floor(i / 4) + 1,
         available: true,
       })
     }
 
     handleProblemChange({
       ...problem,
-      name: `Custom (${guestCount} guests, ${tableCount} tables of ${tableCapacity})`,
+      name: preserveName
+        ? problem.name
+        : `Custom (${targetGuests} guests, ${targetTables} tables of ${targetCap})`,
+      event_config: {
+        ...(problem.event_config || {}),
+        default_table_capacity: targetCap,
+        reserved_seats_default: targetReserved,
+      },
       guests: nextGuests,
       tables: nextTables,
     })
@@ -707,7 +766,18 @@ export default function App() {
                       min={1}
                       max={1000}
                       value={eventForm.guest_count}
-                      onChange={(e) => setEventForm({ ...eventForm, guest_count: Number(e.target.value) })}
+                      onChange={(e) => {
+                        const raw = e.target.value
+                        setEventForm((prev) => ({ ...prev, guest_count: raw }))
+                        const parsed = parseInt(raw, 10)
+                        if (raw !== '' && !Number.isNaN(parsed) && parsed >= 1) {
+                          handleResizeProblem({
+                            guestCount: Math.min(1000, parsed),
+                            updateExistingCapacity: false,
+                            preserveName: true,
+                          })
+                        }
+                      }}
                       className="w-full rounded-lg border border-[#dfbfa8] bg-white px-2 py-1.5 font-mono text-xs font-semibold text-[#3b1521]"
                     />
                   </div>
@@ -720,7 +790,19 @@ export default function App() {
                       min={1}
                       max={200}
                       value={eventForm.table_count}
-                      onChange={(e) => setEventForm({ ...eventForm, table_count: Number(e.target.value) })}
+                      onChange={(e) => {
+                        const raw = e.target.value
+                        setEventForm((prev) => ({ ...prev, table_count: raw }))
+                        const parsed = parseInt(raw, 10)
+                        if (raw !== '' && !Number.isNaN(parsed) && parsed >= 1) {
+                          handleResizeProblem({
+                            tableCount: Math.min(200, parsed),
+                            tableCapacity: Math.max(1, Number(eventForm.default_table_capacity) || 10),
+                            updateExistingCapacity: false,
+                            preserveName: true,
+                          })
+                        }
+                      }}
                       className="w-full rounded-lg border border-[#dfbfa8] bg-white px-2 py-1.5 font-mono text-xs font-semibold text-[#3b1521]"
                     />
                   </div>
@@ -733,9 +815,18 @@ export default function App() {
                       min={1}
                       max={40}
                       value={eventForm.default_table_capacity}
-                      onChange={(e) =>
-                        setEventForm({ ...eventForm, default_table_capacity: Number(e.target.value) })
-                      }
+                      onChange={(e) => {
+                        const raw = e.target.value
+                        setEventForm((prev) => ({ ...prev, default_table_capacity: raw }))
+                        const parsed = parseInt(raw, 10)
+                        if (raw !== '' && !Number.isNaN(parsed) && parsed >= 1) {
+                          handleResizeProblem({
+                            tableCapacity: Math.min(40, parsed),
+                            updateExistingCapacity: true,
+                            preserveName: true,
+                          })
+                        }
+                      }}
                       className="w-full rounded-lg border border-[#dfbfa8] bg-white px-2 py-1.5 font-mono text-xs font-semibold text-[#3b1521]"
                     />
                   </div>
@@ -748,9 +839,18 @@ export default function App() {
                       min={0}
                       max={20}
                       value={eventForm.reserved_seats_default}
-                      onChange={(e) =>
-                        setEventForm({ ...eventForm, reserved_seats_default: Number(e.target.value) })
-                      }
+                      onChange={(e) => {
+                        const raw = e.target.value
+                        setEventForm((prev) => ({ ...prev, reserved_seats_default: raw }))
+                        const parsed = parseInt(raw, 10)
+                        if (raw !== '' && !Number.isNaN(parsed) && parsed >= 0) {
+                          handleResizeProblem({
+                            reservedSeats: Math.min(20, parsed),
+                            updateExistingCapacity: false,
+                            preserveName: true,
+                          })
+                        }
+                      }}
                       className="w-full rounded-lg border border-[#dfbfa8] bg-white px-2 py-1.5 font-mono text-xs font-semibold text-[#3b1521]"
                     />
                   </div>

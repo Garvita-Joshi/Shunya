@@ -31,6 +31,7 @@ from backend.models import (
     Role,
     RolePermission,
     User,
+    Wedding,
     WeddingMembership,
     allocate_next_employee_code,
     normalize_org_code,
@@ -222,11 +223,23 @@ def provision_initial_admin(
     return admin
 
 
+def _auto_org_code(db: Session, org_name: str) -> str:
+    letters = "".join(ch for ch in org_name.upper() if ch.isalnum())[:5] or "SHUNY"
+    if len(letters) < 3:
+        letters = (letters + "WED")[:4]
+    candidate = letters
+    idx = 1
+    while db.scalar(select(Organisation).where(Organisation.org_code == candidate)) is not None:
+        idx += 1
+        candidate = f"{letters[:5]}{idx}"
+    return candidate
+
+
 def register_organisation(
     db: Session,
     *,
     name: str,
-    org_code: str,
+    org_code: str | None = None,
     owner_name: str,
     email: str,
     password: str,
@@ -234,20 +247,21 @@ def register_organisation(
     contact_phone: str | None = None,
     ip_address: str | None = None,
 ) -> tuple[Organisation, User]:
-    """Public organisation registration starting strictly in PENDING_APPROVAL."""
+    """Direct self-service organisation registration (approved immediately, no admin gating)."""
     norm_email = normalize_email(email)
     if not norm_email or "@" not in norm_email:
         raise HTTPException(status_code=400, detail="A valid email address is required.")
 
-    try:
-        clean_code = normalize_org_code(org_code)
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if org_code and org_code.strip():
+        try:
+            clean_code = normalize_org_code(org_code)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+    else:
+        clean_code = _auto_org_code(db, name)
 
-    try:
-        validate_password_strength(password)
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if not password or len(password) < 5:
+        raise HTTPException(status_code=400, detail="Password must be at least 5 characters.")
 
     norm_phone = normalize_phone(contact_phone)
     roles = seed_roles_and_permissions(db)
@@ -264,13 +278,15 @@ def register_organisation(
     if norm_phone and db.scalar(select(User).where(User.phone == norm_phone)) is not None:
         raise HTTPException(status_code=409, detail="An account with this phone number already exists.")
 
+    now = utc_now()
     org = Organisation(
         name=name.strip(),
         org_code=clean_code,
         city=city.strip() or "Jaipur",
         contact_email=norm_email,
         contact_phone=norm_phone,
-        approval_status="PENDING_APPROVAL",
+        approval_status="APPROVED",
+        approved_at=now,
     )
     user = User(
         email=norm_email,
@@ -279,7 +295,7 @@ def register_organisation(
         full_name=owner_name.strip(),
         role_id=roles["organisation"].id,
         is_active=True,
-        email_verified=False,
+        email_verified=True,
     )
     db.add_all([org, user])
     db.flush()
@@ -299,7 +315,7 @@ def register_organisation(
         target_type="organisation",
         target_id=org.id,
         ip_address=ip_address,
-        metadata={"org_code": clean_code, "approval_status": "PENDING_APPROVAL"},
+        metadata={"org_code": clean_code, "approval_status": "APPROVED"},
     )
     try:
         db.commit()
@@ -440,49 +456,6 @@ def _handle_successful_password(db: Session, user: User, raw_password: str) -> N
     db.flush()
 
 
-def authenticate_admin(
-    db: Session,
-    *,
-    email: str,
-    password: str,
-    ip_address: str | None = None,
-    settings: Settings | None = None,
-) -> User:
-    """Authenticate Admin / Developer strictly via Email + Password."""
-    cfg = settings or get_settings()
-    norm_email = normalize_email(email)
-    user = (
-        db.scalar(
-            select(User)
-            .options(joinedload(User.role))
-            .where(User.email == norm_email)
-        )
-        if norm_email
-        else None
-    )
-    if user is None or user.role.code != "admin":
-        raise HTTPException(status_code=401, detail="Invalid email or password.")
-    if not user.is_active:
-        raise HTTPException(status_code=403, detail="Account is deactivated.")
-    _check_account_lockout(user, utc_now())
-
-    if not verify_password(password, user.password_hash):
-        _handle_failed_password(db, user, cfg, ip_address)
-        raise HTTPException(status_code=401, detail="Invalid email or password.")
-
-    _handle_successful_password(db, user, password)
-    record_audit(
-        db,
-        event_type="auth.admin_login",
-        actor_user=user,
-        target_type="user",
-        target_id=user.id,
-        ip_address=ip_address,
-    )
-    db.commit()
-    return user
-
-
 def authenticate_organisation(
     db: Session,
     *,
@@ -521,6 +494,9 @@ def authenticate_organisation(
             status_code=403,
             detail=f"Organisation access is blocked (status: {org.approval_status}).",
         )
+    if org.approval_status != "APPROVED":
+        org.approval_status = "APPROVED"
+        org.approved_at = utc_now()
 
     _handle_successful_password(db, user, password)
     record_audit(
@@ -642,6 +618,99 @@ def authenticate_member_login(
     )
     db.commit()
     return user
+
+
+def register_couple(
+    db: Session,
+    *,
+    role: str,
+    full_name: str,
+    email: str,
+    password: str,
+    wedding_title: str | None = None,
+    couple_names: str | None = None,
+    ip_address: str | None = None,
+) -> tuple[User, WeddingMembership]:
+    """Direct self-service sign up for Bride or Groom with email, name, and password."""
+    clean_role = role.strip().lower()
+    if clean_role not in {"bride", "groom"}:
+        raise HTTPException(status_code=400, detail="Role must be 'bride' or 'groom'.")
+
+    norm_email = normalize_email(email)
+    if not norm_email or "@" not in norm_email:
+        raise HTTPException(status_code=400, detail="A valid email address is required.")
+    if not password or len(password) < 5:
+        raise HTTPException(status_code=400, detail="Password must be at least 5 characters.")
+
+    if db.scalar(select(User).where(User.email == norm_email)) is not None:
+        raise HTTPException(status_code=409, detail="An account with this email already exists.")
+
+    roles = seed_roles_and_permissions(db)
+    clean_name = full_name.strip()
+    user = User(
+        email=norm_email,
+        full_name=clean_name,
+        password_hash=hash_password(password),
+        role_id=roles[clean_role].id,
+        is_active=True,
+        email_verified=True,
+        last_login_at=utc_now(),
+    )
+    db.add(user)
+    db.flush()
+
+    self_org = db.scalar(select(Organisation).where(Organisation.org_code == "SELFCOUPLE"))
+    if self_org is None:
+        self_org = Organisation(
+            name="Personal Couple Celebrations",
+            org_code="SELFCOUPLE",
+            city="Jaipur",
+            contact_email="couples@shunya.local",
+            approval_status="APPROVED",
+            approved_at=utc_now(),
+        )
+        db.add(self_org)
+        db.flush()
+
+    w_title = (wedding_title or "").strip() or f"{clean_name}'s Royal Wedding"
+    c_names = (couple_names or "").strip() or clean_name
+    wedding = Wedding(
+        organisation_id=self_org.id,
+        title=w_title,
+        couple_names=c_names,
+        city="Jaipur",
+        venue="Rambagh Palace Lawns",
+        start_date="2026-12-20",
+        end_date="2026-12-22",
+        status="upcoming",
+        progress_pct=0,
+        created_by_user_id=user.id,
+    )
+    db.add(wedding)
+    db.flush()
+
+    membership = WeddingMembership(
+        wedding_id=wedding.id,
+        user_id=user.id,
+        member_role=clean_role,
+        rsvp_status="confirmed",
+        is_active=True,
+    )
+    db.add(membership)
+    record_audit(
+        db,
+        event_type=f"couple.{clean_role}_registered",
+        actor_user=user,
+        organisation_id=self_org.id,
+        wedding_id=wedding.id,
+        target_type="user",
+        target_id=user.id,
+        ip_address=ip_address,
+    )
+    db.commit()
+    db.refresh(user)
+    db.refresh(membership)
+    return user, membership
 
 
 def create_auth_session(

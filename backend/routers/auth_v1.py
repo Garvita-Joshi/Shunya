@@ -11,7 +11,7 @@ from backend.core.config import get_settings
 from backend.core.database import get_db
 from backend.core.security import clear_refresh_cookie, set_refresh_cookie
 from backend.schemas.auth import (
-    AdminLoginRequest,
+    CoupleRegisterRequest,
     EmployeeLoginRequest,
     InvitationOnboardRequest,
     InvitationValidateRequest,
@@ -34,13 +34,13 @@ from backend.services.recovery_service import (
     request_public_password_reset,
 )
 from backend.services.auth_service import (
-    authenticate_admin,
     authenticate_employee,
     authenticate_member_login,
     authenticate_organisation,
     create_auth_session,
     get_user_from_access_token,
     logout_session,
+    register_couple,
     register_organisation,
     rotate_refresh_session,
     serialize_user_profile,
@@ -62,43 +62,14 @@ def _extract_bearer_token(authorization: str | None) -> str | None:
     return None
 
 
-@router.post("/admin/login")
-def admin_login(
-    payload: AdminLoginRequest,
+@router.post("/organisation/register", status_code=201)
+def organisation_register(
+    payload: OrganisationRegisterRequest,
     request: Request,
     response: Response,
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     cfg = get_settings()
-    user = authenticate_admin(
-        db,
-        email=payload.email,
-        password=payload.password,
-        ip_address=_client_ip(request),
-        settings=cfg,
-    )
-    access_token, expires_in, raw_refresh, _ = create_auth_session(
-        db,
-        user=user,
-        user_agent=request.headers.get("user-agent"),
-        ip_address=_client_ip(request),
-        settings=cfg,
-    )
-    set_refresh_cookie(response, raw_refresh, cfg)
-    return {
-        "access_token": access_token,
-        "token_type": "bearer",
-        "expires_in": expires_in,
-        "user": serialize_user_profile(db, user),
-    }
-
-
-@router.post("/organisation/register", status_code=201)
-def organisation_register(
-    payload: OrganisationRegisterRequest,
-    request: Request,
-    db: Session = Depends(get_db),
-) -> dict[str, Any]:
     org, user = register_organisation(
         db,
         name=payload.name,
@@ -110,8 +81,20 @@ def organisation_register(
         contact_phone=payload.contact_phone,
         ip_address=_client_ip(request),
     )
+    access_token, expires_in, raw_refresh, _ = create_auth_session(
+        db,
+        user=user,
+        user_agent=request.headers.get("user-agent"),
+        ip_address=_client_ip(request),
+        settings=cfg,
+    )
+    set_refresh_cookie(response, raw_refresh, cfg)
     return {
-        "message": "Organisation registered and awaiting Admin approval.",
+        "message": "Organisation account created.",
+        "access_token": access_token,
+        "token_type": "bearer",
+        "expires_in": expires_in,
+        "approval_status": org.approval_status,
         "organisation": {
             "id": org.id,
             "name": org.name,
@@ -183,6 +166,54 @@ def employee_login(
         "token_type": "bearer",
         "expires_in": expires_in,
         "must_change_password": profile.must_change_password,
+        "user": serialize_user_profile(db, user),
+    }
+
+
+@router.post("/couple/register", status_code=201)
+def couple_register(
+    payload: CoupleRegisterRequest,
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    cfg = get_settings()
+    if payload.access_code and payload.access_code.strip():
+        user, membership, _ = complete_couple_onboarding(
+            db,
+            access_code=payload.access_code,
+            destination=payload.email,
+            channel="email",
+            password=payload.password,
+            full_name=payload.full_name,
+            ip_address=_client_ip(request),
+            settings=cfg,
+        )
+    else:
+        user, membership = register_couple(
+            db,
+            role=payload.role,
+            full_name=payload.full_name,
+            email=payload.email,
+            password=payload.password,
+            wedding_title=payload.wedding_title,
+            couple_names=payload.couple_names,
+            ip_address=_client_ip(request),
+        )
+    access_token, expires_in, raw_refresh, _ = create_auth_session(
+        db,
+        user=user,
+        user_agent=request.headers.get("user-agent"),
+        ip_address=_client_ip(request),
+        settings=cfg,
+    )
+    set_refresh_cookie(response, raw_refresh, cfg)
+    return {
+        "access_token": access_token,
+        "token_type": "bearer",
+        "expires_in": expires_in,
+        "wedding_id": membership.wedding_id,
+        "member_role": membership.member_role,
         "user": serialize_user_profile(db, user),
     }
 

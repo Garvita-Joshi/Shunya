@@ -23,7 +23,6 @@ from backend.models import EmployeeProfile, Organisation, PasswordResetToken, Us
 from backend.routers.auth_v1 import router as auth_v1_router
 from backend.services.auth_service import (
     create_employee_account,
-    provision_initial_admin,
     register_organisation,
     utc_now,
 )
@@ -69,7 +68,6 @@ def c2_4_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     client = TestClient(test_app)
 
     with session_factory() as db:
-        admin = provision_initial_admin(db, email="admin@shunya.test", password="AdminPass123")
         org, owner = register_organisation(
             db,
             name="Jaipur Royal",
@@ -78,8 +76,7 @@ def c2_4_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
             email="meera@jpr.test",
             password="OrgPassword123",
         )
-        assert admin is not None
-        update_organisation_approval(db, organisation_id=org.id, decision="APPROVED", actor_user=admin)
+        assert org.approval_status == "APPROVED"
         emp_user, emp_prof = create_employee_account(
             db,
             organisation_id=org.id,
@@ -89,7 +86,6 @@ def c2_4_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
             password="EmpPassword123",
         )
         ids = {
-            "admin_id": admin.id,
             "org_id": org.id,
             "owner_id": owner.id,
             "emp_id": emp_user.id,
@@ -170,7 +166,7 @@ def test_public_password_reset_admin_org_only_no_enumeration_and_session_invalid
 
 def test_expired_reset_token_rejected(c2_4_env) -> None:
     client, session_factory, reset_spy, _ = c2_4_env
-    client.post("/api/v1/auth/password-reset/request", json={"email": "admin@shunya.test"})
+    client.post("/api/v1/auth/password-reset/request", json={"email": "meera@jpr.test"})
     raw_token = reset_spy.sent[-1].token
 
     with session_factory() as db:
@@ -259,10 +255,10 @@ def test_employee_org_initiated_reset_first_login_change_and_deactivation(c2_4_e
 
     # Suspending organisation revokes owner's session and blocks login
     with session_factory() as db:
-        admin = db.get(User, ids["admin_id"])
-        assert admin is not None
+        owner = db.get(User, ids["owner_id"])
+        assert owner is not None
         update_organisation_approval(
-            db, organisation_id=ids["org_id"], decision="SUSPENDED", actor_user=admin, reason="Audit hold"
+            db, organisation_id=ids["org_id"], decision="SUSPENDED", actor_user=owner, reason="Audit hold"
         )
         org = db.get(Organisation, ids["org_id"])
         assert org is not None and org.approval_status == "SUSPENDED"

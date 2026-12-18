@@ -17,7 +17,6 @@ if str(REPO_ROOT) not in sys.path:
 from backend.app import app
 from backend.core.config import ROOT_DIR
 from backend.core.database import build_engine, build_session_factory, get_db
-from backend.services.auth_service import provision_initial_admin
 from backend.services.otp_provider import InMemoryOTPProvider, set_otp_provider_override
 
 
@@ -52,9 +51,6 @@ def phase_d_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     app.dependency_overrides[get_db] = _override_db
     client = TestClient(app)
 
-    with session_factory() as db:
-        provision_initial_admin(db, email="admin@shunya.test", password="AdminStrong123")
-
     yield client, otp_spy
 
     app.dependency_overrides.pop(get_db, None)
@@ -66,17 +62,19 @@ def _h(tok: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {tok}"}
 
 
-def test_phase_d_complete_five_role_workflows_support_notifications_and_security(phase_d_env) -> None:
+def test_phase_d_complete_multi_role_workflows_support_notifications_and_security(phase_d_env) -> None:
     client, otp_spy = phase_d_env
 
-    # --- D2: ADMIN SETUP & SETTINGS ---
-    admin_tok = client.post(
-        "/api/v1/auth/admin/login",
-        json={"email": "admin@shunya.test", "password": "AdminStrong123"},
-    ).json()["access_token"]
+    # --- D2: ORGANISATION INSTANT SIGNUP (ADMIN REMOVED) ---
+    assert (
+        client.post(
+            "/api/v1/auth/admin/login",
+            json={"email": "admin@shunya.test", "password": "AdminStrong123"},
+        ).status_code
+        in (404, 405)
+    )
 
-    # Register Org A & Org B, Admin approves both and updates Org A plan + Platform Settings
-    org_a_id = client.post(
+    reg_a = client.post(
         "/api/v1/auth/organisation/register",
         json={
             "name": "Royal Bandhan Events",
@@ -86,8 +84,8 @@ def test_phase_d_complete_five_role_workflows_support_notifications_and_security
             "password": "OrgPassword123",
             "city": "Jaipur",
         },
-    ).json()["organisation"]["id"]
-    org_b_id = client.post(
+    )
+    reg_b = client.post(
         "/api/v1/auth/organisation/register",
         json={
             "name": "Udaipur Luxe",
@@ -97,26 +95,16 @@ def test_phase_d_complete_five_role_workflows_support_notifications_and_security
             "password": "OrgPassword123",
             "city": "Udaipur",
         },
-    ).json()["organisation"]["id"]
-
-    assert client.post(f"/api/v1/admin/organisations/{org_a_id}/decision", headers=_h(admin_tok), json={"decision": "APPROVED"}).status_code == 200
-    assert client.post(f"/api/v1/admin/organisations/{org_b_id}/decision", headers=_h(admin_tok), json={"decision": "APPROVED"}).status_code == 200
-    assert client.patch(f"/api/v1/admin/organisations/{org_a_id}", headers=_h(admin_tok), json={"plan": "Royal Enterprise"}).status_code == 200
-
-    set_res = client.put(
-        "/api/v1/admin/settings",
-        headers=_h(admin_tok),
-        json={"settings": [{"key": "support_email", "value": "concierge@shunya.in"}]},
     )
-    assert set_res.status_code == 200
-    assert any(s["key"] == "support_email" and s["value"] == "concierge@shunya.in" for s in set_res.json()["settings"])
+    assert reg_a.status_code == 201 and reg_b.status_code == 201
+    assert reg_a.json()["organisation"]["approval_status"] == "APPROVED"
 
     # --- D3: ORGANISATION WEDDING, CALENDAR, FUNCTIONS, EMPLOYEES, TASKS, SEATING, ANNOUNCEMENTS ---
-    org_a_tok = client.post("/api/v1/auth/organisation/login", json={"email": "meera@rbe.test", "password": "OrgPassword123"}).json()["access_token"]
-    org_b_tok = client.post("/api/v1/auth/organisation/login", json={"email": "vikrant@udl.test", "password": "OrgPassword123"}).json()["access_token"]
+    org_a_tok = reg_a.json()["access_token"]
+    org_b_tok = reg_b.json()["access_token"]
 
-    # Non-admin cannot touch admin settings
-    assert client.get("/api/v1/admin/settings", headers=_h(org_a_tok)).status_code == 403
+    # Admin settings endpoints are removed
+    assert client.get("/api/v1/admin/settings", headers=_h(org_a_tok)).status_code == 404
 
     w1_id = client.post(
         "/api/v1/org/weddings",
@@ -293,9 +281,9 @@ def test_phase_d_complete_five_role_workflows_support_notifications_and_security
     assert resolved.status_code == 200
     assert resolved.json()["ticket"]["status"] == "resolved"
 
-    # Org B CANNOT view Org A's ticket (403); Admin CAN monitor all tickets (200)
+    # Org B CANNOT view Org A's ticket (403); Org A sees its ticket (200)
     assert client.get(f"/api/v1/support/tickets/{t1_id}", headers=_h(org_b_tok)).status_code == 403
-    assert client.get("/api/v1/support/tickets", headers=_h(admin_tok)).json()["total"] == 1
+    assert client.get("/api/v1/support/tickets", headers=_h(org_a_tok)).json()["total"] == 1
 
     # --- D8: PERSISTED NOTIFICATIONS & ISOLATION ---
     g1_notifs = client.get("/api/v1/notifications", headers=_h(g1_tok))

@@ -42,8 +42,6 @@ import GuestExplainDrawer from './components/GuestExplainDrawer'
 import InputEditor from './components/InputEditor'
 import Phase2Workspace from './components/Phase2Workspace'
 import SeatingCanvas from './components/SeatingCanvas'
-import AdminDashboard from './platform/AdminDashboard'
-import AuthPortal from './platform/AuthPortal'
 import CoupleDashboard from './platform/CoupleDashboard'
 import EmployeeDashboard from './platform/EmployeeDashboard'
 import GuestDashboard from './platform/GuestDashboard'
@@ -58,7 +56,6 @@ import {
   markAllNotificationsReadV1,
   markNotificationReadV1,
 } from './auth/authV1Api'
-import AdminDashboardD from './dashboards/AdminDashboardD'
 import CoupleDashboardD from './dashboards/CoupleDashboardD'
 import EmployeeDashboardD from './dashboards/EmployeeDashboardD'
 import GuestDashboardD from './dashboards/GuestDashboardD'
@@ -174,7 +171,6 @@ export default function App() {
   }, [])
 
   const defaultTabForRole = (role) => {
-    if (role === 'admin') return 'admin'
     if (role === 'organisation') return 'org'
     if (role === 'employee') return 'employee'
     if (role === 'bride' || role === 'groom' || role === 'couple') return 'couple'
@@ -256,10 +252,9 @@ export default function App() {
   // Load internal solver schema & starter event ONLY for authorised approved roles
   const canUseSolverStudio =
     authUser &&
-    (authUser.role === 'admin' ||
-      authUser.role === 'employee' ||
+    (authUser.role === 'employee' ||
       (authUser.role === 'organisation' &&
-        authUser.organisation?.approval_status === 'APPROVED'))
+        !['REJECTED', 'SUSPENDED'].includes(authUser.organisation?.approval_status)))
 
   useEffect(() => {
     if (!canUseSolverStudio) return
@@ -704,28 +699,14 @@ export default function App() {
                 <p className="text-[11px] text-[#7c5647] mt-0.5">
                   {phaseTab === 'event'
                     ? 'Event Planning · Generalised Constraint Optimisation & Explainability Studio'
-                    : phaseTab === 'compare'
-                      ? 'Algorithm Comparison · Side-by-Side Greedy Baseline vs. OR-Tools CP-SAT Metrics'
-                      : phaseTab === 'live'
-                        ? 'Live-Event Reallocation · Social Graph, Venue Changes & Minimum Guest Disruption'
-                        : 'Developer Mode · Deterministic Test Scenarios & Measured Benchmarks'}
+                    : phaseTab === 'live'
+                      ? 'Live-Event Reallocation · Social Graph, Venue Changes & Minimum Guest Disruption'
+                      : 'Developer Mode · Deterministic Test Scenarios & Measured Benchmarks'}
                 </p>
               </div>
             </div>
 
             <div className="inline-flex flex-wrap rounded-xl border border-[#dfbda7] bg-[#f7e7da]/80 p-1 text-xs">
-              {authUser?.role === 'admin' && (
-                <button
-                  type="button"
-                  onClick={() => setPhaseTab('admin')}
-                  className={`inline-flex items-center gap-1 rounded-lg px-3 py-1.5 font-semibold transition cursor-pointer ${phaseTab === 'admin'
-                      ? 'bg-gradient-to-r from-[#1f2a68] to-[#5b21b6] text-[#fff8f0] shadow-xs'
-                      : 'text-[#6c4134] hover:text-[#1f2a68]'
-                    }`}
-                >
-                  <ShieldCheck className="h-3.5 w-3.5" /> Admin Console
-                </button>
-              )}
               {authUser?.role === 'organisation' && (
                 <button
                   type="button"
@@ -787,19 +768,6 @@ export default function App() {
                   >
                     Event Planning
                   </button>
-                  {authUser?.role === 'admin' && (
-                    <button
-                      type="button"
-                      onClick={() => setPhaseTab('compare')}
-                      className={`inline-flex items-center gap-1 rounded-lg px-3.5 py-1.5 font-semibold transition cursor-pointer ${phaseTab === 'compare'
-                          ? 'bg-gradient-to-r from-[#9f1d45] to-[#c23b5a] text-[#fff8f0] shadow-xs'
-                          : 'text-[#6c4134] hover:text-[#7a1837]'
-                        }`}
-                    >
-                      <BarChart3 className="h-3.5 w-3.5" />
-                      Algorithm Comparison
-                    </button>
-                  )}
                   <button
                     type="button"
                     onClick={() => setPhaseTab('live')}
@@ -813,7 +781,7 @@ export default function App() {
                 </>
               )}
 
-              {(!authUser || authUser.role === 'admin') && (
+              {!authUser && (
                 <button
                   type="button"
                   onClick={() => setPhaseTab('lab')}
@@ -949,15 +917,8 @@ export default function App() {
             sessionNotice={sessionNotice}
             onAuthenticated={handleAuthenticated}
           />
-        ) : phaseTab === 'admin' ? (
-          <ProtectedRoute allowedRoles={['admin']} onUnauthorized={() => navigatePublic('auth', 'admin')}>
-            <AdminDashboardD
-              onOpenSolver={() => setPhaseTab('event')}
-              onOpenComparison={() => setPhaseTab('compare')}
-            />
-          </ProtectedRoute>
         ) : phaseTab === 'org' || phaseTab === 'org_calendar' ? (
-          <ProtectedRoute allowedRoles={['organisation', 'admin']} onUnauthorized={() => navigatePublic('auth', 'organisation')}>
+          <ProtectedRoute allowedRoles={['organisation']} onUnauthorized={() => navigatePublic('auth', 'organisation')}>
             <OrganisationDashboardD
               key={phaseTab}
               initialTab={phaseTab === 'org_calendar' ? 'calendar' : 'weddings'}
@@ -966,20 +927,20 @@ export default function App() {
             />
           </ProtectedRoute>
         ) : phaseTab === 'employee' ? (
-          <ProtectedRoute allowedRoles={['employee', 'admin']} onUnauthorized={() => navigatePublic('auth', 'employee')}>
+          <ProtectedRoute allowedRoles={['employee']} onUnauthorized={() => navigatePublic('auth', 'employee')}>
             <EmployeeDashboardD
               onOpenWeddingInStudio={handleOpenWeddingInStudio}
               onUserUpdated={(updated) => setAuthUserState(updated)}
             />
           </ProtectedRoute>
         ) : phaseTab === 'couple' || phaseTab === 'couple_seating' ? (
-          <ProtectedRoute allowedRoles={['bride', 'groom', 'couple', 'admin']} onUnauthorized={() => navigatePublic('auth', 'couple')}>
+          <ProtectedRoute allowedRoles={['bride', 'groom', 'couple']} onUnauthorized={() => navigatePublic('auth', 'couple')}>
             <CoupleDashboardD
               user={authUser}
             />
           </ProtectedRoute>
         ) : phaseTab === 'guest' ? (
-          <ProtectedRoute allowedRoles={['guest', 'admin']} onUnauthorized={() => navigatePublic('auth', 'guest')}>
+          <ProtectedRoute allowedRoles={['guest']} onUnauthorized={() => navigatePublic('auth', 'guest')}>
             <GuestDashboardD
               user={authUser}
             />
@@ -994,45 +955,6 @@ export default function App() {
             externalBotUpdate={pendingBotUpdate}
             onConsumeExternalBotUpdate={() => setPendingBotUpdate(null)}
           />
-        ) : phaseTab === 'compare' ? (
-          <ProtectedRoute allowedRoles={['admin']} onUnauthorized={() => navigatePublic('auth', 'admin')}>
-            <section className="space-y-6">
-              <div className="jaipur-card rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4">
-                <div>
-                  <div className="inline-flex items-center gap-1.5 rounded-full border border-[#8e2948]/25 bg-[#fdf2f6] px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-[#7a1837]">
-                    <BarChart3 className="h-3.5 w-3.5" />
-                    Admin Technical View · Algorithm Comparison
-                  </div>
-                  <h2 className="mt-2 font-royal text-2xl font-bold text-[#7a1837]">
-                    Greedy Baseline vs. Google OR-Tools CP-SAT
-                  </h2>
-                  <p className="mt-0.5 text-xs text-[#6e525b]">
-                    Comparing both algorithms on <strong className="text-[#431523]">{problem?.name || 'Active Event'}</strong> ({problem?.guests?.length || 0} guests, {problem?.tables?.length || 0} tables) under identical objective weights.
-                  </p>
-                </div>
-                <div className="flex flex-wrap items-center gap-2.5">
-                  <button
-                    type="button"
-                    onClick={() => setPhaseTab('admin')}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-[#8e2948]/25 bg-white px-3.5 py-2 text-xs font-semibold text-[#5c1630] hover:bg-[#fff5f8] cursor-pointer"
-                  >
-                    Back to Admin Console
-                  </button>
-                  <button
-                    type="button"
-                    disabled={!problem || runningAction !== null}
-                    onClick={handleCompareBoth}
-                    className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#9f1d45] via-[#be315a] to-[#c96228] px-4 py-2 text-xs font-bold text-[#fffaf2] shadow-md hover:brightness-105 disabled:opacity-50 cursor-pointer"
-                  >
-                    <Sparkles className="h-4 w-4 text-[#fde68a]" />
-                    {runningAction === 'compare' ? 'Running Greedy & CP-SAT...' : 'Compare Both Solvers'}
-                  </button>
-                </div>
-              </div>
-
-              <ComparisonTable greedy={greedyResult} cpsat={cpsatResult} />
-            </section>
-          </ProtectedRoute>
         ) : phaseTab === 'lab' ? (
           <DeveloperLabPanel
             scenarios={scenarios}

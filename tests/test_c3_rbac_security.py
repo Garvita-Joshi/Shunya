@@ -17,7 +17,7 @@ if str(REPO_ROOT) not in sys.path:
 from backend.app import app
 from backend.core.config import ROOT_DIR
 from backend.core.database import build_engine, build_session_factory, get_db
-from backend.services.auth_service import provision_initial_admin
+from backend.models import Organisation
 from backend.services.otp_provider import InMemoryOTPProvider, set_otp_provider_override
 
 
@@ -52,9 +52,6 @@ def rbac_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     app.dependency_overrides[get_db] = _override_db
     client = TestClient(app)
 
-    with session_factory() as db:
-        provision_initial_admin(db, email="admin@shunya.test", password="AdminStrong123")
-
     yield client, session_factory, otp_spy
 
     app.dependency_overrides.pop(get_db, None)
@@ -69,7 +66,6 @@ def _auth_header(token: str) -> dict[str, str]:
 def test_unauthenticated_requests_rejected_across_all_protected_endpoints(rbac_env) -> None:
     client, _, _ = rbac_env
     protected = [
-        ("GET", "/api/v1/admin/overview"),
         ("GET", "/api/v1/org/status"),
         ("GET", "/api/v1/org/dashboard"),
         ("POST", "/api/v1/org/weddings"),
@@ -80,16 +76,16 @@ def test_unauthenticated_requests_rejected_across_all_protected_endpoints(rbac_e
     for method, path in protected:
         resp = client.request(method, path)
         assert resp.status_code == 401, f"{method} {path} returned {resp.status_code}"
+    assert client.get("/api/v1/admin/overview").status_code == 404
 
 
-def test_pending_organisation_cannot_bypass_approval_or_escalate_privileges(rbac_env) -> None:
-    client, _, _ = rbac_env
+def test_organisation_instant_signup_and_suspended_org_blocked(rbac_env) -> None:
+    client, session_factory, _ = rbac_env
 
     reg = client.post(
         "/api/v1/auth/organisation/register",
         json={
-            "name": "Pending Palace Weddings",
-            "org_code": "PPW",
+            "name": "Instant Palace Weddings",
             "owner_name": "Sunita",
             "email": "sunita@ppw.test",
             "password": "OrgPassword123",
@@ -97,20 +93,20 @@ def test_pending_organisation_cannot_bypass_approval_or_escalate_privileges(rbac
     )
     assert reg.status_code == 201
     org_id = reg.json()["organisation"]["id"]
+    org_tok = reg.json()["access_token"]
+    assert reg.json()["organisation"]["approval_status"] == "APPROVED"
 
-    org_login = client.post(
-        "/api/v1/auth/organisation/login",
-        json={"email": "sunita@ppw.test", "password": "OrgPassword123"},
-    )
-    assert org_login.status_code == 200
-    org_tok = org_login.json()["access_token"]
+    # Immediately approved and able to view dashboard without admin intervention
+    assert client.get("/api/v1/org/dashboard", headers=_auth_header(org_tok)).status_code == 200
+    assert client.get("/api/v1/admin/overview", headers=_auth_header(org_tok)).status_code == 404
 
-    # Allowed to view own approval status
-    st = client.get("/api/v1/org/status", headers=_auth_header(org_tok))
-    assert st.status_code == 200
-    assert st.json()["organisation"]["approval_status"] == "PENDING_APPROVAL"
+    # If suspended directly in DB, org management actions and login are blocked
+    with session_factory() as db:
+        org = db.get(Organisation, org_id)
+        assert org is not None
+        org.approval_status = "SUSPENDED"
+        db.commit()
 
-    # Strictly blocked from org management actions before Admin approval
     assert client.get("/api/v1/org/dashboard", headers=_auth_header(org_tok)).status_code == 403
     assert (
         client.post(
@@ -125,36 +121,13 @@ def test_pending_organisation_cannot_bypass_approval_or_escalate_privileges(rbac
         ).status_code
         == 403
     )
-    assert (
-        client.post(
-            "/api/v1/org/employees",
-            headers=_auth_header(org_tok),
-            json={"full_name": "Staff", "email": "s@ppw.test", "password": "EmpPassword123"},
-        ).status_code
-        == 403
-    )
-    # Cannot approve itself via Admin route
-    assert (
-        client.post(
-            f"/api/v1/admin/organisations/{org_id}/decision",
-            headers=_auth_header(org_tok),
-            json={"decision": "APPROVED"},
-        ).status_code
-        == 403
-    )
 
 
-def test_full_five_role_rbac_org_isolation_employee_scoping_and_cross_wedding_idor(rbac_env) -> None:
+def test_multi_role_rbac_org_isolation_employee_scoping_and_cross_wedding_idor(rbac_env) -> None:
     client, _, otp_spy = rbac_env
 
-    # 1. Admin logs in
-    admin_tok = client.post(
-        "/api/v1/auth/admin/login",
-        json={"email": "admin@shunya.test", "password": "AdminStrong123"},
-    ).json()["access_token"]
-
-    # Register Org A and Org B, then Admin approves both
-    org_a_id = client.post(
+    # Register Org A and Org B directly -> both immediately APPROVED and logged in
+    reg_a = client.post(
         "/api/v1/auth/organisation/register",
         json={
             "name": "Alpha Royal Events",
@@ -163,8 +136,8 @@ def test_full_five_role_rbac_org_isolation_employee_scoping_and_cross_wedding_id
             "email": "owner@alpha.test",
             "password": "OrgPassword123",
         },
-    ).json()["organisation"]["id"]
-    org_b_id = client.post(
+    )
+    reg_b = client.post(
         "/api/v1/auth/organisation/register",
         json={
             "name": "Beta Heritage Weddings",
@@ -173,33 +146,10 @@ def test_full_five_role_rbac_org_isolation_employee_scoping_and_cross_wedding_id
             "email": "owner@beta.test",
             "password": "OrgPassword123",
         },
-    ).json()["organisation"]["id"]
-
-    assert (
-        client.post(
-            f"/api/v1/admin/organisations/{org_a_id}/decision",
-            headers=_auth_header(admin_tok),
-            json={"decision": "APPROVED"},
-        ).status_code
-        == 200
     )
-    assert (
-        client.post(
-            f"/api/v1/admin/organisations/{org_b_id}/decision",
-            headers=_auth_header(admin_tok),
-            json={"decision": "APPROVED"},
-        ).status_code
-        == 200
-    )
-
-    org_a_tok = client.post(
-        "/api/v1/auth/organisation/login",
-        json={"email": "owner@alpha.test", "password": "OrgPassword123"},
-    ).json()["access_token"]
-    org_b_tok = client.post(
-        "/api/v1/auth/organisation/login",
-        json={"email": "owner@beta.test", "password": "OrgPassword123"},
-    ).json()["access_token"]
+    assert reg_a.status_code == 201 and reg_b.status_code == 201
+    org_a_tok = reg_a.json()["access_token"]
+    org_b_tok = reg_b.json()["access_token"]
 
     # Org A creates Wedding 1 & Wedding 2; Org B creates Wedding 3
     w1_id = client.post(
@@ -280,7 +230,7 @@ def test_full_five_role_rbac_org_isolation_employee_scoping_and_cross_wedding_id
     assert client.get(f"/api/v1/employee/weddings/{w2_id}", headers=_auth_header(emp_tok)).status_code == 403
     assert client.get(f"/api/v1/employee/weddings/{w3_id}", headers=_auth_header(emp_tok)).status_code == 403
     assert client.get("/api/v1/org/dashboard", headers=_auth_header(emp_tok)).status_code == 403
-    assert client.get("/api/v1/admin/overview", headers=_auth_header(emp_tok)).status_code == 403
+    assert client.get("/api/v1/admin/overview", headers=_auth_header(emp_tok)).status_code == 404
 
     # Org A invites Bride for W1; Bride onboards directly with password
     bride_code = client.post(
@@ -358,10 +308,4 @@ def test_full_five_role_rbac_org_isolation_employee_scoping_and_cross_wedding_id
     )
     assert client.get("/api/v1/couple/dashboard", headers=_auth_header(guest_tok)).status_code == 403
     assert client.get("/api/v1/employee/dashboard", headers=_auth_header(guest_tok)).status_code == 403
-    assert client.get("/api/v1/admin/overview", headers=_auth_header(guest_tok)).status_code == 403
-
-    # Admin sees full platform overview
-    ov = client.get("/api/v1/admin/overview", headers=_auth_header(admin_tok))
-    assert ov.status_code == 200
-    assert ov.json()["metrics"]["total_organisations"] == 2
-    assert ov.json()["metrics"]["total_weddings"] == 3
+    assert client.get("/api/v1/admin/overview", headers=_auth_header(guest_tok)).status_code == 404

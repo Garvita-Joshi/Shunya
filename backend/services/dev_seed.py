@@ -41,7 +41,6 @@ from backend.services.auth_service import utc_now
 DEV_TEST_PASSWORD = "12345"
 
 DEV_TEST_ACCOUNTS = {
-    "admin": {"email": "admin@shunya.test", "password": DEV_TEST_PASSWORD},
     "organisation": {"email": "org@shunya.test", "org_code": "RBE", "password": DEV_TEST_PASSWORD},
     "employee": {"employee_code": "RBE-0001", "email": "employee@shunya.test", "password": DEV_TEST_PASSWORD},
     "bride": {
@@ -66,7 +65,7 @@ DEV_TEST_ACCOUNTS = {
 
 
 def seed_dev_test_accounts(db: Session, settings: Settings | None = None) -> None:
-    """Idempotently seed local test accounts for all 5 roles strictly when APP_ENV=development."""
+    """Idempotently seed local test accounts strictly when APP_ENV=development."""
     cfg = settings or get_settings()
     if cfg.app_env != "development":
         return
@@ -74,21 +73,12 @@ def seed_dev_test_accounts(db: Session, settings: Settings | None = None) -> Non
     roles = seed_roles_and_permissions(db)
     pw_hash = hash_password(DEV_TEST_PASSWORD)
 
-    # 1. Test Admin
-    admin = db.scalar(select(User).where(User.email == "admin@shunya.test"))
-    if admin is None:
-        admin = User(
-            email="admin@shunya.test",
-            full_name="Shunya Test Admin",
-            password_hash=pw_hash,
-            role_id=roles["admin"].id,
-            is_active=True,
-            email_verified=True,
-        )
-        db.add(admin)
-        db.flush()
+    # Ensure any previously pending org in dev is ready for immediate use
+    for pending_org in db.scalars(select(Organisation).where(Organisation.approval_status == "PENDING_APPROVAL")).all():
+        pending_org.approval_status = "APPROVED"
+        pending_org.approved_at = utc_now()
 
-    # 2. Test Approved Organisation (RBE)
+    # 1. Test Approved Organisation (RBE)
     org = db.scalar(select(Organisation).where(Organisation.org_code == "RBE"))
     if org is None:
         org = Organisation(
@@ -98,7 +88,6 @@ def seed_dev_test_accounts(db: Session, settings: Settings | None = None) -> Non
             contact_email="org@shunya.test",
             contact_phone="+919800000000",
             approval_status="APPROVED",
-            approved_by_user_id=admin.id,
             approved_at=utc_now(),
         )
         db.add(org)

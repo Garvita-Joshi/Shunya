@@ -17,7 +17,6 @@ if str(REPO_ROOT) not in sys.path:
 from backend.app import app
 from backend.core.config import ROOT_DIR
 from backend.core.database import build_engine, build_session_factory, get_db
-from backend.services.auth_service import provision_initial_admin
 from backend.services.otp_provider import InMemoryOTPProvider, set_otp_provider_override
 
 
@@ -51,9 +50,6 @@ def phase_e_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
 
     app.dependency_overrides[get_db] = _override_db
     client = TestClient(app)
-
-    with session_factory() as db:
-        provision_initial_admin(db, email="admin@shunya.test", password="AdminStrong123")
 
     yield client, otp_spy
 
@@ -90,13 +86,8 @@ def _onboard_otp_role(
 def test_phase_e_complete_wedding_operations_scale_and_security(phase_e_env) -> None:
     client, otp_spy = phase_e_env
 
-    # 1. Admin login & register + approve Org A and Org B
-    admin_tok = client.post(
-        "/api/v1/auth/admin/login",
-        json={"email": "admin@shunya.test", "password": "AdminStrong123"},
-    ).json()["access_token"]
-
-    org_a_id = client.post(
+    # 1. Register Org A and Org B directly -> immediately APPROVED with access_token
+    org_a_tok = client.post(
         "/api/v1/auth/organisation/register",
         json={
             "name": "Royal Bandhan Events",
@@ -106,8 +97,8 @@ def test_phase_e_complete_wedding_operations_scale_and_security(phase_e_env) -> 
             "password": "OrgPassword123",
             "city": "Jaipur",
         },
-    ).json()["organisation"]["id"]
-    org_b_id = client.post(
+    ).json()["access_token"]
+    org_b_tok = client.post(
         "/api/v1/auth/organisation/register",
         json={
             "name": "Udaipur Heritage Weddings",
@@ -117,26 +108,6 @@ def test_phase_e_complete_wedding_operations_scale_and_security(phase_e_env) -> 
             "password": "OrgPassword123",
             "city": "Udaipur",
         },
-    ).json()["organisation"]["id"]
-
-    assert client.post(
-        f"/api/v1/admin/organisations/{org_a_id}/decision",
-        headers=_h(admin_tok),
-        json={"decision": "APPROVED"},
-    ).status_code == 200
-    assert client.post(
-        f"/api/v1/admin/organisations/{org_b_id}/decision",
-        headers=_h(admin_tok),
-        json={"decision": "APPROVED"},
-    ).status_code == 200
-
-    org_a_tok = client.post(
-        "/api/v1/auth/organisation/login",
-        json={"email": "meera@rbe.test", "password": "OrgPassword123"},
-    ).json()["access_token"]
-    org_b_tok = client.post(
-        "/api/v1/auth/organisation/login",
-        json={"email": "dev@uhw.test", "password": "OrgPassword123"},
     ).json()["access_token"]
 
     # 2. Org A creates a wedding + employee, assigns employee, and invites bride + guest

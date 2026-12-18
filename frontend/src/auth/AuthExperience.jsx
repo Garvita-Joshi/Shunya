@@ -8,20 +8,18 @@ import {
   Lock,
   Mail,
   Phone,
-  ShieldCheck,
   Sparkles,
   UserCheck,
   Users,
 } from 'lucide-react'
 import {
   confirmPasswordReset,
-  loginAdmin,
   loginCouple,
   loginEmployee,
   loginGuest,
   loginOrganisation,
-  onboardCouple,
   onboardGuest,
+  registerCouple,
   registerOrganisation,
   requestPasswordReset,
   validateInvitationCode,
@@ -34,7 +32,7 @@ const ROLE_TABS = [
     id: 'organisation',
     label: 'Organisation',
     icon: Building2,
-    subtitle: 'Manage weddings, functions, staff, and guest invitations',
+    subtitle: 'Manage weddings, functions, staff, and guest seating',
   },
   {
     id: 'employee',
@@ -46,7 +44,7 @@ const ROLE_TABS = [
     id: 'couple',
     label: 'Bride / Groom',
     icon: Heart,
-    subtitle: 'Access your personal wedding dashboard and guest list',
+    subtitle: 'Sign in or sign up to manage your wedding dashboard and seating',
   },
   {
     id: 'guest',
@@ -54,17 +52,12 @@ const ROLE_TABS = [
     icon: Users,
     subtitle: 'View your wedding invitation, table assignment, and RSVP',
   },
-  {
-    id: 'admin',
-    label: 'Admin',
-    icon: ShieldCheck,
-    subtitle: 'Platform oversight, organisation approvals, and security controls',
-  },
 ]
 
 export default function AuthExperience({ onAuthenticated, initialTab = 'organisation', sessionNotice }) {
   const startInReset = initialTab === 'reset'
-  const [activeTab, setActiveTab] = useState(startInReset ? 'organisation' : initialTab)
+  const normalizedInitial = initialTab === 'admin' ? 'organisation' : initialTab
+  const [activeTab, setActiveTab] = useState(startInReset ? 'organisation' : normalizedInitial)
   const [showReset, setShowReset] = useState(startInReset)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState(null)
@@ -86,8 +79,10 @@ export default function AuthExperience({ onAuthenticated, initialTab = 'organisa
   const [employeeCode, setEmployeeCode] = useState('')
   const [employeePassword, setEmployeePassword] = useState('')
 
-  // Bride/Groom & Guest direct login / invitation onboarding state (no OTP)
+  // Bride/Groom & Guest direct login / sign up state (no OTP)
   const [memberFlowMode, setMemberFlowMode] = useState('login') // 'login' | 'onboard'
+  const [coupleRole, setCoupleRole] = useState('bride')
+  const [coupleWeddingTitle, setCoupleWeddingTitle] = useState('')
   const [accessCode, setAccessCode] = useState('')
   const [invitePreview, setInvitePreview] = useState(null)
   const [channel, setChannel] = useState('sms')
@@ -107,6 +102,7 @@ export default function AuthExperience({ onAuthenticated, initialTab = 'organisa
     setError(null)
     setInfo(null)
     setAccessCode('')
+    setCoupleWeddingTitle('')
     setDestination('')
     setFullName('')
     setInvitePreview(null)
@@ -126,20 +122,6 @@ export default function AuthExperience({ onAuthenticated, initialTab = 'organisa
     setInfo(null)
   }
 
-  const handleAdminSubmit = async (e) => {
-    e.preventDefault()
-    setLoading(true)
-    setError(null)
-    try {
-      const res = await loginAdmin(email, password)
-      onAuthenticated(res)
-    } catch (err) {
-      setError(err.message)
-    } finally {
-      setLoading(false)
-    }
-  }
-
   const handleOrgSubmit = async (e) => {
     e.preventDefault()
     setLoading(true)
@@ -152,17 +134,14 @@ export default function AuthExperience({ onAuthenticated, initialTab = 'organisa
       } else {
         const res = await registerOrganisation({
           name: orgName,
-          org_code: orgCode,
+          org_code: orgCode.trim() || null,
           owner_name: ownerName,
           email,
           password,
           city: orgCity,
           contact_phone: orgPhone || null,
         })
-        setInfo(
-          `Registered "${res.organisation.name}" (Code: ${res.organisation.org_code}). Status: PENDING_APPROVAL. Sign in to track approval status once ready.`
-        )
-        setOrgMode('login')
+        onAuthenticated(res)
       }
     } catch (err) {
       setError(err.message)
@@ -223,33 +202,31 @@ export default function AuthExperience({ onAuthenticated, initialTab = 'organisa
           activeTab === 'couple'
             ? await loginCouple(destination.trim(), memberPassword)
             : await loginGuest(destination.trim(), memberPassword)
+      } else if (activeTab === 'couple') {
+        const cleanCode = accessCode.trim()
+        res = await registerCouple({
+          role: coupleRole,
+          full_name: fullName.trim(),
+          email: destination.trim(),
+          password: memberPassword,
+          wedding_title: coupleWeddingTitle.trim() || null,
+          couple_names: coupleWeddingTitle.trim() || null,
+          access_code: cleanCode || null,
+        })
       } else {
         const cleanCode = accessCode.trim()
         const resolvedInvite = invitePreview || (await validateInvitationCode(cleanCode))
-        if (activeTab === 'couple' && !['bride', 'groom'].includes(resolvedInvite.invite_type)) {
-          throw new Error('This access code is for a guest. Please use the Relative / Guest portal.')
-        }
-        if (activeTab === 'guest' && resolvedInvite.invite_type !== 'guest') {
+        if (resolvedInvite.invite_type !== 'guest') {
           throw new Error('This access code is for a Bride or Groom. Please use the Bride / Groom portal.')
         }
         setInvitePreview(resolvedInvite)
-        if (activeTab === 'couple') {
-          res = await onboardCouple({
-            access_code: cleanCode,
-            destination: destination.trim(),
-            channel,
-            password: memberPassword,
-            full_name: fullName.trim() || null,
-          })
-        } else {
-          res = await onboardGuest({
-            access_code: cleanCode,
-            destination: destination.trim(),
-            channel,
-            password: memberPassword,
-            full_name: fullName.trim() || null,
-          })
-        }
+        res = await onboardGuest({
+          access_code: cleanCode,
+          destination: destination.trim(),
+          channel,
+          password: memberPassword,
+          full_name: fullName.trim() || null,
+        })
       }
       onAuthenticated(res)
     } catch (err) {
@@ -379,7 +356,7 @@ export default function AuthExperience({ onAuthenticated, initialTab = 'organisa
             </div>
           )}
 
-          {/* INLINE PASSWORD RESET PANEL (inside Organisation, Employee, or Admin login) */}
+          {/* INLINE PASSWORD RESET PANEL (inside Organisation or Employee login) */}
           {showReset ? (
             <div className="space-y-4">
               {!isEmployeeReset && (
@@ -491,92 +468,93 @@ export default function AuthExperience({ onAuthenticated, initialTab = 'organisa
               {activeTab === 'organisation' && (
                 <div className="space-y-4">
                   <div className="inline-flex rounded-xl border border-[#dfbda7] bg-[#f7e7da]/70 p-1 text-xs w-full max-w-sm">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setOrgMode('login')
-                        setError(null)
-                      }}
-                      className={`flex-1 rounded-lg py-1.5 font-semibold cursor-pointer ${
-                        orgMode === 'login'
-                          ? 'bg-gradient-to-r from-[#9f1d45] to-[#c23b5a] text-[#fff8f0]'
-                          : 'text-[#6c4134]'
-                      }`}
-                    >
-                      Organisation Sign In
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setOrgMode('register')
-                        setError(null)
-                      }}
-                      className={`flex-1 rounded-lg py-1.5 font-semibold cursor-pointer ${
-                        orgMode === 'register'
-                          ? 'bg-gradient-to-r from-[#9f1d45] to-[#c23b5a] text-[#fff8f0]'
-                          : 'text-[#6c4134]'
-                      }`}
-                    >
-                      Register Organisation
-                    </button>
-                  </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOrgMode('login')
+                          setError(null)
+                        }}
+                        className={`flex-1 rounded-lg py-1.5 font-semibold cursor-pointer ${
+                          orgMode === 'login'
+                            ? 'bg-gradient-to-r from-[#9f1d45] to-[#c23b5a] text-[#fff8f0]'
+                            : 'text-[#6c4134]'
+                        }`}
+                      >
+                        Sign In
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOrgMode('register')
+                          setError(null)
+                        }}
+                        className={`flex-1 rounded-lg py-1.5 font-semibold cursor-pointer ${
+                          orgMode === 'register'
+                            ? 'bg-gradient-to-r from-[#9f1d45] to-[#c23b5a] text-[#fff8f0]'
+                            : 'text-[#6c4134]'
+                        }`}
+                      >
+                        Sign Up
+                      </button>
+                    </div>
 
-                  <form onSubmit={handleOrgSubmit} className="space-y-3.5">
-                    {orgMode === 'register' && (
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        <label className="block text-xs">
-                          <span className="font-semibold text-[#5a2b20]">Organisation Name</span>
-                          <input
-                            required
-                            value={orgName}
-                            onChange={(e) => setOrgName(e.target.value)}
-                            placeholder="Royal Bandhan Events"
-                            className="mt-1 w-full rounded-xl border border-[#dfbda7] bg-white px-3 py-2 text-xs"
-                          />
-                        </label>
-                        <label className="block text-xs">
-                          <span className="font-semibold text-[#5a2b20]">
-                            Unique Org Code (2–8 chars, e.g. RBE)
-                          </span>
-                          <input
-                            required
-                            value={orgCode}
-                            onChange={(e) => setOrgCode(e.target.value.toUpperCase())}
-                            placeholder="RBE"
-                            maxLength={8}
-                            className="mt-1 w-full rounded-xl border border-[#dfbda7] bg-white px-3 py-2 text-xs uppercase"
-                          />
-                        </label>
-                        <label className="block text-xs">
-                          <span className="font-semibold text-[#5a2b20]">Owner / Primary Admin Name</span>
-                          <input
-                            required
-                            value={ownerName}
-                            onChange={(e) => setOwnerName(e.target.value)}
-                            placeholder="Meera Rathore"
-                            className="mt-1 w-full rounded-xl border border-[#dfbda7] bg-white px-3 py-2 text-xs"
-                          />
-                        </label>
-                        <label className="block text-xs">
-                          <span className="font-semibold text-[#5a2b20]">City</span>
-                          <input
-                            value={orgCity}
-                            onChange={(e) => setOrgCity(e.target.value)}
-                            placeholder="Jaipur"
-                            className="mt-1 w-full rounded-xl border border-[#dfbda7] bg-white px-3 py-2 text-xs"
-                          />
-                        </label>
-                        <label className="block text-xs sm:col-span-2">
-                          <span className="font-semibold text-[#5a2b20]">Contact Phone (Optional)</span>
-                          <input
-                            value={orgPhone}
-                            onChange={(e) => setOrgPhone(e.target.value)}
-                            placeholder="+919876543210"
-                            className="mt-1 w-full rounded-xl border border-[#dfbda7] bg-white px-3 py-2 text-xs"
-                          />
-                        </label>
-                      </div>
-                    )}
+                    <form onSubmit={handleOrgSubmit} className="space-y-3.5">
+                      {orgMode === 'register' && (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <label className="block text-xs">
+                            <span className="font-semibold text-[#5a2b20]">Organisation Name</span>
+                            <input
+                              required
+                              value={orgName}
+                              onChange={(e) => setOrgName(e.target.value)}
+                              placeholder="Royal Bandhan Events"
+                              className="mt-1 w-full rounded-xl border border-[#dfbda7] bg-white px-3 py-2 text-xs"
+                            />
+                          </label>
+                          <label className="block text-xs">
+                            <span className="font-semibold text-[#5a2b20]">
+                              Your Name
+                            </span>
+                            <input
+                              required
+                              value={ownerName}
+                              onChange={(e) => setOwnerName(e.target.value)}
+                              placeholder="Meera Rathore"
+                              className="mt-1 w-full rounded-xl border border-[#dfbda7] bg-white px-3 py-2 text-xs"
+                            />
+                          </label>
+                          <label className="block text-xs">
+                            <span className="font-semibold text-[#5a2b20]">City</span>
+                            <input
+                              value={orgCity}
+                              onChange={(e) => setOrgCity(e.target.value)}
+                              placeholder="Jaipur"
+                              className="mt-1 w-full rounded-xl border border-[#dfbda7] bg-white px-3 py-2 text-xs"
+                            />
+                          </label>
+                          <label className="block text-xs">
+                            <span className="font-semibold text-[#5a2b20]">
+                              Org Code (Optional · auto-generated)
+                            </span>
+                            <input
+                              value={orgCode}
+                              onChange={(e) => setOrgCode(e.target.value.toUpperCase())}
+                              placeholder="Leave blank to auto-generate"
+                              maxLength={8}
+                              className="mt-1 w-full rounded-xl border border-[#dfbda7] bg-white px-3 py-2 text-xs uppercase"
+                            />
+                          </label>
+                          <label className="block text-xs sm:col-span-2">
+                            <span className="font-semibold text-[#5a2b20]">Contact Phone (Optional)</span>
+                            <input
+                              value={orgPhone}
+                              onChange={(e) => setOrgPhone(e.target.value)}
+                              placeholder="+919876543210"
+                              className="mt-1 w-full rounded-xl border border-[#dfbda7] bg-white px-3 py-2 text-xs"
+                            />
+                          </label>
+                        </div>
+                      )}
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <label className="block text-xs">
@@ -603,7 +581,8 @@ export default function AuthExperience({ onAuthenticated, initialTab = 'organisa
                           required
                           value={password}
                           onChange={(e) => setPassword(e.target.value)}
-                          placeholder={orgMode === 'login' ? '12345' : 'Min 8 chars, upper, lower & digit'}
+                          placeholder={orgMode === 'login' ? '12345' : 'Create password (min 5 chars)'}
+                          minLength={orgMode === 'register' ? 5 : 1}
                           className="mt-1 w-full rounded-xl border border-[#dfbda7] bg-white px-3 py-2 text-xs"
                         />
                       </label>
@@ -628,12 +607,6 @@ export default function AuthExperience({ onAuthenticated, initialTab = 'organisa
                       </div>
                     )}
 
-                    {orgMode === 'register' && (
-                      <p className="text-[11px] text-[#7c5647]">
-                        New organisations begin in <strong>PENDING_APPROVAL</strong> status until approved by a Shunya Admin.
-                      </p>
-                    )}
-
                     <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
                       <button
                         type="submit"
@@ -643,8 +616,8 @@ export default function AuthExperience({ onAuthenticated, initialTab = 'organisa
                         {loading
                           ? 'Please wait...'
                           : orgMode === 'login'
-                            ? 'Sign In to Organisation'
-                            : 'Submit Organisation Registration'}
+                            ? 'Sign In'
+                            : 'Create Organisation Account'}
                       </button>
                       {orgMode === 'login' && (
                         <button
@@ -733,7 +706,7 @@ export default function AuthExperience({ onAuthenticated, initialTab = 'organisa
                 </form>
               )}
 
-              {/* 3 & 4. BRIDE/GROOM AND GUEST SIGN IN + INVITATION ONBOARDING (NO OTP) */}
+              {/* 3 & 4. BRIDE/GROOM (SIGN IN & SIGN UP) AND GUEST (SIGN IN / ACCESS CODE) */}
               {(activeTab === 'couple' || activeTab === 'guest') && (
                 <div className="space-y-4">
                   <div className="inline-flex rounded-xl border border-[#dfbda7] bg-[#f7e7da]/70 p-1 text-xs w-full max-w-md">
@@ -751,7 +724,7 @@ export default function AuthExperience({ onAuthenticated, initialTab = 'organisa
                           : 'text-[#6c4134]'
                       }`}
                     >
-                      {activeTab === 'couple' ? 'Bride / Groom Sign In' : 'Relative / Guest Sign In'}
+                      {activeTab === 'couple' ? 'Sign In' : 'Relative / Guest Sign In'}
                     </button>
                     <button
                       type="button"
@@ -767,44 +740,28 @@ export default function AuthExperience({ onAuthenticated, initialTab = 'organisa
                           : 'text-[#6c4134]'
                       }`}
                     >
-                      {activeTab === 'couple' ? 'Accept Bride/Groom Invite' : 'Join with Access Code'}
+                      {activeTab === 'couple' ? 'Sign Up' : 'Join with Access Code'}
                     </button>
                   </div>
 
-                  {memberFlowMode === 'onboard' && (
+                  {memberFlowMode === 'onboard' && activeTab === 'guest' && (
                     <div className="rounded-xl border border-[#e6cab6] bg-[#fffaf4] p-4 space-y-3">
                       <div className="flex flex-wrap items-end gap-2">
                         <label className="flex-1 min-w-[200px] block text-xs">
                           <span className="font-semibold text-[#5a2b20]">
-                            {activeTab === 'couple'
-                              ? 'Individual Bride / Groom Invitation Code'
-                              : 'Individual Guest Wedding Access Code'}
+                            Individual Guest Wedding Access Code
                           </span>
                           <input
-                            list={
-                              IS_DEV
-                                ? activeTab === 'couple'
-                                  ? 'dev-couple-codes'
-                                  : 'dev-guest-codes'
-                                : undefined
-                            }
+                            list={IS_DEV ? 'dev-guest-codes' : undefined}
                             value={accessCode}
                             onChange={(e) => {
                               setAccessCode(e.target.value.toUpperCase())
                               setInvitePreview(null)
                             }}
-                            placeholder={
-                              activeTab === 'couple' ? 'RBEBR-TEST-0001' : 'RBEGU-TEST-0001'
-                            }
+                            placeholder="RBEGU-TEST-0001"
                             className="mt-1 w-full rounded-xl border border-[#dfbda7] bg-white px-3 py-2 text-xs font-mono uppercase"
                           />
-                          {IS_DEV && activeTab === 'couple' && (
-                            <datalist id="dev-couple-codes">
-                              <option value="RBEBR-TEST-0001">Diya Kapoor (Bride · +919800004444)</option>
-                              <option value="RBEGR-TEST-0001">Kabir Malhotra (Groom · +919800005555)</option>
-                            </datalist>
-                          )}
-                          {IS_DEV && activeTab === 'guest' && (
+                          {IS_DEV && (
                             <datalist id="dev-guest-codes">
                               <option value="RBEGU-TEST-0001">Rajesh Uncle (Guest · +919800003333)</option>
                             </datalist>
@@ -831,127 +788,195 @@ export default function AuthExperience({ onAuthenticated, initialTab = 'organisa
                   )}
 
                   <form onSubmit={handleMemberSubmit} className="space-y-3">
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                      {memberFlowMode === 'onboard' && (
-                        <label className="block text-xs">
-                          <span className="font-semibold text-[#5a2b20]">Invited Contact Type</span>
-                          <select
-                            value={channel}
-                            onChange={(e) => setChannel(e.target.value)}
-                            className="mt-1 w-full rounded-xl border border-[#dfbda7] bg-white px-3 py-2 text-xs"
-                          >
-                            <option value="sms">Phone Number</option>
-                            <option value="email">Email Address</option>
-                          </select>
-                        </label>
-                      )}
-                      <label className={`block text-xs ${memberFlowMode === 'onboard' ? 'sm:col-span-2' : 'sm:col-span-2'}`}>
-                        <span className="font-semibold text-[#5a2b20] inline-flex items-center gap-1">
-                          {channel === 'sms' ? <Phone className="h-3 w-3" /> : <Mail className="h-3 w-3" />}
-                          {memberFlowMode === 'login'
-                            ? 'Email Address or Phone Number'
-                            : channel === 'sms'
-                              ? 'Invited Phone Number'
-                              : 'Invited Email Address'}
-                        </span>
-                        <input
-                          required
-                          list={
-                            IS_DEV
-                              ? activeTab === 'couple'
-                                ? 'dev-couple-contacts'
-                                : 'dev-guest-contacts'
-                              : undefined
-                          }
-                          value={destination}
-                          onChange={(e) => setDestination(e.target.value)}
-                          placeholder={
-                            memberFlowMode === 'login'
-                              ? activeTab === 'couple'
-                                ? 'bride@shunya.test or +919800001111'
-                                : 'guest@shunya.test or +919800003333'
-                              : channel === 'sms'
-                                ? '+919800004444'
-                                : 'diya@shunya.test'
-                          }
-                          className="mt-1 w-full rounded-xl border border-[#dfbda7] bg-white px-3 py-2 text-xs"
-                        />
-                        {IS_DEV && activeTab === 'couple' && (
-                          <datalist id="dev-couple-contacts">
-                            <option value="bride@shunya.test">Ananya (Returning Bride · pw: 12345)</option>
-                            <option value="+919800001111">Ananya (Phone · pw: 12345)</option>
-                            <option value="groom@shunya.test">Vikram (Returning Groom · pw: 12345)</option>
-                            <option value="+919800004444">Diya (Invite RBEBR-TEST-0001)</option>
-                          </datalist>
-                        )}
-                        {IS_DEV && activeTab === 'guest' && (
-                          <datalist id="dev-guest-contacts">
-                            <option value="guest@shunya.test">Rajesh Uncle (Guest · pw: 12345)</option>
-                            <option value="+919800003333">Rajesh Uncle (Phone · pw: 12345)</option>
-                          </datalist>
-                        )}
-                      </label>
+                    {activeTab === 'couple' && memberFlowMode === 'onboard' ? (
+                      <div className="space-y-3">
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                          <label className="block text-xs">
+                            <span className="font-semibold text-[#5a2b20]">I am the</span>
+                            <select
+                              value={coupleRole}
+                              onChange={(e) => setCoupleRole(e.target.value)}
+                              className="mt-1 w-full rounded-xl border border-[#dfbda7] bg-white px-3 py-2 text-xs"
+                            >
+                              <option value="bride">Bride</option>
+                              <option value="groom">Groom</option>
+                            </select>
+                          </label>
+                          <label className="block text-xs sm:col-span-2">
+                            <span className="font-semibold text-[#5a2b20]">Full Name</span>
+                            <input
+                              required
+                              value={fullName}
+                              onChange={(e) => setFullName(e.target.value)}
+                              placeholder="Ananya Verma"
+                              className="mt-1 w-full rounded-xl border border-[#dfbda7] bg-white px-3 py-2 text-xs"
+                            />
+                          </label>
+                        </div>
 
-                      <label className={`block text-xs ${memberFlowMode === 'onboard' ? 'sm:col-span-3' : 'sm:col-span-1'}`}>
-                        <span className="font-semibold text-[#5a2b20]">
-                          {memberFlowMode === 'login' ? 'Password' : 'Create Account Password (min 5 chars)'}
-                        </span>
-                        <input
-                          type="password"
-                          required
-                          minLength={memberFlowMode === 'onboard' ? 5 : 1}
-                          value={memberPassword}
-                          onChange={(e) => setMemberPassword(e.target.value)}
-                          placeholder={memberFlowMode === 'login' ? '12345' : 'Set a strong password'}
-                          className="mt-1 w-full rounded-xl border border-[#dfbda7] bg-white px-3 py-2 text-xs"
-                        />
-                      </label>
-                    </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <label className="block text-xs">
+                            <span className="font-semibold text-[#5a2b20] inline-flex items-center gap-1">
+                              <Mail className="h-3 w-3" /> Email Address
+                            </span>
+                            <input
+                              type="email"
+                              required
+                              value={destination}
+                              onChange={(e) => setDestination(e.target.value)}
+                              placeholder="ananya@example.com"
+                              className="mt-1 w-full rounded-xl border border-[#dfbda7] bg-white px-3 py-2 text-xs"
+                            />
+                          </label>
+                          <label className="block text-xs">
+                            <span className="font-semibold text-[#5a2b20]">Password (min 5 chars)</span>
+                            <input
+                              type="password"
+                              required
+                              minLength={5}
+                              value={memberPassword}
+                              onChange={(e) => setMemberPassword(e.target.value)}
+                              placeholder="Create your password"
+                              className="mt-1 w-full rounded-xl border border-[#dfbda7] bg-white px-3 py-2 text-xs"
+                            />
+                          </label>
+                        </div>
 
-                    {memberFlowMode === 'onboard' && (
-                      <label className="block text-xs">
-                        <span className="font-semibold text-[#5a2b20]">Your Display Name (Optional)</span>
-                        <input
-                          value={fullName}
-                          onChange={(e) => setFullName(e.target.value)}
-                          placeholder="Leave blank to use invited name"
-                          className="mt-1 w-full rounded-xl border border-[#dfbda7] bg-white px-3 py-2 text-xs"
-                        />
-                      </label>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <label className="block text-xs">
+                            <span className="font-semibold text-[#5a2b20]">Wedding Title (Optional)</span>
+                            <input
+                              value={coupleWeddingTitle}
+                              onChange={(e) => setCoupleWeddingTitle(e.target.value)}
+                              placeholder="Ananya & Vikram Wedding"
+                              className="mt-1 w-full rounded-xl border border-[#dfbda7] bg-white px-3 py-2 text-xs"
+                            />
+                          </label>
+                          <label className="block text-xs">
+                            <span className="font-semibold text-[#5a2b20]">
+                              Organiser Invite Code (Optional)
+                            </span>
+                            <input
+                              value={accessCode}
+                              onChange={(e) => setAccessCode(e.target.value.toUpperCase())}
+                              placeholder="Leave blank for new wedding"
+                              className="mt-1 w-full rounded-xl border border-[#dfbda7] bg-white px-3 py-2 text-xs font-mono uppercase"
+                            />
+                          </label>
+                        </div>
+                      </div>
+                    ) : (
+                      <>
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                          {memberFlowMode === 'onboard' && (
+                            <label className="block text-xs">
+                              <span className="font-semibold text-[#5a2b20]">Invited Contact Type</span>
+                              <select
+                                value={channel}
+                                onChange={(e) => setChannel(e.target.value)}
+                                className="mt-1 w-full rounded-xl border border-[#dfbda7] bg-white px-3 py-2 text-xs"
+                              >
+                                <option value="sms">Phone Number</option>
+                                <option value="email">Email Address</option>
+                              </select>
+                            </label>
+                          )}
+                          <label className="block text-xs sm:col-span-2">
+                            <span className="font-semibold text-[#5a2b20] inline-flex items-center gap-1">
+                              {channel === 'sms' && memberFlowMode === 'onboard' ? (
+                                <Phone className="h-3 w-3" />
+                              ) : (
+                                <Mail className="h-3 w-3" />
+                              )}
+                              {memberFlowMode === 'login'
+                                ? 'Email Address or Phone Number'
+                                : channel === 'sms'
+                                  ? 'Invited Phone Number'
+                                  : 'Invited Email Address'}
+                            </span>
+                            <input
+                              required
+                              list={
+                                IS_DEV
+                                  ? activeTab === 'couple'
+                                    ? 'dev-couple-contacts'
+                                    : 'dev-guest-contacts'
+                                  : undefined
+                              }
+                              value={destination}
+                              onChange={(e) => setDestination(e.target.value)}
+                              placeholder={
+                                memberFlowMode === 'login'
+                                  ? activeTab === 'couple'
+                                    ? 'bride@shunya.test or +919800001111'
+                                    : 'guest@shunya.test or +919800003333'
+                                  : channel === 'sms'
+                                    ? '+919800003333'
+                                    : 'guest@shunya.test'
+                              }
+                              className="mt-1 w-full rounded-xl border border-[#dfbda7] bg-white px-3 py-2 text-xs"
+                            />
+                            {IS_DEV && activeTab === 'couple' && (
+                              <datalist id="dev-couple-contacts">
+                                <option value="bride@shunya.test">Ananya (Returning Bride · pw: 12345)</option>
+                                <option value="+919800001111">Ananya (Phone · pw: 12345)</option>
+                                <option value="groom@shunya.test">Vikram (Returning Groom · pw: 12345)</option>
+                              </datalist>
+                            )}
+                            {IS_DEV && activeTab === 'guest' && (
+                              <datalist id="dev-guest-contacts">
+                                <option value="guest@shunya.test">Rajesh Uncle (Guest · pw: 12345)</option>
+                                <option value="+919800003333">Rajesh Uncle (Phone · pw: 12345)</option>
+                              </datalist>
+                            )}
+                          </label>
+
+                          <label className={`block text-xs ${memberFlowMode === 'onboard' ? 'sm:col-span-3' : 'sm:col-span-1'}`}>
+                            <span className="font-semibold text-[#5a2b20]">
+                              {memberFlowMode === 'login' ? 'Password' : 'Create Account Password (min 5 chars)'}
+                            </span>
+                            <input
+                              type="password"
+                              required
+                              minLength={memberFlowMode === 'onboard' ? 5 : 1}
+                              value={memberPassword}
+                              onChange={(e) => setMemberPassword(e.target.value)}
+                              placeholder={memberFlowMode === 'login' ? '12345' : 'Set a strong password'}
+                              className="mt-1 w-full rounded-xl border border-[#dfbda7] bg-white px-3 py-2 text-xs"
+                            />
+                          </label>
+                        </div>
+
+                        {memberFlowMode === 'onboard' && (
+                          <label className="block text-xs">
+                            <span className="font-semibold text-[#5a2b20]">Your Display Name (Optional)</span>
+                            <input
+                              value={fullName}
+                              onChange={(e) => setFullName(e.target.value)}
+                              placeholder="Leave blank to use invited name"
+                              className="mt-1 w-full rounded-xl border border-[#dfbda7] bg-white px-3 py-2 text-xs"
+                            />
+                          </label>
+                        )}
+                      </>
                     )}
 
-                    {IS_DEV && (
+                    {IS_DEV && (activeTab === 'guest' || memberFlowMode === 'login') && (
                       <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#e6cab6] bg-[#fffaf4] px-3 py-2 text-[11px] text-[#7c5647]">
                         {activeTab === 'couple' ? (
                           <>
                             <span>
-                              {memberFlowMode === 'login' ? (
-                                <>
-                                  Test Bride: <code className="font-mono font-bold text-[#7a1837]">bride@shunya.test</code> /{' '}
-                                  <code className="font-mono font-bold text-[#7a1837]">+919800001111</code> · Password:{' '}
-                                  <code className="font-mono font-bold text-[#7a1837]">12345</code>
-                                </>
-                              ) : (
-                                <>
-                                  Test Invite: <code className="font-mono font-bold text-[#7a1837]">RBEBR-TEST-0001</code> · Phone:{' '}
-                                  <code className="font-mono font-bold text-[#7a1837]">+919800004444</code>
-                                </>
-                              )}
+                              Test Bride: <code className="font-mono font-bold text-[#7a1837]">bride@shunya.test</code> /{' '}
+                              <code className="font-mono font-bold text-[#7a1837]">+919800001111</code> · Password:{' '}
+                              <code className="font-mono font-bold text-[#7a1837]">12345</code>
                             </span>
                             <button
                               type="button"
                               onClick={() => {
-                                setChannel('sms')
                                 setInfo(null)
                                 setError(null)
-                                if (memberFlowMode === 'login') {
-                                  setDestination('bride@shunya.test')
-                                  setMemberPassword('12345')
-                                } else {
-                                  setAccessCode('RBEBR-TEST-0001')
-                                  setDestination('+919800004444')
-                                  setMemberPassword('12345')
-                                }
+                                setDestination('bride@shunya.test')
+                                setMemberPassword('12345')
                               }}
                               className="font-bold text-[#9f1d45] hover:underline cursor-pointer"
                             >
@@ -1000,93 +1025,27 @@ export default function AuthExperience({ onAuthenticated, initialTab = 'organisa
 
                     <button
                       type="submit"
-                      disabled={loading || !destination.trim() || !memberPassword || (memberFlowMode === 'onboard' && !accessCode.trim())}
+                      disabled={
+                        loading ||
+                        !destination.trim() ||
+                        !memberPassword ||
+                        (memberFlowMode === 'onboard' && activeTab === 'couple' && !fullName.trim()) ||
+                        (memberFlowMode === 'onboard' && activeTab === 'guest' && !accessCode.trim())
+                      }
                       className="rounded-xl bg-gradient-to-r from-[#9f1d45] to-[#c23b5a] px-5 py-2.5 text-xs font-bold text-[#fff8f0] shadow-xs disabled:opacity-60 cursor-pointer"
                     >
                       {loading
-                        ? 'Signing in...'
+                        ? 'Please wait...'
                         : memberFlowMode === 'login'
                           ? activeTab === 'couple'
-                            ? 'Bride / Groom Sign In'
+                            ? 'Sign In'
                             : 'Relative / Guest Sign In'
-                          : 'Verify Access Code & Join Wedding'}
+                          : activeTab === 'couple'
+                            ? 'Create Bride / Groom Account'
+                            : 'Verify Access Code & Join Wedding'}
                     </button>
                   </form>
                 </div>
-              )}
-
-              {/* 5. ADMIN LOGIN */}
-              {activeTab === 'admin' && (
-                <form onSubmit={handleAdminSubmit} className="space-y-4">
-                  <p className="text-xs text-[#7c5647] bg-[#fffaf4] border border-[#e6cab6] rounded-xl p-3">
-                    Platform Admin accounts are provisioned via secure server configuration. Public
-                    admin registration is disabled.
-                  </p>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <label className="block text-xs">
-                      <span className="font-semibold text-[#5a2b20]">Admin Email</span>
-                      <input
-                        type="email"
-                        required
-                        list={IS_DEV ? 'dev-admin-emails' : undefined}
-                        value={email}
-                        onChange={(e) => setEmail(e.target.value)}
-                        placeholder="admin@shunya.test"
-                        className="mt-1 w-full rounded-xl border border-[#dfbda7] bg-white px-3 py-2 text-xs"
-                      />
-                      {IS_DEV && (
-                        <datalist id="dev-admin-emails">
-                          <option value="admin@shunya.test">Shunya Test Admin (pw: 12345)</option>
-                        </datalist>
-                      )}
-                    </label>
-                    <label className="block text-xs">
-                      <span className="font-semibold text-[#5a2b20]">Password</span>
-                      <input
-                        type="password"
-                        required
-                        value={password}
-                        onChange={(e) => setPassword(e.target.value)}
-                        placeholder="12345"
-                        className="mt-1 w-full rounded-xl border border-[#dfbda7] bg-white px-3 py-2 text-xs"
-                      />
-                    </label>
-                  </div>
-                  {IS_DEV && (
-                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#e6cab6] bg-[#fffaf4] px-3 py-2 text-[11px] text-[#7c5647]">
-                      <span>
-                        Test Admin ID: <code className="font-mono font-bold text-[#7a1837]">admin@shunya.test</code> · Password:{' '}
-                        <code className="font-mono font-bold text-[#7a1837]">12345</code>
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setEmail('admin@shunya.test')
-                          setPassword('12345')
-                        }}
-                        className="font-bold text-[#1f2a68] hover:underline cursor-pointer"
-                      >
-                        Use Test ID
-                      </button>
-                    </div>
-                  )}
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <button
-                      type="submit"
-                      disabled={loading}
-                      className="rounded-xl bg-gradient-to-r from-[#1f2a68] to-[#5b21b6] px-5 py-2.5 text-xs font-bold text-[#fff8f0] shadow-xs disabled:opacity-60 cursor-pointer"
-                    >
-                      {loading ? 'Signing in...' : 'Admin Sign In'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => openInlineReset('request')}
-                      className="text-xs font-semibold text-[#1f2a68] hover:underline cursor-pointer"
-                    >
-                      Forgot / Reset password?
-                    </button>
-                  </div>
-                </form>
               )}
             </>
           )}

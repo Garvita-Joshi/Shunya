@@ -24,7 +24,7 @@ from backend.models import AuthSession, Organisation, User, seed_roles_and_permi
 from backend.routers.auth_v1 import router as auth_v1_router
 from backend.services.auth_service import (
     create_employee_account,
-    provision_initial_admin,
+    register_organisation,
     utc_now,
 )
 
@@ -78,58 +78,56 @@ def test_argon2id_password_hashing_and_strength() -> None:
     assert verify_password("WrongPass123", hashed) is False
 
 
-def test_admin_provisioning_login_lockout_and_no_public_registration(c2_2_env) -> None:
+def test_admin_auth_removed_and_org_login_lockout_works(c2_2_env) -> None:
     client, session_factory = c2_2_env
-    with session_factory() as db:
-        admin = provision_initial_admin(
-            db,
-            email="root@shunya.test",
-            password="AdminStrong123",
-            full_name="Root Admin",
-        )
-        assert admin is not None
-        assert admin.password_hash is not None
-        assert admin.password_hash.startswith("$argon2id$")
-        # Idempotent second call returns same user
-        admin2 = provision_initial_admin(
-            db,
-            email="root@shunya.test",
-            password="AdminStrong123",
-        )
-        assert admin2 is not None and admin2.id == admin.id
-
-    # No public admin registration route exists
+    # Admin portal endpoints are completely removed
     assert client.post("/api/v1/auth/admin/register", json={}).status_code == 404
+    assert client.post("/api/v1/auth/admin/login", json={"email": "admin@shunya.test", "password": "12345"}).status_code == 404
+
+    reg = client.post(
+        "/api/v1/auth/organisation/register",
+        json={
+            "name": "Root Events Co",
+            "owner_name": "Meera Rathore",
+            "email": "meera@rootevents.test",
+            "password": "orgpass1",
+        },
+    )
+    assert reg.status_code == 201
+    reg_body = reg.json()
+    assert reg_body["organisation"]["approval_status"] == "APPROVED"
+    assert reg_body["access_token"]
+    assert "shunya_refresh_token" in reg.cookies
 
     # Failed login attempts lock account after MAX_FAILED_LOGINS=3
     for _ in range(3):
         r = client.post(
-            "/api/v1/auth/admin/login",
-            json={"email": "root@shunya.test", "password": "WrongPassword9"},
+            "/api/v1/auth/organisation/login",
+            json={"email": "meera@rootevents.test", "password": "WrongPassword9"},
         )
         assert r.status_code == 401
 
     locked = client.post(
-        "/api/v1/auth/admin/login",
-        json={"email": "root@shunya.test", "password": "AdminStrong123"},
+        "/api/v1/auth/organisation/login",
+        json={"email": "meera@rootevents.test", "password": "orgpass1"},
     )
     assert locked.status_code == 429
 
     # Clear lock in DB and verify valid login sets HttpOnly refresh cookie + Bearer JWT
     with session_factory() as db:
-        u = db.scalar(select(User).where(User.email == "root@shunya.test"))
+        u = db.scalar(select(User).where(User.email == "meera@rootevents.test"))
         assert u is not None
         u.locked_until = None
         u.failed_login_attempts = 0
         db.commit()
 
     ok = client.post(
-        "/api/v1/auth/admin/login",
-        json={"email": "root@shunya.test", "password": "AdminStrong123"},
+        "/api/v1/auth/organisation/login",
+        json={"email": "meera@rootevents.test", "password": "orgpass1"},
     )
     assert ok.status_code == 200
     body = ok.json()
-    assert body["user"]["role"] == "admin"
+    assert body["user"]["role"] == "organisation"
     assert "password_hash" not in body["user"]
     assert "shunya_refresh_token" in ok.cookies
 
@@ -138,10 +136,10 @@ def test_admin_provisioning_login_lockout_and_no_public_registration(c2_2_env) -
         headers={"Authorization": f"Bearer {body['access_token']}"},
     )
     assert me.status_code == 200
-    assert me.json()["user"]["email"] == "root@shunya.test"
+    assert me.json()["user"]["email"] == "meera@rootevents.test"
 
 
-def test_organisation_registration_pending_status_and_employee_id_login(c2_2_env) -> None:
+def test_organisation_instant_signup_and_employee_id_login(c2_2_env) -> None:
     client, session_factory = c2_2_env
 
     reg = client.post(
@@ -158,7 +156,7 @@ def test_organisation_registration_pending_status_and_employee_id_login(c2_2_env
     assert reg.status_code == 201
     org_data = reg.json()["organisation"]
     assert org_data["org_code"] == "RBE"
-    assert org_data["approval_status"] == "PENDING_APPROVAL"
+    assert org_data["approval_status"] == "APPROVED"
 
     # Duplicate org_code rejected
     dup = client.post(
@@ -173,33 +171,18 @@ def test_organisation_registration_pending_status_and_employee_id_login(c2_2_env
     )
     assert dup.status_code == 409
 
-    # Pending org can log in to view its PENDING_APPROVAL status, but cannot create employees yet
+    # Registered org logs in immediately with APPROVED status and can create employees
     login = client.post(
         "/api/v1/auth/organisation/login",
         json={"email": "meera@royalbandhan.test", "password": "OrgPassword123"},
     )
     assert login.status_code == 200
-    assert login.json()["approval_status"] == "PENDING_APPROVAL"
+    assert login.json()["approval_status"] == "APPROVED"
 
     with session_factory() as db:
         owner = db.scalar(select(User).where(User.email == "meera@royalbandhan.test"))
         org = db.scalar(select(Organisation).where(Organisation.org_code == "RBE"))
         assert owner is not None and org is not None
-
-        with pytest.raises(Exception) as exc_info:
-            create_employee_account(
-                db,
-                organisation_id=org.id,
-                creator_user=owner,
-                full_name="Aarav Sharma",
-                email="aarav@rbe.test",
-                password="EmpPassword123",
-            )
-        assert "APPROVED" in str(exc_info.value)
-
-        # Approve org, then create two employees -> RBE-0001 and RBE-0002
-        org.approval_status = "APPROVED"
-        db.commit()
 
         emp1_user, emp1_prof = create_employee_account(
             db,
@@ -287,18 +270,30 @@ def test_member_password_login_lockout_and_no_otp_routes(c2_2_env) -> None:
     assert ok_phone.status_code == 200
 
 
-def test_refresh_rotation_reuse_detection_and_logout(c2_2_env) -> None:
+def test_couple_direct_signup_and_login_and_refresh_rotation(c2_2_env) -> None:
     client, session_factory = c2_2_env
-    with session_factory() as db:
-        provision_initial_admin(
-            db,
-            email="sess@shunya.test",
-            password="SessionPass123",
-        )
+
+    # Bride / Groom direct sign up with name, email, and password
+    reg = client.post(
+        "/api/v1/auth/couple/register",
+        json={
+            "role": "bride",
+            "full_name": "Tara Singhania",
+            "email": "tara@couple.test",
+            "password": "couplepass",
+            "wedding_title": "Tara & Rohan Udaipur",
+        },
+    )
+    assert reg.status_code == 201
+    reg_body = reg.json()
+    assert reg_body["user"]["role"] == "bride"
+    assert reg_body["user"]["full_name"] == "Tara Singhania"
+    assert reg_body["wedding_id"] is not None
+    assert "shunya_refresh_token" in reg.cookies
 
     login = client.post(
-        "/api/v1/auth/admin/login",
-        json={"email": "sess@shunya.test", "password": "SessionPass123"},
+        "/api/v1/auth/couple/login",
+        json={"identifier": "tara@couple.test", "password": "couplepass"},
     )
     assert login.status_code == 200
     first_refresh = login.cookies["shunya_refresh_token"]
@@ -330,8 +325,8 @@ def test_refresh_rotation_reuse_detection_and_logout(c2_2_env) -> None:
 
     # Sign in again and test logout invalidates both refresh session and active access JWT
     login2 = client.post(
-        "/api/v1/auth/admin/login",
-        json={"email": "sess@shunya.test", "password": "SessionPass123"},
+        "/api/v1/auth/couple/login",
+        json={"identifier": "tara@couple.test", "password": "couplepass"},
     )
     assert login2.status_code == 200
     access2 = login2.json()["access_token"]

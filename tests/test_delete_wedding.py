@@ -17,7 +17,6 @@ if str(REPO_ROOT) not in sys.path:
 from backend.app import app  # noqa: E402
 from backend.core.config import ROOT_DIR  # noqa: E402
 from backend.core.database import build_engine, build_session_factory, get_db  # noqa: E402
-from backend.services.auth_service import provision_initial_admin  # noqa: E402
 from backend.services.otp_provider import InMemoryOTPProvider, set_otp_provider_override  # noqa: E402
 
 
@@ -52,9 +51,6 @@ def delete_wedding_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     app.dependency_overrides[get_db] = _override_db
     client = TestClient(app)
 
-    with session_factory() as db:
-        provision_initial_admin(db, email="admin@shunya.test", password="AdminStrong123")
-
     yield client, otp_spy
 
     app.dependency_overrides.pop(get_db, None)
@@ -69,13 +65,8 @@ def _h(tok: str) -> dict[str, str]:
 def test_delete_wedding_removes_related_records_and_enforces_rbac(delete_wedding_env) -> None:
     client, otp_spy = delete_wedding_env
 
-    admin_tok = client.post(
-        "/api/v1/auth/admin/login",
-        json={"email": "admin@shunya.test", "password": "AdminStrong123"},
-    ).json()["access_token"]
-
-    # Register & approve Org A and Org B
-    org_a_id = client.post(
+    # Register Org A and Org B directly -> both immediately APPROVED with access_token
+    org_a_tok = client.post(
         "/api/v1/auth/organisation/register",
         json={
             "name": "Pink City Planners",
@@ -85,8 +76,8 @@ def test_delete_wedding_removes_related_records_and_enforces_rbac(delete_wedding
             "password": "OrgPassword123",
             "city": "Jaipur",
         },
-    ).json()["organisation"]["id"]
-    org_b_id = client.post(
+    ).json()["access_token"]
+    org_b_tok = client.post(
         "/api/v1/auth/organisation/register",
         json={
             "name": "Udaipur Heritage Events",
@@ -96,25 +87,6 @@ def test_delete_wedding_removes_related_records_and_enforces_rbac(delete_wedding
             "password": "OrgPassword123",
             "city": "Udaipur",
         },
-    ).json()["organisation"]["id"]
-
-    for oid in (org_a_id, org_b_id):
-        assert (
-            client.post(
-                f"/api/v1/admin/organisations/{oid}/decision",
-                headers=_h(admin_tok),
-                json={"decision": "APPROVED"},
-            ).status_code
-            == 200
-        )
-
-    org_a_tok = client.post(
-        "/api/v1/auth/organisation/login",
-        json={"email": "meera@pcp.test", "password": "OrgPassword123"},
-    ).json()["access_token"]
-    org_b_tok = client.post(
-        "/api/v1/auth/organisation/login",
-        json={"email": "karan@uhe.test", "password": "OrgPassword123"},
     ).json()["access_token"]
 
     # Create wedding under Org A with functions, tasks, budget, invitations, guests, announcements

@@ -11,8 +11,6 @@ const AuthContext = createContext(null)
 
 export function defaultRouteForRole(role) {
   switch (role) {
-    case 'admin':
-      return '/dashboard/admin'
     case 'organisation':
       return '/dashboard/organisation'
     case 'employee':

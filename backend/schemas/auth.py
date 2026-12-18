@@ -7,19 +7,24 @@ from typing import Literal, Optional
 from pydantic import BaseModel, Field
 
 
-class AdminLoginRequest(BaseModel):
-    email: str = Field(..., min_length=3, max_length=255)
-    password: str = Field(..., min_length=1, max_length=128)
-
-
 class OrganisationRegisterRequest(BaseModel):
     name: str = Field(..., min_length=2, max_length=160)
-    org_code: str = Field(..., min_length=2, max_length=8)
+    org_code: Optional[str] = Field(default=None, max_length=12)
     owner_name: str = Field(..., min_length=2, max_length=160)
     email: str = Field(..., min_length=3, max_length=255)
-    password: str = Field(..., min_length=8, max_length=128)
+    password: str = Field(..., min_length=5, max_length=128)
     city: str = Field(default="Jaipur", max_length=100)
     contact_phone: Optional[str] = Field(default=None, max_length=32)
+
+
+class CoupleRegisterRequest(BaseModel):
+    role: Literal["bride", "groom"] = "bride"
+    full_name: str = Field(..., min_length=2, max_length=160)
+    email: str = Field(..., min_length=3, max_length=255)
+    password: str = Field(..., min_length=5, max_length=128)
+    wedding_title: Optional[str] = Field(default=None, max_length=180)
+    couple_names: Optional[str] = Field(default=None, max_length=180)
+    access_code: Optional[str] = Field(default=None, max_length=64)
 
 
 class OrganisationLoginRequest(BaseModel):

@@ -18,7 +18,6 @@ if str(REPO_ROOT) not in sys.path:
 from backend.app import app  # noqa: E402
 from backend.core.config import ROOT_DIR  # noqa: E402
 from backend.core.database import build_engine, build_session_factory, get_db  # noqa: E402
-from backend.services.auth_service import provision_initial_admin  # noqa: E402
 from backend.services.otp_provider import InMemoryOTPProvider, set_otp_provider_override  # noqa: E402
 from backend.services.redis_runtime import result_cache  # noqa: E402
 
@@ -54,9 +53,6 @@ def arch_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
 
     app.dependency_overrides[get_db] = _override_db
     client = TestClient(app)
-
-    with session_factory() as db:
-        provision_initial_admin(db, email="admin@shunya.test", password="AdminStrong123")
 
     yield client, otp_spy
 
@@ -198,12 +194,7 @@ def test_fault_tolerant_job_retry_and_dead_letter_queue(arch_env) -> None:
 def test_relative_pre_event_and_live_seating_participation(arch_env) -> None:
     client, otp_spy = arch_env
 
-    admin_tok = client.post(
-        "/api/v1/auth/admin/login",
-        json={"email": "admin@shunya.test", "password": "AdminStrong123"},
-    ).json()["access_token"]
-
-    org_id = client.post(
+    org_tok = client.post(
         "/api/v1/auth/organisation/register",
         json={
             "name": "Heritage Seating",
@@ -213,9 +204,7 @@ def test_relative_pre_event_and_live_seating_participation(arch_env) -> None:
             "password": "OrgPassword123",
             "city": "Jaipur",
         },
-    ).json()["organisation"]["id"]
-    assert client.post(f"/api/v1/admin/organisations/{org_id}/decision", headers=_h(admin_tok), json={"decision": "APPROVED"}).status_code == 200
-    org_tok = client.post("/api/v1/auth/organisation/login", json={"email": "meera@hse.test", "password": "OrgPassword123"}).json()["access_token"]
+    ).json()["access_token"]
 
     w_id = client.post(
         "/api/v1/org/weddings",

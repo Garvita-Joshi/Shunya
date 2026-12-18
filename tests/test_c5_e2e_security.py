@@ -18,7 +18,6 @@ if str(REPO_ROOT) not in sys.path:
 from backend.app import app
 from backend.core.config import ROOT_DIR
 from backend.core.database import build_engine, build_session_factory, get_db
-from backend.services.auth_service import provision_initial_admin
 from backend.services.otp_provider import InMemoryOTPProvider, set_otp_provider_override
 from backend.services.recovery_service import ResetDeliverySpy, set_reset_delivery_override
 
@@ -56,9 +55,6 @@ def e2e_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     app.dependency_overrides[get_db] = _override_db
     client = TestClient(app)
 
-    with session_factory() as db:
-        provision_initial_admin(db, email="superadmin@shunya.test", password="SuperAdmin123")
-
     yield client, otp_spy, reset_spy
 
     app.dependency_overrides.pop(get_db, None)
@@ -71,19 +67,19 @@ def _hdr(tok: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {tok}"}
 
 
-def test_complete_five_role_end_to_end_lifecycle_and_no_secret_leakage(e2e_env) -> None:
+def test_complete_multi_role_end_to_end_lifecycle_and_no_secret_leakage(e2e_env) -> None:
     client, otp_spy, _ = e2e_env
 
-    # 1. Admin signs in
-    admin_res = client.post(
-        "/api/v1/auth/admin/login",
-        json={"email": "superadmin@shunya.test", "password": "SuperAdmin123"},
+    # 1. Admin login route is removed
+    assert (
+        client.post(
+            "/api/v1/auth/admin/login",
+            json={"email": "superadmin@shunya.test", "password": "SuperAdmin123"},
+        ).status_code
+        in (404, 405)
     )
-    assert admin_res.status_code == 200
-    assert "password_hash" not in json.dumps(admin_res.json())
-    admin_tok = admin_res.json()["access_token"]
 
-    # 2. Organisation registers (PENDING_APPROVAL) -> Admin approves -> Org signs in
+    # 2. Organisation registers and signs in immediately as APPROVED (no approval needed)
     reg = client.post(
         "/api/v1/auth/organisation/register",
         json={
@@ -96,16 +92,8 @@ def test_complete_five_role_end_to_end_lifecycle_and_no_secret_leakage(e2e_env) 
         },
     )
     assert reg.status_code == 201
-    org_id = reg.json()["organisation"]["id"]
-
-    assert (
-        client.post(
-            f"/api/v1/admin/organisations/{org_id}/decision",
-            headers=_hdr(admin_tok),
-            json={"decision": "APPROVED"},
-        ).status_code
-        == 200
-    )
+    assert "password_hash" not in json.dumps(reg.json())
+    assert reg.json()["organisation"]["approval_status"] == "APPROVED"
 
     org_res = client.post(
         "/api/v1/auth/organisation/login",

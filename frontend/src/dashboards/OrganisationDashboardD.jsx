@@ -145,7 +145,7 @@ export default function OrganisationDashboardD({
 
   if (loading && !statusInfo) return <LoadingCard text="Loading Organisation Hub..." />
 
-  if (statusInfo && statusInfo.approval_status !== 'APPROVED') {
+  if (statusInfo && ['REJECTED', 'SUSPENDED'].includes(statusInfo.approval_status)) {
     return (
       <div className="jaipur-card rounded-2xl p-8 text-center space-y-3 border-2 border-amber-300">
         <AlertTriangle className="h-10 w-10 text-amber-600 mx-auto" />
@@ -153,8 +153,7 @@ export default function OrganisationDashboardD({
           {statusInfo.name} ({statusInfo.org_code}) — {statusInfo.approval_status}
         </h2>
         <p className="text-xs text-[#7c5647] max-w-lg mx-auto">
-          Your organisation registration is currently <strong>{statusInfo.approval_status}</strong>. Admin
-          approval is required before creating weddings, issuing Employee IDs, or managing seating.
+          This organisation account is currently <strong>{statusInfo.approval_status}</strong> and cannot access wedding operations.
         </p>
       </div>
     )

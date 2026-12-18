@@ -111,32 +111,25 @@ def require_permissions(*required_permissions: str) -> Callable[..., AuthContext
 def require_approved_organisation(
     ctx: AuthContext = Depends(get_current_auth_context),
 ) -> AuthContext:
-    """Ensure an organisation user's organisation exists and is APPROVED by Admin."""
-    if ctx.role_code == "admin":
-        return ctx
+    """Ensure an organisation or employee belongs to an active non-suspended organisation."""
     if ctx.role_code not in {"organisation", "employee"}:
         raise HTTPException(status_code=403, detail="Organisation access required.")
     if ctx.organisation is None:
         raise HTTPException(status_code=403, detail="No organisation associated with account.")
-    if ctx.organisation.approval_status != "APPROVED":
+    if ctx.organisation.approval_status in {"REJECTED", "SUSPENDED"}:
         raise HTTPException(
             status_code=403,
-            detail=(
-                f"Organisation '{ctx.organisation.org_code}' is '{ctx.organisation.approval_status}'. "
-                "Admin approval is required before using management features."
-            ),
+            detail=f"Organisation '{ctx.organisation.org_code}' access is '{ctx.organisation.approval_status}'.",
         )
     return ctx
 
 
 def assert_org_ownership(ctx: AuthContext, organisation_id: int) -> None:
     """Enforce strict organisation-level data isolation (prevents cross-org IDOR)."""
-    if ctx.role_code == "admin":
-        return
     if ctx.organisation is None or ctx.organisation.id != organisation_id:
         raise HTTPException(status_code=403, detail="Cross-organisation access is forbidden.")
-    if ctx.organisation.approval_status != "APPROVED":
-        raise HTTPException(status_code=403, detail="Organisation is not approved.")
+    if ctx.organisation.approval_status in {"REJECTED", "SUSPENDED"}:
+        raise HTTPException(status_code=403, detail="Organisation access is blocked.")
 
 
 def assert_wedding_access(

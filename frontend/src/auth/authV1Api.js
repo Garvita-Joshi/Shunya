@@ -93,22 +93,16 @@ export async function apiV1Fetch(path, options = {}, { retryOn401 = true, includ
 
 // --- Auth Endpoints ---
 
-export async function loginAdmin(email, password) {
-  const data = await apiV1Fetch(
-    '/api/v1/auth/admin/login',
-    { method: 'POST', body: JSON.stringify({ email, password }) },
-    { retryOn401: false, includeAuth: false }
-  )
-  setAccessToken(data.access_token)
-  return data
-}
-
 export async function registerOrganisation(payload) {
-  return apiV1Fetch(
+  const data = await apiV1Fetch(
     '/api/v1/auth/organisation/register',
     { method: 'POST', body: JSON.stringify(payload) },
     { retryOn401: false, includeAuth: false }
   )
+  if (data?.access_token) {
+    setAccessToken(data.access_token)
+  }
+  return data
 }
 
 export async function loginOrganisation(email, password) {
@@ -146,6 +140,18 @@ export async function loginCouple(identifier, password) {
     { retryOn401: false, includeAuth: false }
   )
   setAccessToken(data.access_token)
+  return data
+}
+
+export async function registerCouple(payload) {
+  const data = await apiV1Fetch(
+    '/api/v1/auth/couple/register',
+    { method: 'POST', body: JSON.stringify(payload) },
+    { retryOn401: false, includeAuth: false }
+  )
+  if (data?.access_token) {
+    setAccessToken(data.access_token)
+  }
   return data
 }
 
@@ -221,22 +227,6 @@ export async function logoutV1(revokeAll = false) {
 }
 
 // --- Role Dashboard v1 Endpoints ---
-
-export const fetchAdminOverviewV1 = () => apiV1Fetch('/api/v1/admin/overview')
-export const updateAdminOrgV1 = (orgId, payload) =>
-  apiV1Fetch(`/api/v1/admin/organisations/${orgId}`, { method: 'PATCH', body: JSON.stringify(payload) })
-export const updateAdminSettingsV1 = (settings) =>
-  apiV1Fetch('/api/v1/admin/settings', { method: 'PUT', body: JSON.stringify({ settings }) })
-export const decideOrganisationV1 = (orgId, decision, reason = '') =>
-  apiV1Fetch(`/api/v1/admin/organisations/${orgId}/decision`, {
-    method: 'POST',
-    body: JSON.stringify({ decision, reason: reason || null }),
-  })
-export const setUserStatusV1 = (userId, isActive) =>
-  apiV1Fetch(`/api/v1/admin/users/${userId}/status`, {
-    method: 'POST',
-    body: JSON.stringify({ is_active: isActive }),
-  })
 
 export const fetchOrgStatusV1 = () => apiV1Fetch('/api/v1/org/status')
 export const fetchOrgDashboardV1 = () => apiV1Fetch('/api/v1/org/dashboard')

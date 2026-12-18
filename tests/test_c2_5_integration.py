@@ -17,7 +17,6 @@ if str(REPO_ROOT) not in sys.path:
 from backend.app import app
 from backend.core.config import ROOT_DIR
 from backend.core.database import build_engine, build_session_factory, get_db
-from backend.services.auth_service import provision_initial_admin
 from backend.services.otp_provider import InMemoryOTPProvider, set_otp_provider_override
 
 
@@ -70,23 +69,16 @@ def test_real_app_exposes_v1_auth_and_preserves_existing_solver_apis(live_app_cl
     assert scenarios.status_code == 200
     assert len(scenarios.json()["scenarios"]) >= 7
 
-    # New /api/v1/auth routes are mounted on the real FastAPI app
-    with session_factory() as db:
-        provision_initial_admin(db, email="ops@shunya.test", password="OpsPassword123")
-
-    login = client.post(
-        "/api/v1/auth/admin/login",
-        json={"email": "ops@shunya.test", "password": "OpsPassword123"},
+    # Legacy /api/v1/auth/admin/login is removed (catch-all SPA GET route returns 405 on unknown POST)
+    assert (
+        client.post(
+            "/api/v1/auth/admin/login",
+            json={"email": "ops@shunya.test", "password": "OpsPassword123"},
+        ).status_code
+        in (404, 405)
     )
-    assert login.status_code == 200
-    token = login.json()["access_token"]
-    assert login.json()["user"]["role"] == "admin"
 
-    me = client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {token}"})
-    assert me.status_code == 200
-    assert me.json()["user"]["email"] == "ops@shunya.test"
-
-    # Organisation self-registration works on real app and starts PENDING_APPROVAL
+    # Organisation self-registration works on real app without org_code, logs in immediately as APPROVED
     org_reg = client.post(
         "/api/v1/auth/organisation/register",
         json={
@@ -99,4 +91,25 @@ def test_real_app_exposes_v1_auth_and_preserves_existing_solver_apis(live_app_cl
         },
     )
     assert org_reg.status_code == 201
-    assert org_reg.json()["organisation"]["approval_status"] == "PENDING_APPROVAL"
+    assert org_reg.json()["organisation"]["approval_status"] == "APPROVED"
+    token = org_reg.json()["access_token"]
+    assert token
+
+    me = client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {token}"})
+    assert me.status_code == 200
+    assert me.json()["user"]["email"] == "kavita@pcp.test"
+
+    # Bride / Groom direct sign up + sign in also works on the real app
+    couple_reg = client.post(
+        "/api/v1/auth/couple/register",
+        json={
+            "role": "groom",
+            "full_name": "Rohan Malhotra",
+            "email": "rohan@pcp-couple.test",
+            "password": "rohan123",
+            "wedding_title": "Rohan & Tara Jaipur",
+        },
+    )
+    assert couple_reg.status_code == 201
+    assert couple_reg.json()["user"]["role"] == "groom"
+    assert couple_reg.json()["wedding_id"] is not None

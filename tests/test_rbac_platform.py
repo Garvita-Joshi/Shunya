@@ -37,7 +37,6 @@ def _login(email: str, password: str) -> dict[str, str]:
 def test_unauthenticated_access_blocked():
     for path in (
         "/api/platform/auth/me",
-        "/api/platform/admin/overview",
         "/api/platform/org/overview",
         "/api/platform/employee/dashboard",
         "/api/platform/couple/wedding",
@@ -49,71 +48,13 @@ def test_unauthenticated_access_blocked():
         assert res.status_code == 401, f"Expected 401 for {path}, got {res.status_code}"
 
 
-def test_role_1_admin_full_platform_control():
-    headers = _login("admin@shunya.in", "Admin@123")
-
-    ov = client.get("/api/platform/admin/overview", headers=headers)
-    assert ov.status_code == 200
-    body = ov.json()
-    assert body["metrics"]["total_weddings"] == 4
-    assert body["metrics"]["ongoing_weddings"] >= 1
-    assert body["metrics"]["upcoming_weddings"] >= 1
-    assert body["metrics"]["completed_weddings"] >= 1
-    assert body["metrics"]["total_organisations"] == 2
-    assert len(body["activities"]) >= 1
-
-    # Admin creates a new organisation and user, updates settings
-    org_res = client.post(
-        "/api/platform/admin/organisations",
-        headers=headers,
-        json={"name": "Jaipur Royal Planners", "city": "Jaipur", "contact_email": "ops@jaipurroyal.in", "plan": "Enterprise"},
-    )
-    assert org_res.status_code == 200
-
-    usr_res = client.post(
-        "/api/platform/admin/users",
-        headers=headers,
-        json={
-            "email": "newstaff@jaipurroyal.in",
-            "password": "Password123",
-            "full_name": "Neha Staff",
-            "role": "employee",
-            "organisation_id": org_res.json()["organisation"]["id"],
-        },
-    )
-    assert usr_res.status_code == 200
-    new_uid = usr_res.json()["user"]["id"]
-
-    upd_res = client.patch(
-        f"/api/platform/admin/users/{new_uid}",
-        headers=headers,
-        json={"role": "organisation", "active": False},
-    )
-    assert upd_res.status_code == 200
-    assert upd_res.json()["user"]["role"] == "organisation"
-    assert upd_res.json()["user"]["active"] == 0
-
-    # Deactivated user cannot sign in
-    blocked = client.post(
-        "/api/platform/auth/login",
-        json={"email": "newstaff@jaipurroyal.in", "password": "Password123"},
-    )
-    assert blocked.status_code == 403
-
-    set_res = client.patch(
-        "/api/platform/admin/settings",
-        headers=headers,
-        json={"settings": {"default_solver_time_limit": "12.0"}},
-    )
-    assert set_res.status_code == 200
-    assert set_res.json()["settings"]["default_solver_time_limit"] == "12.0"
+def test_role_1_admin_routes_removed():
+    org1 = _login("org@royalbandhan.in", "Org@123")
+    assert client.get("/api/platform/admin/overview", headers=org1).status_code == 404
 
 
 def test_role_2_organisation_weddings_calendar_and_isolation():
     org1 = _login("org@royalbandhan.in", "Org@123")
-
-    # Forbidden from Admin console
-    assert client.get("/api/platform/admin/overview", headers=org1).status_code == 403
 
     ov = client.get("/api/platform/org/overview", headers=org1)
     assert ov.status_code == 200
@@ -159,8 +100,7 @@ def test_role_2_organisation_weddings_calendar_and_isolation():
 def test_role_3_employee_schedule_head_member_and_scoping():
     rohit = _login("rohit@royalbandhan.in", "Emp@123")
 
-    # Blocked from Admin & Org endpoints
-    assert client.get("/api/platform/admin/overview", headers=rohit).status_code == 403
+    # Blocked from Org endpoints
     assert client.get("/api/platform/org/overview", headers=rohit).status_code == 403
 
     dash = client.get("/api/platform/employee/dashboard", headers=rohit)
@@ -189,8 +129,7 @@ def test_role_3_employee_schedule_head_member_and_scoping():
 def test_role_4_couple_manage_guests_preferences_and_cpsat_solve():
     couple = _login("couple@sharmaverma.in", "Couple@123")
 
-    # Blocked from Admin/Org/Employee endpoints and other couple's wedding #2
-    assert client.get("/api/platform/admin/overview", headers=couple).status_code == 403
+    # Blocked from other couple's wedding #2
     assert client.get("/api/platform/couple/wedding?wedding_id=2", headers=couple).status_code == 403
 
     w_res = client.get("/api/platform/couple/wedding", headers=couple)
@@ -241,8 +180,7 @@ def test_role_5_guest_invitation_family_check_and_support_notifications():
     dadi = _login("dadi@sharmaverma.in", "Guest@123")
     rohit = _login("rohit@royalbandhan.in", "Emp@123")
 
-    # Guest strictly blocked from Admin, Org, Employee, Couple, and Wedding Seating Solver endpoints
-    assert client.get("/api/platform/admin/overview", headers=dadi).status_code == 403
+    # Guest strictly blocked from Couple and Wedding Seating Solver endpoints
     assert client.get("/api/platform/couple/wedding", headers=dadi).status_code == 403
     assert client.get("/api/platform/weddings/1/seating", headers=dadi).status_code == 403
 

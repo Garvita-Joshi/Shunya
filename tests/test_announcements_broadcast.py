@@ -17,7 +17,6 @@ if str(REPO_ROOT) not in sys.path:
 from backend.app import app  # noqa: E402
 from backend.core.config import ROOT_DIR  # noqa: E402
 from backend.core.database import build_engine, build_session_factory, get_db  # noqa: E402
-from backend.services.auth_service import provision_initial_admin  # noqa: E402
 from backend.services.otp_provider import InMemoryOTPProvider, set_otp_provider_override  # noqa: E402
 
 
@@ -52,9 +51,6 @@ def broadcast_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     app.dependency_overrides[get_db] = _override_db
     client = TestClient(app)
 
-    with session_factory() as db:
-        provision_initial_admin(db, email="admin@shunya.test", password="AdminStrong123")
-
     yield client, otp_spy
 
     app.dependency_overrides.pop(get_db, None)
@@ -67,14 +63,9 @@ def _h(tok: str) -> dict[str, str]:
 
 
 def test_announcement_delivered_to_bride_groom_relatives_and_staff(broadcast_env) -> None:
-    client, otp_spy = broadcast_env
+    client, _ = broadcast_env
 
-    admin_tok = client.post(
-        "/api/v1/auth/admin/login",
-        json={"email": "admin@shunya.test", "password": "AdminStrong123"},
-    ).json()["access_token"]
-
-    org_id = client.post(
+    org_tok = client.post(
         "/api/v1/auth/organisation/register",
         json={
             "name": "Jaipur Royal Organisers",
@@ -84,19 +75,6 @@ def test_announcement_delivered_to_bride_groom_relatives_and_staff(broadcast_env
             "password": "OrgPassword123",
             "city": "Jaipur",
         },
-    ).json()["organisation"]["id"]
-    assert (
-        client.post(
-            f"/api/v1/admin/organisations/{org_id}/decision",
-            headers=_h(admin_tok),
-            json={"decision": "APPROVED"},
-        ).status_code
-        == 200
-    )
-
-    org_tok = client.post(
-        "/api/v1/auth/organisation/login",
-        json={"email": "kavya@jro.test", "password": "OrgPassword123"},
     ).json()["access_token"]
 
     w1_id = client.post(

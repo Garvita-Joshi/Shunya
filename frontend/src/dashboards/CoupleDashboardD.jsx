@@ -28,6 +28,7 @@ import {
   StatusPill,
   SubTabBar,
 } from './DashboardUI'
+import WeddingOperationsPanel from './WeddingOperationsPanel'
 
 export default function CoupleDashboardD({ user, supportPanel }) {
   const [tab, setTab] = useState('overview')
@@ -83,6 +84,7 @@ export default function CoupleDashboardD({ user, supportPanel }) {
   const tabs = [
     { id: 'overview', label: 'Wedding Overview & Schedule', icon: Calendar },
     { id: 'guests', label: 'Guests & Invitations', icon: Users },
+    { id: 'wedding_ops', label: 'Budget, Vendors, CSV & Progress', icon: Sparkles },
     { id: 'seating', label: 'Seating & Preferences', icon: Sparkles },
     { id: 'announcements', label: 'Announcements', icon: Megaphone },
     { id: 'support', label: 'Support Requests', icon: LifeBuoy },
@@ -345,6 +347,11 @@ export default function CoupleDashboardD({ user, supportPanel }) {
                 </div>
               </section>
             </div>
+          )}
+
+          {/* TAB 2B: SHARED WEDDING OPERATIONS (BUDGET, VENDORS, CSV, PROGRESS) */}
+          {tab === 'wedding_ops' && (
+            <WeddingOperationsPanel weddingId={weddingId} role={user?.role || 'bride'} />
           )}
 
           {/* TAB 3: SEATING & PREFERENCES */}

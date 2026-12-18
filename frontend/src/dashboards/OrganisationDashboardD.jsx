@@ -46,6 +46,7 @@ import {
   StatusPill,
   SubTabBar,
 } from './DashboardUI'
+import WeddingOperationsPanel from './WeddingOperationsPanel'
 
 export default function OrganisationDashboardD({ initialTab = 'weddings', onOpenWeddingInStudio, supportPanel }) {
   const [tab, setTab] = useState(initialTab)
@@ -155,6 +156,7 @@ export default function OrganisationDashboardD({ initialTab = 'weddings', onOpen
 
   const tabs = [
     { id: 'weddings', label: 'Weddings', icon: Building2 },
+    { id: 'wedding_ops', label: 'Venues, Vendors, Budget & CSV', icon: Users },
     { id: 'calendar', label: 'Central Calendar', icon: Calendar },
     { id: 'operations', label: 'Functions & Tasks', icon: CheckSquare, badge: openTasksCount },
     { id: 'employees', label: 'Employees & Workload', icon: UserCheck },
@@ -481,6 +483,11 @@ export default function OrganisationDashboardD({ initialTab = 'weddings', onOpen
             )}
           </section>
         </div>
+      )}
+
+      {/* TAB 1B: COMPLETE WEDDING OPERATIONS (VENUES, FAMILIES, CSV, VENDORS, BUDGET, REPORTS) */}
+      {tab === 'wedding_ops' && (
+        <WeddingOperationsPanel weddingId={selectedWeddingId} role="organisation" />
       )}
 
       {/* TAB 2: CENTRAL WEDDING CALENDAR */}

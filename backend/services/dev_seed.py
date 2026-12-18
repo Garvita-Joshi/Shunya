@@ -10,8 +10,11 @@ from sqlalchemy.orm import Session
 from backend.core.config import Settings, get_settings
 from backend.core.security import hash_password, hash_secret_value
 from backend.models import (
+    BudgetItem,
     EmployeeAssignment,
     EmployeeProfile,
+    FamilyGroup,
+    FunctionGuestInvitation,
     GuestProfile,
     Invitation,
     Notification,
@@ -23,9 +26,12 @@ from backend.models import (
     User,
     Wedding,
     WeddingAnnouncement,
+    WeddingBudget,
     WeddingFunction,
     WeddingMembership,
     WeddingTask,
+    WeddingVendor,
+    WeddingVenue,
     allocate_next_employee_code,
     seed_roles_and_permissions,
 )
@@ -445,5 +451,106 @@ def seed_dev_test_accounts(db: Session, settings: Settings | None = None) -> Non
                     message="High-priority seating task assigned for Ananya & Vikram Royal Wedding.",
                 )
             )
+
+    # 8. Seed Phase E operational records (venues, family group, function invites, vendor, budget)
+    if db.scalar(select(WeddingVenue).where(WeddingVenue.wedding_id == w1.id)) is None:
+        v1 = WeddingVenue(
+            organisation_id=org.id,
+            wedding_id=w1.id,
+            name="Surya Mahal Courtyard",
+            address="Bhawani Singh Road, Jaipur",
+            venue_type="Courtyard",
+            capacity=350,
+            accessibility_info="Step-free ramp and valet drop-off",
+        )
+        v2 = WeddingVenue(
+            organisation_id=org.id,
+            wedding_id=w1.id,
+            name="Rambagh Palace Lawns",
+            address="Rambagh Circle, Jaipur",
+            venue_type="Heritage Lawn",
+            capacity=500,
+            accessibility_info="Wheelchair golf-cart transfer from main porch",
+        )
+        db.add_all([v1, v2])
+        db.flush()
+        for fn in db.scalars(select(WeddingFunction).where(WeddingFunction.wedding_id == w1.id)).all():
+            if "Sangeet" in fn.name:
+                fn.venue_id = v1.id
+                fn.expected_attendance = 220
+            else:
+                fn.venue_id = v2.id
+                fn.expected_attendance = 420
+
+    if db.scalar(select(FamilyGroup).where(FamilyGroup.wedding_id == w1.id, FamilyGroup.code == "FAM-01")) is None:
+        fg = FamilyGroup(
+            wedding_id=w1.id,
+            code="FAM-01",
+            family_name="Sharma & Verma Joint Family",
+            representative_name="Rajesh Uncle",
+            representative_phone="+919800003333",
+            seating_preference_note="Keep senior family members near stage & draught-free perimeter",
+        )
+        db.add(fg)
+        db.flush()
+        for gp in db.scalars(select(GuestProfile).where(GuestProfile.wedding_id == w1.id, GuestProfile.family_id == "FAM-01")).all():
+            gp.family_group_id = fg.id
+
+    if db.scalar(select(FunctionGuestInvitation).where(FunctionGuestInvitation.wedding_id == w1.id)) is None:
+        w1_fns = db.scalars(select(WeddingFunction).where(WeddingFunction.wedding_id == w1.id)).all()
+        w1_guests = db.scalars(select(GuestProfile).where(GuestProfile.wedding_id == w1.id)).all()
+        for fn in w1_fns:
+            for gp in w1_guests:
+                db.add(
+                    FunctionGuestInvitation(
+                        wedding_id=w1.id,
+                        function_id=fn.id,
+                        guest_profile_id=gp.id,
+                        rsvp_status="accepted" if gp.solver_guest_id == 101 else "invited",
+                        invited_by_user_id=org_owner.id,
+                    )
+                )
+
+    if db.scalar(select(WeddingVendor).where(WeddingVendor.wedding_id == w1.id)) is None:
+        caterer = WeddingVendor(
+            organisation_id=org.id,
+            wedding_id=w1.id,
+            name="Jaipur Royal Feast Caterers",
+            category="caterer",
+            contact_person="Mahesh Maharaj",
+            phone="+919829011223",
+            services_provided="Rajasthani royal thali, live chaat counter, Jain menu",
+            booking_status="booked",
+            payment_status="advance_paid",
+            agreed_amount_inr=850000,
+            advance_amount_inr=300000,
+            payment_due_date="2026-11-18",
+        )
+        db.add(caterer)
+        db.flush()
+        db.add(
+            WeddingBudget(
+                organisation_id=org.id,
+                wedding_id=w1.id,
+                total_planned_budget_inr=2500000,
+                currency="INR",
+                notes="Primary celebration budget for Jaipur venues & hospitality",
+            )
+        )
+        db.add(
+            BudgetItem(
+                organisation_id=org.id,
+                wedding_id=w1.id,
+                vendor_id=caterer.id,
+                category="catering",
+                title="Royal Feast & Live Counters",
+                planned_amount_inr=900000,
+                estimated_amount_inr=850000,
+                actual_amount_inr=850000,
+                advance_paid_inr=300000,
+                payment_status="advance_paid",
+                payment_date="2026-11-18",
+            )
+        )
 
     db.commit()

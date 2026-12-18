@@ -15,6 +15,10 @@ import {
   updateGuestRsvpV1,
 } from '../auth/authV1Api'
 import {
+  fetchGuestFunctionRsvpsV1,
+  updateGuestFunctionRsvpV1,
+} from '../auth/operationsV1Api'
+import {
   EmptyState,
   FeedbackBanners,
   LoadingCard,
@@ -30,6 +34,8 @@ export default function GuestDashboardD({ user, supportPanel }) {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
   const [message, setMessage] = useState(null)
+  const [functionRsvps, setFunctionRsvps] = useState([])
+  const [rsvpNotes, setRsvpNotes] = useState({})
 
   const loadList = useCallback(async () => {
     setLoading(true)
@@ -49,7 +55,12 @@ export default function GuestDashboardD({ user, supportPanel }) {
   const loadWedding = useCallback(async (wid) => {
     if (!wid) return
     try {
-      setExperience(await fetchGuestExperienceV1(wid))
+      const [exp, fnData] = await Promise.all([
+        fetchGuestExperienceV1(wid),
+        fetchGuestFunctionRsvpsV1(wid).catch(() => ({ functions: [] })),
+      ])
+      setExperience(exp)
+      setFunctionRsvps(fnData.function_rsvps || fnData.functions || [])
     } catch (err) {
       setError(err.message)
     }
@@ -70,6 +81,23 @@ export default function GuestDashboardD({ user, supportPanel }) {
       await updateGuestRsvpV1(selectedWeddingId, nextStatus)
       setMessage(`Your RSVP is now marked as ${nextStatus}.`)
       await Promise.all([loadList(), loadWedding(selectedWeddingId)])
+    } catch (err) {
+      setError(err.message)
+    }
+  }
+
+  const handleFunctionRsvp = async (functionId, nextStatus) => {
+    if (!selectedWeddingId) return
+    setError(null)
+    const note = rsvpNotes[functionId] || {}
+    try {
+      await updateGuestFunctionRsvpV1(functionId, {
+        rsvp_status: nextStatus,
+        accompanying_count: Number(note.accompanying_count || 0),
+        dietary_note: note.dietary_note || '',
+      })
+      setMessage(`Ceremony RSVP updated to ${nextStatus}.`)
+      await loadWedding(selectedWeddingId)
     } catch (err) {
       setError(err.message)
     }
@@ -241,7 +269,7 @@ export default function GuestDashboardD({ user, supportPanel }) {
             </div>
           )}
 
-          {/* TAB 2: CEREMONIES & VENUES */}
+          {/* TAB 2: CEREMONIES & VENUES + PER-FUNCTION RSVP */}
           {tab === 'schedule' && (
             <section className="jaipur-card rounded-2xl p-5 space-y-3">
               <h3 className="font-royal text-lg font-bold text-[#7a1837]">
@@ -251,17 +279,69 @@ export default function GuestDashboardD({ user, supportPanel }) {
                 <EmptyState title="Schedule coming soon" />
               ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                  {(experience?.functions || []).map((fn) => (
-                    <div key={fn.id} className="rounded-xl border border-[#e6cab6] bg-white p-4 text-xs space-y-1">
-                      <div className="flex items-center justify-between">
-                        <span className="font-bold text-sm text-[#3b1521]">{fn.name}</span>
-                        <StatusPill value={fn.status} />
+                  {(experience?.functions || []).map((fn) => {
+                    const inv = functionRsvps.find((f) => f.function_id === fn.id)
+                    const draft = rsvpNotes[fn.id] || {}
+                    return (
+                      <div key={fn.id} className="rounded-xl border border-[#e6cab6] bg-white p-4 text-xs space-y-2">
+                        <div className="flex items-center justify-between">
+                          <span className="font-bold text-sm text-[#3b1521]">{fn.name}</span>
+                          <StatusPill value={inv?.rsvp_status || fn.status} />
+                        </div>
+                        <p className="text-[#7c5647]">{fn.event_date} · {fn.start_time} – {fn.end_time}</p>
+                        <p className="text-[#5a2b20] font-medium">{fn.venue}</p>
+                        {fn.notes && <p className="text-[11px] text-[#7c5647]">{fn.notes}</p>}
+                        {inv && (
+                          <div className="pt-2 border-t border-[#f0dfd4] space-y-2">
+                            <div className="flex items-center gap-2">
+                              <input
+                                type="number"
+                                min={0}
+                                max={10}
+                                value={draft.accompanying_count ?? inv.accompanying_count ?? 0}
+                                onChange={(e) =>
+                                  setRsvpNotes((prev) => ({
+                                    ...prev,
+                                    [fn.id]: { ...(prev[fn.id] || {}), accompanying_count: e.target.value },
+                                  }))
+                                }
+                                className="w-16 rounded-lg border border-[#dfbda7] px-2 py-1 text-xs"
+                                title="Accompanying guests"
+                              />
+                              <input
+                                type="text"
+                                placeholder="Dietary preference (optional)"
+                                value={draft.dietary_note ?? inv.dietary_note ?? ''}
+                                onChange={(e) =>
+                                  setRsvpNotes((prev) => ({
+                                    ...prev,
+                                    [fn.id]: { ...(prev[fn.id] || {}), dietary_note: e.target.value },
+                                  }))
+                                }
+                                className="flex-1 rounded-lg border border-[#dfbda7] px-2 py-1 text-xs"
+                              />
+                            </div>
+                            <div className="flex gap-1.5">
+                              {['accepted', 'maybe', 'declined'].map((st) => (
+                                <button
+                                  key={st}
+                                  type="button"
+                                  onClick={() => handleFunctionRsvp(fn.id, st)}
+                                  className={`flex-1 rounded-lg py-1 font-bold capitalize cursor-pointer ${
+                                    inv.rsvp_status === st
+                                      ? 'bg-[#9f1d45] text-white'
+                                      : 'border border-[#dfbda7] bg-[#fffaf4] text-[#5a2b20] hover:bg-[#fdf0f5]'
+                                  }`}
+                                >
+                                  {st}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        )}
                       </div>
-                      <p className="text-[#7c5647]">{fn.event_date} · {fn.start_time} – {fn.end_time}</p>
-                      <p className="text-[#5a2b20] font-medium">{fn.venue}</p>
-                      {fn.notes && <p className="text-[11px] text-[#7c5647]">{fn.notes}</p>}
-                    </div>
-                  ))}
+                    )
+                  })}
                 </div>
               )}
             </section>

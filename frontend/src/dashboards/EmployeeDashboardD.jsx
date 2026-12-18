@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import {
+  Briefcase,
   Calendar,
   CheckCircle2,
   CheckSquare,
@@ -17,6 +18,7 @@ import {
   fetchEmployeeWeddingV1,
   updateEmployeeTaskStatusV1,
 } from '../auth/authV1Api'
+import { updateOpsTaskV1 } from '../auth/operationsV1Api'
 import {
   EmptyState,
   FeedbackBanners,
@@ -25,6 +27,7 @@ import {
   StatusPill,
   SubTabBar,
 } from './DashboardUI'
+import WeddingOperationsPanel from './WeddingOperationsPanel'
 
 export default function EmployeeDashboardD({ onOpenWeddingInStudio, onUserUpdated, supportPanel }) {
   const [tab, setTab] = useState('weddings')
@@ -38,6 +41,7 @@ export default function EmployeeDashboardD({ onOpenWeddingInStudio, onUserUpdate
 
   const [currentPassword, setCurrentPassword] = useState('')
   const [newPassword, setNewPassword] = useState('')
+  const [blockerNotes, setBlockerNotes] = useState({})
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -80,10 +84,14 @@ export default function EmployeeDashboardD({ onOpenWeddingInStudio, onUserUpdate
     }
   }
 
-  const handleTaskStatus = async (taskId, nextStatus) => {
+  const handleTaskStatus = async (taskId, nextStatus, extraPayload = {}) => {
     setError(null)
     try {
-      await updateEmployeeTaskStatusV1(taskId, nextStatus)
+      if (Object.keys(extraPayload).length > 0 || nextStatus === 'blocked' || nextStatus === 'not_started') {
+        await updateOpsTaskV1(taskId, { status: nextStatus, ...extraPayload })
+      } else {
+        await updateEmployeeTaskStatusV1(taskId, nextStatus)
+      }
       setMessage(`Task status updated to ${nextStatus.replace('_', ' ')}.`)
       await load()
     } catch (err) {
@@ -94,11 +102,12 @@ export default function EmployeeDashboardD({ onOpenWeddingInStudio, onUserUpdate
   if (loading && !dash) return <LoadingCard text="Loading Employee Workspace..." />
 
   const emp = dash?.employee || {}
-  const activeTasks = (tasksData.tasks || []).filter((t) => t.status !== 'completed')
+  const activeTasks = (tasksData.tasks || []).filter((t) => !['completed', 'cancelled'].includes(t.status))
   const completedTasks = (tasksData.tasks || []).filter((t) => t.status === 'completed')
 
   const tabs = [
     { id: 'weddings', label: 'Assigned Weddings & Schedule', icon: Calendar },
+    { id: 'ops', label: 'Operations & Progress', icon: Briefcase },
     { id: 'tasks', label: 'My Tasks', icon: CheckSquare, badge: activeTasks.length },
     { id: 'support', label: 'Assigned Tickets', icon: LifeBuoy },
     { id: 'history', label: 'Work History', icon: History },
@@ -292,7 +301,7 @@ export default function EmployeeDashboardD({ onOpenWeddingInStudio, onUserUpdate
             <div className="space-y-2.5">
               {activeTasks.map((t) => (
                 <div key={t.id} className="rounded-xl border border-[#e6cab6] bg-white p-4 text-xs flex flex-wrap items-center justify-between gap-3">
-                  <div className="space-y-0.5">
+                  <div className="space-y-1">
                     <div className="flex items-center gap-2">
                       <span className="font-bold text-sm text-[#3b1521]">{t.title}</span>
                       <StatusPill value={t.priority} />
@@ -302,20 +311,58 @@ export default function EmployeeDashboardD({ onOpenWeddingInStudio, onUserUpdate
                       {t.wedding_title} {t.due_date ? `· Due ${t.due_date}` : ''}
                     </p>
                     {t.description && <p className="text-[#5a2b20]">{t.description}</p>}
+                    {t.blocker_note && (
+                      <p className="text-rose-700 font-semibold">Blocker: {t.blocker_note}</p>
+                    )}
+                    {t.progress_notes && (
+                      <p className="text-[#7c5647]">Notes: {t.progress_notes}</p>
+                    )}
                   </div>
-                  <div className="flex gap-1.5">
-                    {t.status === 'pending' && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <input
+                      type="text"
+                      value={blockerNotes[t.id] || ''}
+                      onChange={(e) => setBlockerNotes((prev) => ({ ...prev, [t.id]: e.target.value }))}
+                      placeholder="Progress or blocker note..."
+                      className="rounded-xl border border-[#dfbda7] bg-white px-2.5 py-1 text-xs w-44"
+                    />
+                    {(t.status === 'pending' || t.status === 'not_started' || t.status === 'blocked') && (
                       <button
                         type="button"
-                        onClick={() => handleTaskStatus(t.id, 'in_progress')}
+                        onClick={() =>
+                          handleTaskStatus(
+                            t.id,
+                            'in_progress',
+                            blockerNotes[t.id] ? { progress_notes: blockerNotes[t.id] } : {}
+                          )
+                        }
                         className="rounded-xl border border-amber-300 bg-amber-50 px-3 py-1.5 font-bold text-amber-900 cursor-pointer"
                       >
                         Start Task
                       </button>
                     )}
+                    {t.status !== 'blocked' && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleTaskStatus(t.id, 'blocked', {
+                            blocker_note: blockerNotes[t.id] || 'Waiting for coordination confirmation',
+                          })
+                        }
+                        className="rounded-xl border border-rose-300 bg-rose-50 px-3 py-1.5 font-bold text-rose-800 cursor-pointer"
+                      >
+                        Report Blocker
+                      </button>
+                    )}
                     <button
                       type="button"
-                      onClick={() => handleTaskStatus(t.id, 'completed')}
+                      onClick={() =>
+                        handleTaskStatus(
+                          t.id,
+                          'completed',
+                          blockerNotes[t.id] ? { progress_notes: blockerNotes[t.id] } : {}
+                        )
+                      }
                       className="rounded-xl bg-emerald-600 px-3 py-1.5 font-bold text-white cursor-pointer"
                     >
                       Mark Completed
@@ -326,6 +373,15 @@ export default function EmployeeDashboardD({ onOpenWeddingInStudio, onUserUpdate
             </div>
           )}
         </section>
+      )}
+
+      {/* TAB 2: OPERATIONS & PROGRESS (non-financial) */}
+      {tab === 'ops' && (
+        selectedWeddingId ? (
+          <WeddingOperationsPanel weddingId={selectedWeddingId} role="employee" />
+        ) : (
+          <EmptyState title="No assigned wedding selected" description="Select an assigned wedding to view venues, calendar, and non-financial progress." />
+        )
       )}
 
       {/* TAB 3: ASSIGNED SUPPORT TICKETS */}

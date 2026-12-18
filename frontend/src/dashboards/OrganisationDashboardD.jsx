@@ -20,6 +20,7 @@ import {
   createOrgTaskV1,
   createOrgWeddingV1,
   deleteOrgFunctionV1,
+  deleteOrgWeddingV1,
   fetchOrgCalendarV1,
   fetchOrgDashboardV1,
   fetchOrgEmployeesWorkloadV1,
@@ -102,7 +103,13 @@ export default function OrganisationDashboardD({
         setDash(d)
         setCalendarEvents(cal.events || [])
         setWorkload(wl.workload || [])
-        setSelectedWeddingId((prev) => prev || d.weddings?.[0]?.id || null)
+        setSelectedWeddingId((prev) =>
+          prev && d.weddings?.some((w) => w.id === prev) ? prev : (d.weddings?.[0]?.id ?? null)
+        )
+        if (!d.weddings || d.weddings.length === 0) {
+          setWeddingDetail(null)
+          setInvitations([])
+        }
       }
     } catch (err) {
       setError(err.message)
@@ -181,6 +188,12 @@ export default function OrganisationDashboardD({
         await deleteOrgFunctionV1(action.weddingId, action.fnId)
         setMessage('Function removed.')
         await Promise.all([loadCore(), loadSelectedWedding(action.weddingId)])
+      } else if (action.kind === 'delete_wedding') {
+        await deleteOrgWeddingV1(action.weddingId)
+        setMessage(`Deleted wedding "${action.title}".`)
+        if (editWedding?.id === action.weddingId) setEditWedding(null)
+        if (selectedWeddingId === action.weddingId) setSelectedWeddingId(null)
+        await loadCore()
       }
     } catch (err) {
       setError(err.message)
@@ -309,7 +322,8 @@ export default function OrganisationDashboardD({
                 setError(null)
                 try {
                   if (editWedding) {
-                    await updateOrgWeddingV1(editWedding.id, {
+                    const savedId = editWedding.id
+                    await updateOrgWeddingV1(savedId, {
                       title: editWedding.title,
                       couple_names: editWedding.couple_names,
                       city: editWedding.city,
@@ -319,16 +333,17 @@ export default function OrganisationDashboardD({
                       status: editWedding.status,
                       progress_pct: Number(editWedding.progress_pct),
                     })
-                    setMessage('Wedding details updated.')
+                    setMessage(`Updated wedding "${editWedding.title}".`)
+                    setSelectedWeddingId(savedId)
                     setEditWedding(null)
+                    await Promise.all([loadCore(), loadSelectedWedding(savedId)])
                   } else {
                     const res = await createOrgWeddingV1(weddingForm)
                     setMessage(`Created wedding "${res.wedding.title}".`)
                     setSelectedWeddingId(res.wedding.id)
                     setWeddingForm({ ...weddingForm, title: '', couple_names: '' })
+                    await Promise.all([loadCore(), loadSelectedWedding(res.wedding.id)])
                   }
-                  await loadCore()
-                  if (selectedWeddingId) await loadSelectedWedding(selectedWeddingId)
                 } catch (err) {
                   setError(err.message)
                 }
@@ -407,13 +422,29 @@ export default function OrganisationDashboardD({
                         {editWedding ? 'Save Changes' : 'Create Wedding'}
                       </button>
                       {editWedding && (
-                        <button
-                          type="button"
-                          onClick={() => setEditWedding(null)}
-                          className="rounded-xl border border-[#dfbda7] bg-white px-3 py-2 cursor-pointer"
-                        >
-                          Cancel
-                        </button>
+                        <>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setConfirmState({
+                                kind: 'delete_wedding',
+                                weddingId: editWedding.id,
+                                title: editWedding.title,
+                                label: `Delete "${editWedding.title}" and all of its functions, guests, invitations, vendors, and budget records? This cannot be undone.`,
+                              })
+                            }
+                            className="inline-flex items-center gap-1 rounded-xl border border-red-300 bg-red-50 px-3 py-2 font-semibold text-red-700 hover:bg-red-100 cursor-pointer"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" /> Delete
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setEditWedding(null)}
+                            className="rounded-xl border border-[#dfbda7] bg-white px-3 py-2 cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                        </>
                       )}
                     </div>
                   </>
@@ -440,48 +471,73 @@ export default function OrganisationDashboardD({
               <EmptyState title="No weddings found" description="Create your first wedding on the left." />
             ) : (
               <div className="space-y-2.5">
-                {filteredWeddings.map((w) => (
-                  <div
-                    key={w.id}
-                    className={`rounded-xl border p-4 text-xs transition ${
-                      selectedWeddingId === w.id ? 'border-[#9f1d45] bg-[#fdf0f5]/70' : 'border-[#e6cab6] bg-white'
-                    }`}
-                  >
-                    <div className="flex flex-wrap items-start justify-between gap-2">
-                      <div>
-                        <button
-                          type="button"
-                          onClick={() => setSelectedWeddingId(w.id)}
-                          className="font-bold text-sm text-[#3b1521] hover:text-[#9f1d45] text-left cursor-pointer"
-                        >
-                          {w.title}
-                        </button>
-                        <p className="text-[#7c5647]">
-                          {w.couple_names} · {w.venue}, {w.city} · {w.start_date} to {w.end_date}
-                        </p>
+                {filteredWeddings.map((w) => {
+                  const isActive = selectedWeddingId === w.id
+                  return (
+                    <div
+                      key={w.id}
+                      onClick={() => setSelectedWeddingId(w.id)}
+                      className={`rounded-xl border p-4 text-xs transition cursor-pointer ${
+                        isActive ? 'border-[#9f1d45] bg-[#fdf0f5]/75 shadow-xs' : 'border-[#e6cab6] bg-white hover:border-[#cfa38a]'
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <span className="font-bold text-sm text-[#3b1521]">
+                              {w.title}
+                            </span>
+                            {isActive && (
+                              <span className="rounded-full bg-[#9f1d45] px-2 py-0.5 text-[10px] font-bold text-white">
+                                Active
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-[#7c5647] mt-0.5">
+                            {w.couple_names} · {w.venue}, {w.city} · {w.start_date} to {w.end_date}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+                          <StatusPill value={w.status} />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedWeddingId(w.id)
+                              setEditWedding({ ...w })
+                            }}
+                            className="rounded-lg border border-[#dfbda7] bg-white px-2.5 py-1 text-[11px] font-semibold hover:bg-[#fff5f8] cursor-pointer"
+                          >
+                            Edit
+                          </button>
+                          <button
+                            type="button"
+                            title="Delete wedding"
+                            onClick={() =>
+                              setConfirmState({
+                                kind: 'delete_wedding',
+                                weddingId: w.id,
+                                title: w.title,
+                                label: `Delete "${w.title}" and all of its functions, guests, invitations, vendors, and budget records? This cannot be undone.`,
+                              })
+                            }
+                            className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-2.5 py-1 text-[11px] font-semibold text-red-700 hover:bg-red-100 cursor-pointer"
+                          >
+                            <Trash2 className="h-3 w-3" /> Delete
+                          </button>
+                        </div>
                       </div>
-                      <div className="flex items-center gap-1.5">
-                        <StatusPill value={w.status} />
-                        <button
-                          type="button"
-                          onClick={() => setEditWedding({ ...w })}
-                          className="rounded-lg border border-[#dfbda7] bg-white px-2.5 py-1 text-[11px] font-semibold cursor-pointer"
-                        >
-                          Edit
-                        </button>
+                      <div className="mt-2.5 flex items-center gap-2">
+                        <div className="flex-1 bg-[#f5e7dc] rounded-full h-2 overflow-hidden">
+                          <div
+                            className="bg-gradient-to-r from-[#9f1d45] to-[#d97706] h-2 transition-all"
+                            style={{ width: `${w.progress_pct}%` }}
+                          />
+                        </div>
+                        <span className="font-bold text-[#7a1837]">{w.progress_pct}%</span>
                       </div>
                     </div>
-                    <div className="mt-2.5 flex items-center gap-2">
-                      <div className="flex-1 bg-[#f5e7dc] rounded-full h-2 overflow-hidden">
-                        <div
-                          className="bg-gradient-to-r from-[#9f1d45] to-[#d97706] h-2"
-                          style={{ width: `${w.progress_pct}%` }}
-                        />
-                      </div>
-                      <span className="font-bold text-[#7a1837]">{w.progress_pct}%</span>
-                    </div>
-                  </div>
-                ))}
+                  )
+                })}
               </div>
             )}
           </section>

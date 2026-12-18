@@ -244,6 +244,8 @@ export const createOrgWeddingV1 = (payload) =>
   apiV1Fetch('/api/v1/org/weddings', { method: 'POST', body: JSON.stringify(payload) })
 export const updateOrgWeddingV1 = (weddingId, payload) =>
   apiV1Fetch(`/api/v1/org/weddings/${weddingId}`, { method: 'PATCH', body: JSON.stringify(payload) })
+export const deleteOrgWeddingV1 = (weddingId) =>
+  apiV1Fetch(`/api/v1/org/weddings/${weddingId}`, { method: 'DELETE' })
 export const addOrgFunctionV1 = (weddingId, payload) =>
   apiV1Fetch(`/api/v1/org/weddings/${weddingId}/functions`, { method: 'POST', body: JSON.stringify(payload) })
 export const updateOrgFunctionV1 = (weddingId, fnId, payload) =>

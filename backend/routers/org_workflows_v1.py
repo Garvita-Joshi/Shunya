@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session, joinedload
 
 ROOT_DIR = Path(__file__).resolve().parent.parent.parent
@@ -27,18 +27,27 @@ from backend.core.rbac import (
     require_roles,
 )
 from backend.models import (
+    AuditLog,
+    BudgetItem,
     EmployeeAssignment,
     EmployeeProfile,
+    FamilyGroup,
+    FunctionGuestInvitation,
     GuestProfile,
     Invitation,
+    Notification,
     SeatingPreference,
     SupportTicket,
+    SupportTicketMessage,
     User,
     Wedding,
     WeddingAnnouncement,
+    WeddingBudget,
     WeddingFunction,
     WeddingMembership,
     WeddingTask,
+    WeddingVendor,
+    WeddingVenue,
 )
 from backend.schemas.platform_v1 import (
     CoupleUpdateWeddingRequest,
@@ -413,6 +422,60 @@ def org_update_wedding(
             "progress_pct": wedding.progress_pct,
         }
     }
+
+
+@router.delete("/org/weddings/{wedding_id}")
+def org_delete_wedding(
+    wedding_id: int,
+    request: Request,
+    ctx: AuthContext = Depends(require_approved_organisation),
+    _role: AuthContext = Depends(require_roles("organisation")),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Delete a wedding owned by the organisation along with its dependent wedding records."""
+    wedding = assert_wedding_access(db, ctx, wedding_id)
+    org_id = wedding.organisation_id
+    deleted_title = wedding.title
+
+    # Clean dependent rows in safe FK order (SQLite-safe even when PRAGMA foreign_keys=OFF)
+    ticket_ids = list(
+        db.scalars(select(SupportTicket.id).where(SupportTicket.wedding_id == wedding_id)).all()
+    )
+    if ticket_ids:
+        db.execute(delete(SupportTicketMessage).where(SupportTicketMessage.ticket_id.in_(ticket_ids)))
+    db.execute(delete(SupportTicket).where(SupportTicket.wedding_id == wedding_id))
+    db.execute(delete(Notification).where(Notification.wedding_id == wedding_id))
+    db.execute(delete(WeddingAnnouncement).where(WeddingAnnouncement.wedding_id == wedding_id))
+    db.execute(delete(SeatingPreference).where(SeatingPreference.wedding_id == wedding_id))
+    db.execute(delete(WeddingTask).where(WeddingTask.wedding_id == wedding_id))
+    db.execute(delete(BudgetItem).where(BudgetItem.wedding_id == wedding_id))
+    db.execute(delete(WeddingBudget).where(WeddingBudget.wedding_id == wedding_id))
+    db.execute(delete(WeddingVendor).where(WeddingVendor.wedding_id == wedding_id))
+    db.execute(delete(WeddingVenue).where(WeddingVenue.wedding_id == wedding_id))
+    db.execute(delete(FunctionGuestInvitation).where(FunctionGuestInvitation.wedding_id == wedding_id))
+    db.execute(delete(FamilyGroup).where(FamilyGroup.wedding_id == wedding_id))
+    db.execute(delete(Invitation).where(Invitation.wedding_id == wedding_id))
+    db.execute(delete(EmployeeAssignment).where(EmployeeAssignment.wedding_id == wedding_id))
+    db.execute(delete(WeddingFunction).where(WeddingFunction.wedding_id == wedding_id))
+    db.execute(delete(GuestProfile).where(GuestProfile.wedding_id == wedding_id))
+    db.execute(delete(WeddingMembership).where(WeddingMembership.wedding_id == wedding_id))
+    for log_row in db.scalars(select(AuditLog).where(AuditLog.wedding_id == wedding_id)).all():
+        log_row.wedding_id = None
+
+    db.delete(wedding)
+    record_audit(
+        db,
+        event_type="wedding.deleted",
+        actor_user=ctx.user,
+        organisation_id=org_id,
+        wedding_id=None,
+        target_type="wedding",
+        target_id=wedding_id,
+        metadata={"title": deleted_title},
+        ip_address=_ip(request),
+    )
+    db.commit()
+    return {"deleted_wedding_id": wedding_id, "title": deleted_title}
 
 
 @router.patch("/org/weddings/{wedding_id}/functions/{function_id}")

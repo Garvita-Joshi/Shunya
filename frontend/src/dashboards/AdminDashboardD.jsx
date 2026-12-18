@@ -28,7 +28,7 @@ import {
   SubTabBar,
 } from './DashboardUI'
 
-export default function AdminDashboardD({ onOpenSolver }) {
+export default function AdminDashboardD({ onOpenSolver, onOpenComparison }) {
   const [data, setData] = useState(null)
   const [tab, setTab] = useState('organisations')
   const [loading, setLoading] = useState(true)
@@ -193,7 +193,7 @@ export default function AdminDashboardD({ onOpenSolver }) {
           <div>
             <h2 className="font-royal text-2xl font-bold text-[#7a1837]">Admin &amp; Developer Console</h2>
             <p className="text-xs text-[#7c5647]">
-              Platform-wide governance across organisations, weddings, staff, support, and settings
+              Platform-wide governance across organisations, weddings, staff, solver benchmarks, and settings
             </p>
           </div>
         </div>
@@ -205,6 +205,15 @@ export default function AdminDashboardD({ onOpenSolver }) {
           >
             <RefreshCw className="h-3.5 w-3.5" /> Refresh
           </button>
+          {onOpenComparison && (
+            <button
+              type="button"
+              onClick={onOpenComparison}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#1f2a68]/30 bg-[#eef2ff] px-3.5 py-2 text-xs font-bold text-[#1f2a68] hover:bg-indigo-100 cursor-pointer"
+            >
+              <BarChart3 className="h-3.5 w-3.5" /> Algorithm Comparison
+            </button>
+          )}
           {onOpenSolver && (
             <button
               type="button"
@@ -231,7 +240,7 @@ export default function AdminDashboardD({ onOpenSolver }) {
         <KpiCard label="Weddings" value={m.total_weddings ?? 0} sub={`${m.ongoing_weddings ?? 0} ongoing · ${m.upcoming_weddings ?? 0} upcoming`} />
         <KpiCard label="Platform Users" value={m.total_users ?? 0} sub={`${m.active_users ?? 0} active`} accent="indigo" />
         <KpiCard label="Employees" value={m.total_employees ?? 0} sub={`${m.active_employees ?? 0} active`} accent="teal" />
-        <KpiCard label="Open Tickets" value={m.open_tickets ?? 0} sub={`${m.resolved_tickets ?? 0} resolved`} accent="amber" />
+        <KpiCard label="Completed Weddings" value={m.completed_weddings ?? 0} sub={`${m.ongoing_weddings ?? 0} currently live`} accent="amber" />
       </div>
 
       <SubTabBar tabs={tabs} active={tab} onChange={setTab} />

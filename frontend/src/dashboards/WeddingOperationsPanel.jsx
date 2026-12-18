@@ -142,28 +142,206 @@ export default function WeddingOperationsPanel({ weddingId, role }) {
             )}
           </div>
 
-          <section className="jaipur-card rounded-2xl p-5 space-y-3">
-            <h3 className="font-royal text-lg font-bold text-[#7a1837]">Authorised CSV Reports</h3>
-            <div className="flex flex-wrap gap-2">
-              {['guests', 'rsvp', 'functions', 'tasks', 'seating', ...(canSeeFinancials ? ['vendors', 'budget'] : [])].map((rt) => (
-                <button
-                  key={rt}
-                  type="button"
-                  onClick={async () => {
-                    try {
-                      await downloadWeddingCsvReportV1(weddingId, rt)
-                      setMessage(`Exported ${rt} report CSV.`)
-                    } catch (err) {
-                      setError(err.message)
-                    }
-                  }}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-[#dfbda7] bg-white px-3.5 py-2 text-xs font-semibold text-[#7a1837] hover:bg-[#fdf0f5] capitalize cursor-pointer"
-                >
-                  <Download className="h-3.5 w-3.5" /> {rt} CSV
-                </button>
-              ))}
-            </div>
-          </section>
+          {/* Jaipur-Themed Live Operations & Progress Metrics Charts */}
+          {(() => {
+            const fnTotal = progress.functions.total || 0
+            const fnPct = fnTotal > 0 ? Math.round((progress.functions.completed / fnTotal) * 100) : 0
+            const taskTotal = progress.tasks.total || 0
+            const taskDonePct = taskTotal > 0 ? Math.round((progress.tasks.completed / taskTotal) * 100) : 0
+            const vendorTotal = progress.vendors.total || 0
+            const vendorPct = vendorTotal > 0 ? Math.round((progress.vendors.booked / vendorTotal) * 100) : 0
+            const seatPct = Math.min(100, Math.round(progress.seating.coverage_pct || 0))
+
+            const gTotal = progress.guests.total || 0
+            const gAcc = progress.guests.accepted || 0
+            const gPend = progress.guests.pending ?? Math.max(0, gTotal - gAcc)
+            const gDecl = Math.max(0, gTotal - gAcc - gPend)
+            const accPct = gTotal > 0 ? Math.round((gAcc / gTotal) * 100) : 0
+            const pendPct = gTotal > 0 ? Math.round((gPend / gTotal) * 100) : 0
+
+            const radius = 40
+            const circ = 2 * Math.PI * radius
+            const accArc = gTotal > 0 ? (gAcc / gTotal) * circ : 0
+            const pendArc = gTotal > 0 ? (gPend / gTotal) * circ : 0
+            const declArc = Math.max(0, circ - accArc - pendArc)
+
+            const readinessBars = [
+              {
+                label: 'Ceremony Functions Completed',
+                count: `${progress.functions.completed} / ${fnTotal}`,
+                pct: fnPct,
+                bar: 'from-[#9f1d45] to-[#db2777]',
+              },
+              {
+                label: 'Staff Tasks Executed',
+                count: `${progress.tasks.completed} / ${taskTotal}`,
+                pct: taskDonePct,
+                bar: 'from-[#d97706] to-[#f59e0b]',
+              },
+              {
+                label: 'Vendors Confirmed & Booked',
+                count: `${progress.vendors.booked} / ${vendorTotal}`,
+                pct: vendorPct,
+                bar: 'from-[#1f2a68] to-[#6366f1]',
+              },
+              {
+                label: 'Guest Seating Coverage',
+                count: `${progress.seating.seated_guests} / ${progress.seating.total_guests} guests`,
+                pct: seatPct,
+                bar: 'from-[#0f766e] to-[#14b8a6]',
+              },
+            ]
+
+            return (
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+                {/* Execution & Readiness Chart */}
+                <section className="lg:col-span-7 jaipur-card rounded-2xl p-5 space-y-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <h3 className="font-royal text-lg font-bold text-[#7a1837]">
+                        Operations Readiness &amp; Execution Graph
+                      </h3>
+                      <p className="text-[11px] text-[#7c5647]">
+                        Live completion rates across functions, staff tasks, vendors, and seating solver coverage
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="space-y-3.5">
+                    {readinessBars.map((row) => (
+                      <div key={row.label} className="space-y-1">
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="font-semibold text-[#3b1521]">{row.label}</span>
+                          <span className="font-mono text-[11px] font-bold text-[#7a1837]">
+                            {row.count} ({row.pct}%)
+                          </span>
+                        </div>
+                        <div className="h-3 w-full rounded-full bg-[#f4e6da] overflow-hidden border border-[#e6cbb8]/60">
+                          <div
+                            className={`h-full rounded-full bg-gradient-to-r ${row.bar} transition-all duration-500`}
+                            style={{ width: `${row.pct}%` }}
+                          />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  {canSeeFinancials && progress.budget && (
+                    <div className="pt-3 border-t border-[#efdccb] space-y-1.5">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-bold text-[#7a1837]">Master INR Budget Burn</span>
+                        <span className="font-mono text-[11px] font-semibold text-[#5c362c]">
+                          {formatINR(progress.budget.total_actual_inr)} / {formatINR(progress.budget.total_estimated_inr)} ({progress.budget.utilization_pct}%)
+                        </span>
+                      </div>
+                      <div className="h-3 w-full rounded-full bg-[#f4e6da] overflow-hidden border border-[#e6cbb8]/60">
+                        <div
+                          className={`h-full rounded-full transition-all duration-500 ${
+                            progress.budget.utilization_pct > 100
+                              ? 'bg-red-600'
+                              : 'bg-gradient-to-r from-[#9f1d45] via-[#d97706] to-[#f59e0b]'
+                          }`}
+                          style={{ width: `${Math.min(100, Math.round(progress.budget.utilization_pct || 0))}%` }}
+                        />
+                      </div>
+                    </div>
+                  )}
+                </section>
+
+                {/* Guest RSVP Donut Visual */}
+                <section className="lg:col-span-5 jaipur-card rounded-2xl p-5 flex flex-col justify-between gap-4">
+                  <div>
+                    <h3 className="font-royal text-lg font-bold text-[#7a1837]">
+                      Guest RSVP &amp; Attendance Split
+                    </h3>
+                    <p className="text-[11px] text-[#7c5647]">
+                      Real-time headcount confirmation across {gTotal} active wedding guests
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-center sm:justify-start gap-6 py-1">
+                    <div className="relative h-28 w-28 shrink-0">
+                      <svg viewBox="0 0 100 100" className="h-full w-full -rotate-90">
+                        <circle
+                          cx="50"
+                          cy="50"
+                          r={radius}
+                          fill="transparent"
+                          stroke="#f3e4d7"
+                          strokeWidth="12"
+                        />
+                        {gTotal > 0 && (
+                          <>
+                            <circle
+                              cx="50"
+                              cy="50"
+                              r={radius}
+                              fill="transparent"
+                              stroke="#0f766e"
+                              strokeWidth="12"
+                              strokeDasharray={`${accArc} ${circ}`}
+                              strokeDashoffset={0}
+                            />
+                            <circle
+                              cx="50"
+                              cy="50"
+                              r={radius}
+                              fill="transparent"
+                              stroke="#d97706"
+                              strokeWidth="12"
+                              strokeDasharray={`${pendArc} ${circ}`}
+                              strokeDashoffset={-accArc}
+                            />
+                            {declArc > 0.5 && (
+                              <circle
+                                cx="50"
+                                cy="50"
+                                r={radius}
+                                fill="transparent"
+                                stroke="#be123c"
+                                strokeWidth="12"
+                                strokeDasharray={`${declArc} ${circ}`}
+                                strokeDashoffset={-(accArc + pendArc)}
+                              />
+                            )}
+                          </>
+                        )}
+                      </svg>
+                      <div className="absolute inset-0 flex flex-col items-center justify-center">
+                        <span className="font-royal text-2xl font-bold text-[#7a1837] leading-none">
+                          {accPct}%
+                        </span>
+                        <span className="text-[9px] font-bold uppercase tracking-wider text-[#7c5647] mt-0.5">
+                          Confirmed
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="flex-1 min-w-[150px] space-y-2 text-xs">
+                      <div className="flex items-center justify-between rounded-xl bg-[#ecfdf5] border border-[#bbf7d0] px-3 py-1.5">
+                        <span className="inline-flex items-center gap-1.5 font-semibold text-[#065f46]">
+                          <span className="h-2.5 w-2.5 rounded-full bg-[#0f766e]" /> Accepted
+                        </span>
+                        <span className="font-mono font-bold text-[#065f46]">{gAcc} ({accPct}%)</span>
+                      </div>
+                      <div className="flex items-center justify-between rounded-xl bg-[#fffbeb] border border-[#fde68a] px-3 py-1.5">
+                        <span className="inline-flex items-center gap-1.5 font-semibold text-[#92400e]">
+                          <span className="h-2.5 w-2.5 rounded-full bg-[#d97706]" /> Pending
+                        </span>
+                        <span className="font-mono font-bold text-[#92400e]">{gPend} ({pendPct}%)</span>
+                      </div>
+                      <div className="flex items-center justify-between rounded-xl bg-[#fff1f2] border border-[#fecdd3] px-3 py-1.5">
+                        <span className="inline-flex items-center gap-1.5 font-semibold text-[#9f1239]">
+                          <span className="h-2.5 w-2.5 rounded-full bg-[#be123c]" /> Declined
+                        </span>
+                        <span className="font-mono font-bold text-[#9f1239]">{gDecl}</span>
+                      </div>
+                    </div>
+                  </div>
+                </section>
+              </div>
+            )
+          })()}
         </div>
       )}
 

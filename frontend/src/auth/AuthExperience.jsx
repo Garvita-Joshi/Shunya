@@ -15,15 +15,14 @@ import {
 } from 'lucide-react'
 import {
   confirmPasswordReset,
-  fetchDevLatestOtp,
   loginAdmin,
+  loginCouple,
   loginEmployee,
+  loginGuest,
   loginOrganisation,
-  loginWithOtp,
   onboardCouple,
   onboardGuest,
   registerOrganisation,
-  requestOtp,
   requestPasswordReset,
   validateInvitationCode,
 } from './authV1Api'
@@ -87,15 +86,13 @@ export default function AuthExperience({ onAuthenticated, initialTab = 'organisa
   const [employeeCode, setEmployeeCode] = useState('')
   const [employeePassword, setEmployeePassword] = useState('')
 
-  // Bride/Groom & Guest OTP/Invitation state
-  const [otpFlowMode, setOtpFlowMode] = useState('onboard') // 'onboard' | 'returning'
+  // Bride/Groom & Guest direct login / invitation onboarding state (no OTP)
+  const [memberFlowMode, setMemberFlowMode] = useState('login') // 'login' | 'onboard'
   const [accessCode, setAccessCode] = useState('')
   const [invitePreview, setInvitePreview] = useState(null)
   const [channel, setChannel] = useState('sms')
   const [destination, setDestination] = useState('')
-  const [otpSent, setOtpSent] = useState(false)
-  const [otpCode, setOtpCode] = useState('')
-  const [devOtp, setDevOtp] = useState(null)
+  const [memberPassword, setMemberPassword] = useState('')
   const [fullName, setFullName] = useState('')
 
   // Inline Password Reset state
@@ -113,9 +110,7 @@ export default function AuthExperience({ onAuthenticated, initialTab = 'organisa
     setDestination('')
     setFullName('')
     setInvitePreview(null)
-    setOtpSent(false)
-    setOtpCode('')
-    setDevOtp(null)
+    setMemberPassword('')
   }
 
   const openInlineReset = (mode = 'request') => {
@@ -217,15 +212,20 @@ export default function AuthExperience({ onAuthenticated, initialTab = 'organisa
     }
   }
 
-  const handleSendOtp = async () => {
+  const handleMemberSubmit = async (e) => {
+    e.preventDefault()
     setLoading(true)
     setError(null)
-    setInfo(null)
-    setDevOtp(null)
     try {
-      let resolvedInvite = invitePreview
-      if (otpFlowMode === 'onboard') {
-        resolvedInvite = await validateInvitationCode(accessCode.trim())
+      let res
+      if (memberFlowMode === 'login') {
+        res =
+          activeTab === 'couple'
+            ? await loginCouple(destination.trim(), memberPassword)
+            : await loginGuest(destination.trim(), memberPassword)
+      } else {
+        const cleanCode = accessCode.trim()
+        const resolvedInvite = invitePreview || (await validateInvitationCode(cleanCode))
         if (activeTab === 'couple' && !['bride', 'groom'].includes(resolvedInvite.invite_type)) {
           throw new Error('This access code is for a guest. Please use the Relative / Guest portal.')
         }
@@ -233,77 +233,23 @@ export default function AuthExperience({ onAuthenticated, initialTab = 'organisa
           throw new Error('This access code is for a Bride or Groom. Please use the Bride / Groom portal.')
         }
         setInvitePreview(resolvedInvite)
-      }
-      const purpose =
-        otpFlowMode === 'returning'
-          ? 'otp_login'
-          : activeTab === 'guest'
-            ? 'guest_onboard'
-            : `${resolvedInvite?.invite_type || 'bride'}_onboard`
-
-      const cleanDest = destination.trim()
-      const res = await requestOtp({
-        destination: cleanDest,
-        channel,
-        purpose,
-        access_code: otpFlowMode === 'onboard' ? accessCode.trim() : null,
-      })
-      setOtpSent(true)
-      setOtpCode('')
-      if (IS_DEV) {
-        try {
-          const latest = await fetchDevLatestOtp(cleanDest, channel)
-          if (latest?.available && latest?.code) {
-            setDevOtp(latest)
-          }
-        } catch {
-          // Ignore dev-only OTP lookup errors when non-dev backend is active
+        if (activeTab === 'couple') {
+          res = await onboardCouple({
+            access_code: cleanCode,
+            destination: destination.trim(),
+            channel,
+            password: memberPassword,
+            full_name: fullName.trim() || null,
+          })
+        } else {
+          res = await onboardGuest({
+            access_code: cleanCode,
+            destination: destination.trim(),
+            channel,
+            password: memberPassword,
+            full_name: fullName.trim() || null,
+          })
         }
-      }
-      setInfo(
-        `OTP sent via ${channel === 'sms' ? 'SMS' : 'Email'} to ${cleanDest} (expires in ${res.expires_in_minutes} min). Enter the 6-digit code below.`
-      )
-    } catch (err) {
-      setOtpSent(false)
-      setError(err.message)
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  const handleCompleteOtp = async (e) => {
-    e.preventDefault()
-    if (!otpSent) {
-      await handleSendOtp()
-      return
-    }
-    const cleanOtp = otpCode.trim()
-    if (!cleanOtp) {
-      setError('Please enter the 6-digit OTP printed in the backend terminal.')
-      return
-    }
-    setLoading(true)
-    setError(null)
-    try {
-      let res
-      if (otpFlowMode === 'returning') {
-        res = await loginWithOtp({ destination: destination.trim(), channel, otp_code: cleanOtp })
-      } else if (activeTab === 'couple') {
-        res = await onboardCouple({
-          access_code: accessCode.trim(),
-          destination: destination.trim(),
-          channel,
-          otp_code: cleanOtp,
-          full_name: fullName.trim() || null,
-        })
-      } else {
-        res = await onboardGuest({
-          access_code: accessCode.trim(),
-          destination: destination.trim(),
-          channel,
-          otp_code: cleanOtp,
-          full_name: fullName.trim() || null,
-        })
       }
       onAuthenticated(res)
     } catch (err) {
@@ -787,49 +733,45 @@ export default function AuthExperience({ onAuthenticated, initialTab = 'organisa
                 </form>
               )}
 
-              {/* 3 & 4. BRIDE/GROOM AND GUEST INVITATION + OTP */}
+              {/* 3 & 4. BRIDE/GROOM AND GUEST SIGN IN + INVITATION ONBOARDING (NO OTP) */}
               {(activeTab === 'couple' || activeTab === 'guest') && (
                 <div className="space-y-4">
                   <div className="inline-flex rounded-xl border border-[#dfbda7] bg-[#f7e7da]/70 p-1 text-xs w-full max-w-md">
                     <button
                       type="button"
                       onClick={() => {
-                        setOtpFlowMode('onboard')
-                        setOtpSent(false)
-                        setOtpCode('')
-                        setDevOtp(null)
+                        setMemberFlowMode('login')
+                        setMemberPassword('')
                         setInfo(null)
                         setError(null)
                       }}
                       className={`flex-1 rounded-lg py-1.5 font-semibold cursor-pointer ${
-                        otpFlowMode === 'onboard'
+                        memberFlowMode === 'login'
                           ? 'bg-gradient-to-r from-[#9f1d45] to-[#c23b5a] text-[#fff8f0]'
                           : 'text-[#6c4134]'
                       }`}
                     >
-                      {activeTab === 'couple' ? 'Accept Bride/Groom Invite' : 'Join Wedding with Access Code'}
+                      {activeTab === 'couple' ? 'Bride / Groom Sign In' : 'Relative / Guest Sign In'}
                     </button>
                     <button
                       type="button"
                       onClick={() => {
-                        setOtpFlowMode('returning')
-                        setOtpSent(false)
-                        setOtpCode('')
-                        setDevOtp(null)
+                        setMemberFlowMode('onboard')
+                        setMemberPassword('')
                         setInfo(null)
                         setError(null)
                       }}
                       className={`flex-1 rounded-lg py-1.5 font-semibold cursor-pointer ${
-                        otpFlowMode === 'returning'
+                        memberFlowMode === 'onboard'
                           ? 'bg-gradient-to-r from-[#9f1d45] to-[#c23b5a] text-[#fff8f0]'
                           : 'text-[#6c4134]'
                       }`}
                     >
-                      Returning OTP Sign In
+                      {activeTab === 'couple' ? 'Accept Bride/Groom Invite' : 'Join with Access Code'}
                     </button>
                   </div>
 
-                  {otpFlowMode === 'onboard' && (
+                  {memberFlowMode === 'onboard' && (
                     <div className="rounded-xl border border-[#e6cab6] bg-[#fffaf4] p-4 space-y-3">
                       <div className="flex flex-wrap items-end gap-2">
                         <label className="flex-1 min-w-[200px] block text-xs">
@@ -850,11 +792,6 @@ export default function AuthExperience({ onAuthenticated, initialTab = 'organisa
                             onChange={(e) => {
                               setAccessCode(e.target.value.toUpperCase())
                               setInvitePreview(null)
-                              if (otpSent) {
-                                setOtpSent(false)
-                                setOtpCode('')
-                                setDevOtp(null)
-                              }
                             }}
                             placeholder={
                               activeTab === 'couple' ? 'RBEBR-TEST-0001' : 'RBEGU-TEST-0001'
@@ -887,112 +824,91 @@ export default function AuthExperience({ onAuthenticated, initialTab = 'organisa
                         <div className="rounded-lg bg-white border border-emerald-200 px-3 py-2 text-[11px] text-[#4b231b]">
                           <strong>{invitePreview.wedding_title}</strong> ({invitePreview.couple_names}) · Invited as{' '}
                           <span className="uppercase font-bold text-[#9f1d45]">{invitePreview.invite_type}</span> ·
-                          Verify contact matching <code>{invitePreview.masked_destination}</code>
+                          Enter contact matching <code>{invitePreview.masked_destination}</code>
                         </div>
                       )}
                     </div>
                   )}
 
-                  <form onSubmit={handleCompleteOtp} className="space-y-3">
+                  <form onSubmit={handleMemberSubmit} className="space-y-3">
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                      <label className="block text-xs">
-                        <span className="font-semibold text-[#5a2b20]">Channel</span>
-                        <select
-                          value={channel}
-                          onChange={(e) => {
-                            setChannel(e.target.value)
-                            setOtpSent(false)
-                            setOtpCode('')
-                            setDevOtp(null)
-                            setInfo(null)
-                            setError(null)
-                          }}
-                          className="mt-1 w-full rounded-xl border border-[#dfbda7] bg-white px-3 py-2 text-xs"
-                        >
-                          <option value="sms">Phone (SMS OTP)</option>
-                          <option value="email">Email OTP</option>
-                        </select>
-                      </label>
-                      <label className="block text-xs sm:col-span-2">
+                      {memberFlowMode === 'onboard' && (
+                        <label className="block text-xs">
+                          <span className="font-semibold text-[#5a2b20]">Invited Contact Type</span>
+                          <select
+                            value={channel}
+                            onChange={(e) => setChannel(e.target.value)}
+                            className="mt-1 w-full rounded-xl border border-[#dfbda7] bg-white px-3 py-2 text-xs"
+                          >
+                            <option value="sms">Phone Number</option>
+                            <option value="email">Email Address</option>
+                          </select>
+                        </label>
+                      )}
+                      <label className={`block text-xs ${memberFlowMode === 'onboard' ? 'sm:col-span-2' : 'sm:col-span-2'}`}>
                         <span className="font-semibold text-[#5a2b20] inline-flex items-center gap-1">
                           {channel === 'sms' ? <Phone className="h-3 w-3" /> : <Mail className="h-3 w-3" />}
-                          {channel === 'sms' ? 'Phone Number' : 'Email Address'}
+                          {memberFlowMode === 'login'
+                            ? 'Email Address or Phone Number'
+                            : channel === 'sms'
+                              ? 'Invited Phone Number'
+                              : 'Invited Email Address'}
                         </span>
-                        <div className="mt-1 flex gap-2">
-                          <input
-                            required
-                            list={
-                              IS_DEV
-                                ? activeTab === 'couple'
-                                  ? 'dev-couple-contacts'
-                                  : 'dev-guest-contacts'
-                                : undefined
-                            }
-                            value={destination}
-                            onChange={(e) => {
-                              setDestination(e.target.value)
-                              if (otpSent) {
-                                setOtpSent(false)
-                                setOtpCode('')
-                                setDevOtp(null)
-                              }
-                            }}
-                            placeholder={
-                              channel === 'sms'
-                                ? activeTab === 'couple'
-                                  ? '+919800001111'
-                                  : '+919800003333'
-                                : activeTab === 'couple'
-                                  ? 'bride@shunya.test'
-                                  : 'guest@shunya.test'
-                            }
-                            className="flex-1 rounded-xl border border-[#dfbda7] bg-white px-3 py-2 text-xs"
-                          />
-                          {IS_DEV && activeTab === 'couple' && (
-                            <datalist id="dev-couple-contacts">
-                              {channel === 'sms' ? (
-                                <>
-                                  <option value="+919800001111">Ananya (Returning Bride)</option>
-                                  <option value="+919800002222">Vikram (Returning Groom)</option>
-                                  <option value="+919800004444">Diya (Invite RBEBR-TEST-0001)</option>
-                                  <option value="+919800005555">Kabir (Invite RBEGR-TEST-0001)</option>
-                                </>
-                              ) : (
-                                <>
-                                  <option value="bride@shunya.test">Ananya (Returning Bride)</option>
-                                  <option value="groom@shunya.test">Vikram (Returning Groom)</option>
-                                  <option value="diya@shunya.test">Diya (Invite RBEBR-TEST-0001)</option>
-                                  <option value="kabir@shunya.test">Kabir (Invite RBEGR-TEST-0001)</option>
-                                </>
-                              )}
-                            </datalist>
-                          )}
-                          {IS_DEV && activeTab === 'guest' && (
-                            <datalist id="dev-guest-contacts">
-                              {channel === 'sms' ? (
-                                <option value="+919800003333">Rajesh Uncle (Guest · Invite RBEGU-TEST-0001)</option>
-                              ) : (
-                                <option value="guest@shunya.test">Rajesh Uncle (Guest · Invite RBEGU-TEST-0001)</option>
-                              )}
-                            </datalist>
-                          )}
-                          <button
-                            type="button"
-                            disabled={
-                              loading ||
-                              !destination.trim() ||
-                              (otpFlowMode === 'onboard' && !accessCode.trim())
-                            }
-                            onClick={handleSendOtp}
-                            className="rounded-xl border border-[#c96228] bg-[#fff4ec] px-3.5 py-2 text-xs font-bold text-[#9f1d45] hover:bg-[#9f1d45] hover:text-white transition disabled:opacity-50 cursor-pointer shrink-0"
-                          >
-                            {otpSent ? 'Resend OTP' : 'Send OTP'}
-                          </button>
-                        </div>
+                        <input
+                          required
+                          list={
+                            IS_DEV
+                              ? activeTab === 'couple'
+                                ? 'dev-couple-contacts'
+                                : 'dev-guest-contacts'
+                              : undefined
+                          }
+                          value={destination}
+                          onChange={(e) => setDestination(e.target.value)}
+                          placeholder={
+                            memberFlowMode === 'login'
+                              ? activeTab === 'couple'
+                                ? 'bride@shunya.test or +919800001111'
+                                : 'guest@shunya.test or +919800003333'
+                              : channel === 'sms'
+                                ? '+919800004444'
+                                : 'diya@shunya.test'
+                          }
+                          className="mt-1 w-full rounded-xl border border-[#dfbda7] bg-white px-3 py-2 text-xs"
+                        />
+                        {IS_DEV && activeTab === 'couple' && (
+                          <datalist id="dev-couple-contacts">
+                            <option value="bride@shunya.test">Ananya (Returning Bride · pw: 12345)</option>
+                            <option value="+919800001111">Ananya (Phone · pw: 12345)</option>
+                            <option value="groom@shunya.test">Vikram (Returning Groom · pw: 12345)</option>
+                            <option value="+919800004444">Diya (Invite RBEBR-TEST-0001)</option>
+                          </datalist>
+                        )}
+                        {IS_DEV && activeTab === 'guest' && (
+                          <datalist id="dev-guest-contacts">
+                            <option value="guest@shunya.test">Rajesh Uncle (Guest · pw: 12345)</option>
+                            <option value="+919800003333">Rajesh Uncle (Phone · pw: 12345)</option>
+                          </datalist>
+                        )}
+                      </label>
+
+                      <label className={`block text-xs ${memberFlowMode === 'onboard' ? 'sm:col-span-3' : 'sm:col-span-1'}`}>
+                        <span className="font-semibold text-[#5a2b20]">
+                          {memberFlowMode === 'login' ? 'Password' : 'Create Account Password (min 5 chars)'}
+                        </span>
+                        <input
+                          type="password"
+                          required
+                          minLength={memberFlowMode === 'onboard' ? 5 : 1}
+                          value={memberPassword}
+                          onChange={(e) => setMemberPassword(e.target.value)}
+                          placeholder={memberFlowMode === 'login' ? '12345' : 'Set a strong password'}
+                          className="mt-1 w-full rounded-xl border border-[#dfbda7] bg-white px-3 py-2 text-xs"
+                        />
                       </label>
                     </div>
 
-                    {otpFlowMode === 'onboard' && (
+                    {memberFlowMode === 'onboard' && (
                       <label className="block text-xs">
                         <span className="font-semibold text-[#5a2b20]">Your Display Name (Optional)</span>
                         <input
@@ -1004,62 +920,16 @@ export default function AuthExperience({ onAuthenticated, initialTab = 'organisa
                       </label>
                     )}
 
-                    {otpSent && (
-                      <div className="rounded-xl border border-[#e6cab6] bg-[#fffaf4] p-4 space-y-3">
-                        {IS_DEV && devOtp?.available && devOtp?.code && (
-                          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-950">
-                            <span>
-                              Local Dev {devOtp.channel === 'email' ? 'Email' : 'SMS'} OTP:{' '}
-                              <code className="font-mono font-bold text-[#7a1837] tracking-widest bg-white px-2 py-0.5 rounded border border-amber-300">
-                                {devOtp.code}
-                              </code>
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => setOtpCode(devOtp.code)}
-                              className="rounded-lg bg-[#9f1d45] px-2.5 py-1 text-[11px] font-bold text-white hover:brightness-105 cursor-pointer"
-                            >
-                              Fill OTP
-                            </button>
-                          </div>
-                        )}
-                        <div className="flex flex-wrap items-end gap-3">
-                          <label className="block text-xs w-56">
-                            <span className="font-semibold text-[#5a2b20]">6-Digit OTP Code</span>
-                            <input
-                              required
-                              autoFocus
-                              inputMode="numeric"
-                              value={otpCode}
-                              onChange={(e) => setOtpCode(e.target.value)}
-                              placeholder="Enter 6-digit OTP"
-                              maxLength={8}
-                              className="mt-1 w-full rounded-xl border border-[#dfbda7] bg-white px-3 py-2 text-xs font-mono tracking-widest"
-                            />
-                          </label>
-                          <button
-                            type="submit"
-                            disabled={loading || !otpCode.trim()}
-                            className="rounded-xl bg-gradient-to-r from-[#9f1d45] to-[#c23b5a] px-5 py-2.5 text-xs font-bold text-[#fff8f0] shadow-xs disabled:opacity-60 cursor-pointer"
-                          >
-                            {loading
-                              ? 'Verifying...'
-                              : otpFlowMode === 'returning'
-                                ? 'Verify & Sign In'
-                                : 'Verify OTP & Join Wedding'}
-                          </button>
-                        </div>
-                      </div>
-                    )}
                     {IS_DEV && (
                       <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#e6cab6] bg-[#fffaf4] px-3 py-2 text-[11px] text-[#7c5647]">
                         {activeTab === 'couple' ? (
                           <>
                             <span>
-                              {otpFlowMode === 'returning' ? (
+                              {memberFlowMode === 'login' ? (
                                 <>
-                                  Test Bride: <code className="font-mono font-bold text-[#7a1837]">+919800001111</code> · Groom:{' '}
-                                  <code className="font-mono font-bold text-[#7a1837]">+919800002222</code>
+                                  Test Bride: <code className="font-mono font-bold text-[#7a1837]">bride@shunya.test</code> /{' '}
+                                  <code className="font-mono font-bold text-[#7a1837]">+919800001111</code> · Password:{' '}
+                                  <code className="font-mono font-bold text-[#7a1837]">12345</code>
                                 </>
                               ) : (
                                 <>
@@ -1072,16 +942,15 @@ export default function AuthExperience({ onAuthenticated, initialTab = 'organisa
                               type="button"
                               onClick={() => {
                                 setChannel('sms')
-                                setOtpSent(false)
-                                setOtpCode('')
-                                setDevOtp(null)
                                 setInfo(null)
                                 setError(null)
-                                if (otpFlowMode === 'returning') {
-                                  setDestination('+919800001111')
+                                if (memberFlowMode === 'login') {
+                                  setDestination('bride@shunya.test')
+                                  setMemberPassword('12345')
                                 } else {
                                   setAccessCode('RBEBR-TEST-0001')
                                   setDestination('+919800004444')
+                                  setMemberPassword('12345')
                                 }
                               }}
                               className="font-bold text-[#9f1d45] hover:underline cursor-pointer"
@@ -1092,9 +961,11 @@ export default function AuthExperience({ onAuthenticated, initialTab = 'organisa
                         ) : (
                           <>
                             <span>
-                              {otpFlowMode === 'returning' ? (
+                              {memberFlowMode === 'login' ? (
                                 <>
-                                  Test Guest: <code className="font-mono font-bold text-[#7a1837]">+919800003333</code>
+                                  Test Guest: <code className="font-mono font-bold text-[#7a1837]">guest@shunya.test</code> /{' '}
+                                  <code className="font-mono font-bold text-[#7a1837]">+919800003333</code> · Password:{' '}
+                                  <code className="font-mono font-bold text-[#7a1837]">12345</code>
                                 </>
                               ) : (
                                 <>
@@ -1107,16 +978,15 @@ export default function AuthExperience({ onAuthenticated, initialTab = 'organisa
                               type="button"
                               onClick={() => {
                                 setChannel('sms')
-                                setOtpSent(false)
-                                setOtpCode('')
-                                setDevOtp(null)
                                 setInfo(null)
                                 setError(null)
-                                if (otpFlowMode === 'returning') {
-                                  setDestination('+919800003333')
+                                if (memberFlowMode === 'login') {
+                                  setDestination('guest@shunya.test')
+                                  setMemberPassword('12345')
                                 } else {
                                   setAccessCode('RBEGU-TEST-0001')
                                   setDestination('+919800003333')
+                                  setMemberPassword('12345')
                                 }
                               }}
                               className="font-bold text-[#9f1d45] hover:underline cursor-pointer"
@@ -1127,6 +997,20 @@ export default function AuthExperience({ onAuthenticated, initialTab = 'organisa
                         )}
                       </div>
                     )}
+
+                    <button
+                      type="submit"
+                      disabled={loading || !destination.trim() || !memberPassword || (memberFlowMode === 'onboard' && !accessCode.trim())}
+                      className="rounded-xl bg-gradient-to-r from-[#9f1d45] to-[#c23b5a] px-5 py-2.5 text-xs font-bold text-[#fff8f0] shadow-xs disabled:opacity-60 cursor-pointer"
+                    >
+                      {loading
+                        ? 'Signing in...'
+                        : memberFlowMode === 'login'
+                          ? activeTab === 'couple'
+                            ? 'Bride / Groom Sign In'
+                            : 'Relative / Guest Sign In'
+                          : 'Verify Access Code & Join Wedding'}
+                    </button>
                   </form>
                 </div>
               )}

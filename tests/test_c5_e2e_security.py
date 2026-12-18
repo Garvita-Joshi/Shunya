@@ -181,31 +181,23 @@ def test_complete_five_role_end_to_end_lifecycle_and_no_secret_leakage(e2e_env) 
         json={"invite_type": "groom", "intended_name": "Kabir", "intended_email": "kabir@couple.test"},
     ).json()["access_code"]
 
-    client.post(
-        "/api/v1/auth/otp/request",
-        json={"destination": "+919822220001", "channel": "sms", "purpose": "bride_onboard", "access_code": bride_code},
-    )
     bride_tok = client.post(
         "/api/v1/auth/couple/onboard",
         json={
             "access_code": bride_code,
             "destination": "+919822220001",
             "channel": "sms",
-            "otp_code": otp_spy.sent[-1].code,
+            "password": "BridePassword123",
         },
     ).json()["access_token"]
 
-    client.post(
-        "/api/v1/auth/otp/request",
-        json={"destination": "kabir@couple.test", "channel": "email", "purpose": "groom_onboard", "access_code": groom_code},
-    )
     groom_tok = client.post(
         "/api/v1/auth/couple/onboard",
         json={
             "access_code": groom_code,
             "destination": "kabir@couple.test",
             "channel": "email",
-            "otp_code": otp_spy.sent[-1].code,
+            "password": "GroomPassword123",
         },
     ).json()["access_token"]
 
@@ -219,17 +211,13 @@ def test_complete_five_role_end_to_end_lifecycle_and_no_secret_leakage(e2e_env) 
         json={"intended_name": "Dadi Ji", "intended_phone": "+919822220009"},
     ).json()["access_code"]
 
-    client.post(
-        "/api/v1/auth/otp/request",
-        json={"destination": "+919822220009", "channel": "sms", "purpose": "guest_onboard", "access_code": g_code},
-    )
     guest_onboard = client.post(
         "/api/v1/auth/guest/onboard",
         json={
             "access_code": g_code,
             "destination": "+919822220009",
             "channel": "sms",
-            "otp_code": otp_spy.sent[-1].code,
+            "password": "GuestPassword123",
         },
     )
     assert guest_onboard.status_code == 200
@@ -243,14 +231,10 @@ def test_complete_five_role_end_to_end_lifecycle_and_no_secret_leakage(e2e_env) 
         == 200
     )
 
-    # Returning OTP login for guest
-    client.post(
-        "/api/v1/auth/otp/request",
-        json={"destination": "+919822220009", "channel": "sms", "purpose": "otp_login"},
-    )
+    # Returning password login for guest (no OTP)
     returning = client.post(
-        "/api/v1/auth/otp/login",
-        json={"destination": "+919822220009", "channel": "sms", "otp_code": otp_spy.sent[-1].code},
+        "/api/v1/auth/guest/login",
+        json={"identifier": "+919822220009", "password": "GuestPassword123"},
     )
     assert returning.status_code == 200
     assert returning.json()["user"]["role"] == "guest"

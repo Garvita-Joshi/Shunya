@@ -16,8 +16,7 @@ from backend.schemas.auth import (
     InvitationOnboardRequest,
     InvitationValidateRequest,
     LogoutRequest,
-    OTPLoginPayload,
-    OTPRequestPayload,
+    MemberLoginRequest,
     OrganisationLoginRequest,
     OrganisationRegisterRequest,
     PasswordChangePayload,
@@ -37,19 +36,15 @@ from backend.services.recovery_service import (
 from backend.services.auth_service import (
     authenticate_admin,
     authenticate_employee,
+    authenticate_member_login,
     authenticate_organisation,
-    authenticate_otp_login,
     create_auth_session,
     get_user_from_access_token,
     logout_session,
-    normalize_destination,
-    phone_variants,
     register_organisation,
-    request_otp_challenge,
     rotate_refresh_session,
     serialize_user_profile,
 )
-from backend.services.otp_provider import get_latest_dev_otp
 
 router = APIRouter(prefix="/api/v1/auth", tags=["Auth v1"])
 
@@ -192,80 +187,51 @@ def employee_login(
     }
 
 
-@router.post("/otp/request")
-def otp_request(
-    payload: OTPRequestPayload,
-    request: Request,
-    db: Session = Depends(get_db),
-) -> dict[str, Any]:
-    cfg = get_settings()
-    # Onboarding purposes require a valid invitation; otp_login is for returning accounts.
-    invitation_id: int | None = None
-    if payload.purpose in {"bride_onboard", "groom_onboard", "guest_onboard"}:
-        from backend.services.invitation_service import resolve_pending_invitation_for_otp
-
-        inv = resolve_pending_invitation_for_otp(
-            db,
-            access_code=payload.access_code or "",
-            destination=payload.destination,
-            channel=payload.channel,
-            purpose=payload.purpose,
-        )
-        invitation_id = inv.id
-
-    request_otp_challenge(
-        db,
-        destination=payload.destination,
-        channel=payload.channel,
-        purpose=payload.purpose,
-        invitation_id=invitation_id,
-        requester_ip=_client_ip(request),
-        settings=cfg,
-    )
-    # Never expose OTP value in API response
-    return {
-        "message": "OTP dispatched if the request is eligible.",
-        "expires_in_minutes": cfg.otp_expiry_minutes,
-    }
-
-
-@router.get("/dev-otp/latest")
-def get_dev_latest_otp(
-    destination: str,
-    channel: str = "sms",
-) -> dict[str, Any]:
-    """Development-only helper returning the latest console-dispatched OTP for browser testing."""
-    cfg = get_settings()
-    if cfg.app_env != "development" or cfg.otp_provider.lower() != "console":
-        raise HTTPException(status_code=404, detail="Not available.")
-    norm_dest = normalize_destination(destination, channel)
-    candidates = phone_variants(norm_dest) if channel == "sms" else [norm_dest]
-    rec = get_latest_dev_otp(candidates, channel=channel)
-    if rec is None:
-        return {"available": False}
-    return {
-        "available": True,
-        "channel": rec.channel,
-        "destination": rec.destination,
-        "purpose": rec.purpose,
-        "code": rec.code,
-        "expires_minutes": rec.expires_minutes,
-    }
-
-
-@router.post("/otp/login")
-def otp_login(
-    payload: OTPLoginPayload,
+@router.post("/couple/login")
+def couple_login(
+    payload: MemberLoginRequest,
     request: Request,
     response: Response,
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     cfg = get_settings()
-    user = authenticate_otp_login(
+    user = authenticate_member_login(
         db,
-        destination=payload.destination,
-        channel=payload.channel,
-        otp_code=payload.otp_code,
+        identifier=payload.identifier,
+        password=payload.password,
+        allowed_roles={"bride", "groom"},
+        ip_address=_client_ip(request),
+        settings=cfg,
+    )
+    access_token, expires_in, raw_refresh, _ = create_auth_session(
+        db,
+        user=user,
+        user_agent=request.headers.get("user-agent"),
+        ip_address=_client_ip(request),
+        settings=cfg,
+    )
+    set_refresh_cookie(response, raw_refresh, cfg)
+    return {
+        "access_token": access_token,
+        "token_type": "bearer",
+        "expires_in": expires_in,
+        "user": serialize_user_profile(db, user),
+    }
+
+
+@router.post("/guest/login")
+def guest_login(
+    payload: MemberLoginRequest,
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    cfg = get_settings()
+    user = authenticate_member_login(
+        db,
+        identifier=payload.identifier,
+        password=payload.password,
+        allowed_roles={"guest"},
         ip_address=_client_ip(request),
         settings=cfg,
     )
@@ -378,7 +344,7 @@ def couple_onboard(
         access_code=payload.access_code,
         destination=payload.destination,
         channel=payload.channel,
-        otp_code=payload.otp_code,
+        password=payload.password,
         full_name=payload.full_name,
         ip_address=_client_ip(request),
         settings=cfg,
@@ -414,7 +380,7 @@ def guest_onboard(
         access_code=payload.access_code,
         destination=payload.destination,
         channel=payload.channel,
-        otp_code=payload.otp_code,
+        password=payload.password,
         full_name=payload.full_name,
         ip_address=_client_ip(request),
         settings=cfg,

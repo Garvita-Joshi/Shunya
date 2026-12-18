@@ -183,11 +183,15 @@ def test_announcement_delivered_to_bride_groom_relatives_and_staff(broadcast_env
         json={"invite_type": "groom", "intended_name": "Arjun", "intended_email": "arjun@couple.test"},
     ).json()["access_code"]
 
-    client.post("/api/v1/auth/otp/request", json={"destination": "+919820000001", "channel": "sms", "purpose": "bride_onboard", "access_code": bride_code})
-    bride_tok = client.post("/api/v1/auth/couple/onboard", json={"access_code": bride_code, "destination": "+919820000001", "channel": "sms", "otp_code": otp_spy.sent[-1].code}).json()["access_token"]
+    bride_tok = client.post(
+        "/api/v1/auth/couple/onboard",
+        json={"access_code": bride_code, "destination": "+919820000001", "channel": "sms", "password": "BridePassword123"},
+    ).json()["access_token"]
 
-    client.post("/api/v1/auth/otp/request", json={"destination": "arjun@couple.test", "channel": "email", "purpose": "groom_onboard", "access_code": groom_code})
-    groom_tok = client.post("/api/v1/auth/couple/onboard", json={"access_code": groom_code, "destination": "arjun@couple.test", "channel": "email", "otp_code": otp_spy.sent[-1].code}).json()["access_token"]
+    groom_tok = client.post(
+        "/api/v1/auth/couple/onboard",
+        json={"access_code": groom_code, "destination": "arjun@couple.test", "channel": "email", "password": "GroomPassword123"},
+    ).json()["access_token"]
 
     gp = client.post(
         f"/api/v1/couple/weddings/{w1_id}/guests",
@@ -199,8 +203,10 @@ def test_announcement_delivered_to_bride_groom_relatives_and_staff(broadcast_env
         headers=_h(bride_tok),
         json={"intended_name": "Chacha Ji", "intended_phone": "+919820000010", "guest_profile_id": gp},
     ).json()["access_code"]
-    client.post("/api/v1/auth/otp/request", json={"destination": "+919820000010", "channel": "sms", "purpose": "guest_onboard", "access_code": rel_code})
-    guest_tok = client.post("/api/v1/auth/guest/onboard", json={"access_code": rel_code, "destination": "+919820000010", "channel": "sms", "otp_code": otp_spy.sent[-1].code}).json()["access_token"]
+    guest_tok = client.post(
+        "/api/v1/auth/guest/onboard",
+        json={"access_code": rel_code, "destination": "+919820000010", "channel": "sms", "password": "GuestPassword123"},
+    ).json()["access_token"]
 
     # Organiser publishes broadcast announcement for all members of Wedding 1
     post_res = client.post(

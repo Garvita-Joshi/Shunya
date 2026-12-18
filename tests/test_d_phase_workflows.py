@@ -199,11 +199,15 @@ def test_phase_d_complete_five_role_workflows_support_notifications_and_security
         json={"invite_type": "groom", "intended_name": "Vikram", "intended_email": "vikram@couple.test"},
     ).json()["access_code"]
 
-    client.post("/api/v1/auth/otp/request", json={"destination": "+919810000001", "channel": "sms", "purpose": "bride_onboard", "access_code": bride_code})
-    bride_tok = client.post("/api/v1/auth/couple/onboard", json={"access_code": bride_code, "destination": "+919810000001", "channel": "sms", "otp_code": otp_spy.sent[-1].code}).json()["access_token"]
+    bride_tok = client.post(
+        "/api/v1/auth/couple/onboard",
+        json={"access_code": bride_code, "destination": "+919810000001", "channel": "sms", "password": "BridePassword123"},
+    ).json()["access_token"]
 
-    client.post("/api/v1/auth/otp/request", json={"destination": "vikram@couple.test", "channel": "email", "purpose": "groom_onboard", "access_code": groom_code})
-    groom_tok = client.post("/api/v1/auth/couple/onboard", json={"access_code": groom_code, "destination": "vikram@couple.test", "channel": "email", "otp_code": otp_spy.sent[-1].code}).json()["access_token"]
+    groom_tok = client.post(
+        "/api/v1/auth/couple/onboard",
+        json={"access_code": groom_code, "destination": "vikram@couple.test", "channel": "email", "password": "GroomPassword123"},
+    ).json()["access_token"]
 
     # Bride adds 4 guests (2 in FAM-01, 2 in FAM-02) & submits a seating preference; Groom sees identical shared data!
     gp1 = client.post(f"/api/v1/couple/weddings/{w1_id}/guests", headers=_h(bride_tok), json={"solver_guest_id": 1, "full_name": "Rajesh Uncle", "phone": "+919810000010", "family_id": "FAM-01"}).json()["guest"]["id"]
@@ -239,11 +243,15 @@ def test_phase_d_complete_five_role_workflows_support_notifications_and_security
     g1_code = client.post(f"/api/v1/couple/weddings/{w1_id}/invitations/guest", headers=_h(bride_tok), json={"intended_name": "Rajesh Uncle", "intended_phone": "+919810000010", "guest_profile_id": gp1}).json()["access_code"]
     g3_code = client.post(f"/api/v1/couple/weddings/{w1_id}/invitations/guest", headers=_h(bride_tok), json={"intended_name": "Other Guest", "intended_phone": "+919810000099", "guest_profile_id": gp3}).json()["access_code"]
 
-    client.post("/api/v1/auth/otp/request", json={"destination": "+919810000010", "channel": "sms", "purpose": "guest_onboard", "access_code": g1_code})
-    g1_tok = client.post("/api/v1/auth/guest/onboard", json={"access_code": g1_code, "destination": "+919810000010", "channel": "sms", "otp_code": otp_spy.sent[-1].code}).json()["access_token"]
+    g1_tok = client.post(
+        "/api/v1/auth/guest/onboard",
+        json={"access_code": g1_code, "destination": "+919810000010", "channel": "sms", "password": "GuestPassword123"},
+    ).json()["access_token"]
 
-    client.post("/api/v1/auth/otp/request", json={"destination": "+919810000099", "channel": "sms", "purpose": "guest_onboard", "access_code": g3_code})
-    g3_tok = client.post("/api/v1/auth/guest/onboard", json={"access_code": g3_code, "destination": "+919810000099", "channel": "sms", "otp_code": otp_spy.sent[-1].code}).json()["access_token"]
+    g3_tok = client.post(
+        "/api/v1/auth/guest/onboard",
+        json={"access_code": g3_code, "destination": "+919810000099", "channel": "sms", "password": "GuestPassword123"},
+    ).json()["access_token"]
 
     g1_exp = client.get(f"/api/v1/guest/weddings/{w1_id}/experience", headers=_h(g1_tok))
     assert g1_exp.status_code == 200

@@ -139,27 +139,20 @@ export async function validateInvitationCode(accessCode) {
   )
 }
 
-export async function requestOtp(payload) {
-  return apiV1Fetch(
-    '/api/v1/auth/otp/request',
-    { method: 'POST', body: JSON.stringify(payload) },
-    { retryOn401: false, includeAuth: false }
-  )
-}
-
-export async function fetchDevLatestOtp(destination, channel = 'sms') {
-  const params = new URLSearchParams({ destination, channel })
-  return apiV1Fetch(
-    `/api/v1/auth/dev-otp/latest?${params.toString()}`,
-    { method: 'GET' },
-    { retryOn401: false, includeAuth: false }
-  )
-}
-
-export async function loginWithOtp(payload) {
+export async function loginCouple(identifier, password) {
   const data = await apiV1Fetch(
-    '/api/v1/auth/otp/login',
-    { method: 'POST', body: JSON.stringify(payload) },
+    '/api/v1/auth/couple/login',
+    { method: 'POST', body: JSON.stringify({ identifier, password }) },
+    { retryOn401: false, includeAuth: false }
+  )
+  setAccessToken(data.access_token)
+  return data
+}
+
+export async function loginGuest(identifier, password) {
+  const data = await apiV1Fetch(
+    '/api/v1/auth/guest/login',
+    { method: 'POST', body: JSON.stringify({ identifier, password }) },
     { retryOn401: false, includeAuth: false }
   )
   setAccessToken(data.access_token)

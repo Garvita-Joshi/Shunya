@@ -135,39 +135,26 @@ def test_bride_and_groom_separate_onboarding_single_use_and_revocation(c2_3_env)
     assert val.json()["invite_type"] == "bride"
     assert val.json()["intended_name"] == "Ananya Verma"
 
-    # Wrong destination cannot request OTP for bride's invitation
+    # Wrong destination cannot complete onboarding with bride's invitation
     wrong_dest = client.post(
-        "/api/v1/auth/otp/request",
+        "/api/v1/auth/couple/onboard",
         json={
+            "access_code": bride_code,
             "destination": "+919999999999",
             "channel": "sms",
-            "purpose": "bride_onboard",
-            "access_code": bride_code,
+            "password": "BridePassword123",
         },
     )
     assert wrong_dest.status_code == 403
 
-    # Bride requests OTP and completes onboarding
-    assert (
-        client.post(
-            "/api/v1/auth/otp/request",
-            json={
-                "destination": "+919800001111",
-                "channel": "sms",
-                "purpose": "bride_onboard",
-                "access_code": bride_code,
-            },
-        ).status_code
-        == 200
-    )
-    bride_otp = otp_spy.sent[-1].code
+    # Bride completes direct password onboarding (no OTP)
     bride_res = client.post(
         "/api/v1/auth/couple/onboard",
         json={
             "access_code": bride_code,
             "destination": "+919800001111",
             "channel": "sms",
-            "otp_code": bride_otp,
+            "password": "BridePassword123",
         },
     )
     assert bride_res.status_code == 200
@@ -188,26 +175,13 @@ def test_bride_and_groom_separate_onboarding_single_use_and_revocation(c2_3_env)
         )
 
     assert client.post("/api/v1/auth/invitations/validate", json={"access_code": groom_code}).status_code == 400
-    assert (
-        client.post(
-            "/api/v1/auth/otp/request",
-            json={
-                "destination": "vikram@couple.test",
-                "channel": "email",
-                "purpose": "groom_onboard",
-                "access_code": new_groom_code,
-            },
-        ).status_code
-        == 200
-    )
-    groom_otp = otp_spy.sent[-1].code
     groom_res = client.post(
         "/api/v1/auth/couple/onboard",
         json={
             "access_code": new_groom_code,
             "destination": "vikram@couple.test",
             "channel": "email",
-            "otp_code": groom_otp,
+            "password": "GroomPassword123",
         },
     )
     assert groom_res.status_code == 200
@@ -274,54 +248,28 @@ def test_guest_multi_wedding_onboarding_expiry_and_revocation(c2_3_env) -> None:
     assert client.post("/api/v1/auth/invitations/validate", json={"access_code": code_exp}).status_code == 400
     assert client.post("/api/v1/auth/invitations/validate", json={"access_code": code_rev}).status_code == 400
 
-    # Guest onboards into Wedding 1
-    assert (
-        client.post(
-            "/api/v1/auth/otp/request",
-            json={
-                "destination": "+919811112222",
-                "channel": "sms",
-                "purpose": "guest_onboard",
-                "access_code": code_w1,
-            },
-        ).status_code
-        == 200
-    )
-    otp1 = otp_spy.sent[-1].code
+    # Guest onboards into Wedding 1 with password (no OTP)
     res1 = client.post(
         "/api/v1/auth/guest/onboard",
         json={
             "access_code": code_w1,
             "destination": "+919811112222",
             "channel": "sms",
-            "otp_code": otp1,
+            "password": "GuestPassword123",
         },
     )
     assert res1.status_code == 200
     guest_user_id = res1.json()["user"]["id"]
     assert res1.json()["solver_guest_id"] == 12
 
-    # Same guest onboards into Wedding 2 -> links to EXISTING guest account!
-    assert (
-        client.post(
-            "/api/v1/auth/otp/request",
-            json={
-                "destination": "+919811112222",
-                "channel": "sms",
-                "purpose": "guest_onboard",
-                "access_code": code_w2,
-            },
-        ).status_code
-        == 200
-    )
-    otp2 = otp_spy.sent[-1].code
+    # Same guest onboards into Wedding 2 with matching password -> links to EXISTING guest account!
     res2 = client.post(
         "/api/v1/auth/guest/onboard",
         json={
             "access_code": code_w2,
             "destination": "+919811112222",
             "channel": "sms",
-            "otp_code": otp2,
+            "password": "GuestPassword123",
         },
     )
     assert res2.status_code == 200

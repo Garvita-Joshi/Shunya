@@ -229,8 +229,10 @@ def test_relative_pre_event_and_live_seating_participation(arch_env) -> None:
         headers=_h(org_tok),
         json={"invite_type": "bride", "intended_name": "Riya", "intended_phone": "+919840000001"},
     ).json()["access_code"]
-    client.post("/api/v1/auth/otp/request", json={"destination": "+919840000001", "channel": "sms", "purpose": "bride_onboard", "access_code": b_code})
-    bride_tok = client.post("/api/v1/auth/couple/onboard", json={"access_code": b_code, "destination": "+919840000001", "channel": "sms", "otp_code": otp_spy.sent[-1].code}).json()["access_token"]
+    bride_tok = client.post(
+        "/api/v1/auth/couple/onboard",
+        json={"access_code": b_code, "destination": "+919840000001", "channel": "sms", "password": "BridePassword123"},
+    ).json()["access_token"]
 
     gp_self = client.post(
         f"/api/v1/couple/weddings/{w_id}/guests",
@@ -247,8 +249,10 @@ def test_relative_pre_event_and_live_seating_participation(arch_env) -> None:
         headers=_h(bride_tok),
         json={"intended_name": "Kaka Ji", "intended_phone": "+919840000010", "guest_profile_id": gp_self},
     ).json()["access_code"]
-    client.post("/api/v1/auth/otp/request", json={"destination": "+919840000010", "channel": "sms", "purpose": "guest_onboard", "access_code": rel_code})
-    rel_tok = client.post("/api/v1/auth/guest/onboard", json={"access_code": rel_code, "destination": "+919840000010", "channel": "sms", "otp_code": otp_spy.sent[-1].code}).json()["access_token"]
+    rel_tok = client.post(
+        "/api/v1/auth/guest/onboard",
+        json={"access_code": rel_code, "destination": "+919840000010", "channel": "sms", "password": "GuestPassword123"},
+    ).json()["access_token"]
 
     # Solve seating via WebSocket + OCC
     with client.websocket_connect(f"/ws/seating/wedding:{w_id}") as ws:

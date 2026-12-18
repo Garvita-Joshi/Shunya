@@ -47,16 +47,19 @@ DEV_TEST_ACCOUNTS = {
     "bride": {
         "phone": "+919800001111",
         "email": "bride@shunya.test",
+        "password": DEV_TEST_PASSWORD,
         "invite_code": "RBEBR-TEST-0001",
     },
     "groom": {
         "phone": "+919800002222",
         "email": "groom@shunya.test",
+        "password": DEV_TEST_PASSWORD,
         "invite_code": "RBEGR-TEST-0001",
     },
     "guest": {
         "phone": "+919800003333",
         "email": "guest@shunya.test",
+        "password": DEV_TEST_PASSWORD,
         "invite_code": "RBEGU-TEST-0001",
     },
 }
@@ -238,13 +241,14 @@ def seed_dev_test_accounts(db: Session, settings: Settings | None = None) -> Non
         db.add(w2)
         db.flush()
 
-    # 5. Pre-onboarded Bride, Groom, and Guest for Returning OTP Login on W1
+    # 5. Pre-onboarded Bride, Groom, and Guest for Password Sign In on W1
     bride = db.scalar(select(User).where(User.phone == "+919800001111"))
     if bride is None:
         bride = User(
             phone="+919800001111",
             email="bride@shunya.test",
             full_name="Ananya Verma (Bride)",
+            password_hash=pw_hash,
             role_id=roles["bride"].id,
             is_active=True,
             phone_verified=True,
@@ -253,6 +257,8 @@ def seed_dev_test_accounts(db: Session, settings: Settings | None = None) -> Non
         db.add(bride)
         db.flush()
         db.add(WeddingMembership(wedding_id=w1.id, user_id=bride.id, member_role="bride", is_active=True))
+    elif not bride.password_hash:
+        bride.password_hash = pw_hash
 
     groom = db.scalar(select(User).where(User.phone == "+919800002222"))
     if groom is None:
@@ -260,6 +266,7 @@ def seed_dev_test_accounts(db: Session, settings: Settings | None = None) -> Non
             phone="+919800002222",
             email="groom@shunya.test",
             full_name="Vikram Singh (Groom)",
+            password_hash=pw_hash,
             role_id=roles["groom"].id,
             is_active=True,
             phone_verified=True,
@@ -268,6 +275,8 @@ def seed_dev_test_accounts(db: Session, settings: Settings | None = None) -> Non
         db.add(groom)
         db.flush()
         db.add(WeddingMembership(wedding_id=w1.id, user_id=groom.id, member_role="groom", is_active=True))
+    elif not groom.password_hash:
+        groom.password_hash = pw_hash
 
     guest = db.scalar(select(User).where(User.phone == "+919800003333"))
     if guest is None:
@@ -275,6 +284,7 @@ def seed_dev_test_accounts(db: Session, settings: Settings | None = None) -> Non
             phone="+919800003333",
             email="guest@shunya.test",
             full_name="Rajesh Uncle (Guest)",
+            password_hash=pw_hash,
             role_id=roles["guest"].id,
             is_active=True,
             phone_verified=True,
@@ -303,8 +313,10 @@ def seed_dev_test_accounts(db: Session, settings: Settings | None = None) -> Non
                 is_active=True,
             )
         )
+    elif not guest.password_hash:
+        guest.password_hash = pw_hash
 
-    # 6. Pending test invitations on W2 so users can also test full Invite + OTP onboarding
+    # 6. Pending test invitations on W2 so users can also test Invite + Password onboarding
     test_invites = [
         ("RBEBR-TEST-0001", "bride", "Diya Kapoor", "diya@shunya.test", "+919800004444"),
         ("RBEGR-TEST-0001", "groom", "Kabir Malhotra", "kabir@shunya.test", "+919800005555"),

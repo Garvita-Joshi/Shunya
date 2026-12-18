@@ -32,17 +32,9 @@ class EmployeeLoginRequest(BaseModel):
     password: str = Field(..., min_length=1, max_length=128)
 
 
-class OTPRequestPayload(BaseModel):
-    destination: str = Field(..., min_length=3, max_length=255)
-    channel: Literal["email", "sms"] = "sms"
-    purpose: Literal["bride_onboard", "groom_onboard", "guest_onboard", "otp_login"] = "otp_login"
-    access_code: Optional[str] = Field(default=None, max_length=64)
-
-
-class OTPLoginPayload(BaseModel):
-    destination: str = Field(..., min_length=3, max_length=255)
-    channel: Literal["email", "sms"] = "sms"
-    otp_code: str = Field(..., min_length=4, max_length=12)
+class MemberLoginRequest(BaseModel):
+    identifier: str = Field(..., min_length=3, max_length=255)
+    password: str = Field(..., min_length=1, max_length=128)
 
 
 class LogoutRequest(BaseModel):
@@ -57,7 +49,7 @@ class InvitationOnboardRequest(BaseModel):
     access_code: str = Field(..., min_length=4, max_length=64)
     destination: str = Field(..., min_length=3, max_length=255)
     channel: Literal["email", "sms"] = "sms"
-    otp_code: str = Field(..., min_length=4, max_length=12)
+    password: str = Field(..., min_length=5, max_length=128)
     full_name: Optional[str] = Field(default=None, max_length=160)
 
 

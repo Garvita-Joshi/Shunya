@@ -206,13 +206,9 @@ def test_delete_wedding_removes_related_records_and_enforces_rbac(delete_wedding
         headers=_h(org_a_tok),
         json={"invite_type": "bride", "intended_name": "Kiara", "intended_phone": "+919830000001"},
     ).json()["access_code"]
-    client.post(
-        "/api/v1/auth/otp/request",
-        json={"destination": "+919830000001", "channel": "sms", "purpose": "bride_onboard", "access_code": bride_code},
-    )
     bride_tok = client.post(
         "/api/v1/auth/couple/onboard",
-        json={"access_code": bride_code, "destination": "+919830000001", "channel": "sms", "otp_code": otp_spy.sent[-1].code},
+        json={"access_code": bride_code, "destination": "+919830000001", "channel": "sms", "password": "BridePassword123"},
     ).json()["access_token"]
 
     assert (

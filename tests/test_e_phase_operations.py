@@ -68,25 +68,19 @@ def _h(tok: str) -> dict[str, str]:
 
 def _onboard_otp_role(
     client: TestClient,
-    otp_spy: InMemoryOTPProvider,
+    _otp_spy: InMemoryOTPProvider,
     endpoint: str,
     access_code: str,
     phone: str,
-    purpose: str,
+    _purpose: str,
 ) -> str:
-    req = client.post(
-        "/api/v1/auth/otp/request",
-        json={"destination": phone, "channel": "sms", "purpose": purpose, "access_code": access_code},
-    )
-    assert req.status_code == 200, req.text
-    otp_code = otp_spy.sent[-1].code
     res = client.post(
         endpoint,
         json={
             "access_code": access_code,
             "destination": phone,
             "channel": "sms",
-            "otp_code": otp_code,
+            "password": "MemberPassword123",
         },
     )
     assert res.status_code == 200, res.text

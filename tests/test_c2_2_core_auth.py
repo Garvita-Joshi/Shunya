@@ -17,17 +17,16 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from backend.core.config import ROOT_DIR, Settings
+from backend.core.config import ROOT_DIR
 from backend.core.database import build_engine, build_session_factory, get_db
 from backend.core.security import hash_password, validate_password_strength, verify_password
-from backend.models import AuthSession, OTPVerification, Organisation, User, seed_roles_and_permissions
+from backend.models import AuthSession, Organisation, User, seed_roles_and_permissions
 from backend.routers.auth_v1 import router as auth_v1_router
 from backend.services.auth_service import (
     create_employee_account,
     provision_initial_admin,
     utc_now,
 )
-from backend.services.otp_provider import InMemoryOTPProvider, get_otp_provider, set_otp_provider_override
 
 
 @pytest.fixture()
@@ -37,10 +36,6 @@ def c2_2_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
 
     monkeypatch.setenv("APP_ENV", "development")
     monkeypatch.setenv("DATABASE_URL", db_url)
-    monkeypatch.setenv("OTP_PROVIDER", "console")
-    monkeypatch.setenv("OTP_RESEND_COOLDOWN_SECONDS", "0")
-    monkeypatch.setenv("OTP_MAX_REQUESTS_PER_HOUR", "5")
-    monkeypatch.setenv("OTP_MAX_ATTEMPTS", "3")
     monkeypatch.setenv("MAX_FAILED_LOGINS", "3")
 
     cfg = AlembicConfig(str(ROOT_DIR / "alembic.ini"))
@@ -50,8 +45,6 @@ def c2_2_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
 
     engine = build_engine(db_url)
     session_factory = build_session_factory(engine)
-    otp_spy = InMemoryOTPProvider()
-    set_otp_provider_override(otp_spy)
 
     test_app = FastAPI()
     test_app.include_router(auth_v1_router)
@@ -66,9 +59,8 @@ def c2_2_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     test_app.dependency_overrides[get_db] = _override_db
     client = TestClient(test_app)
 
-    yield client, session_factory, otp_spy
+    yield client, session_factory
 
-    set_otp_provider_override(None)
     engine.dispose()
 
 
@@ -87,7 +79,7 @@ def test_argon2id_password_hashing_and_strength() -> None:
 
 
 def test_admin_provisioning_login_lockout_and_no_public_registration(c2_2_env) -> None:
-    client, session_factory, _ = c2_2_env
+    client, session_factory = c2_2_env
     with session_factory() as db:
         admin = provision_initial_admin(
             db,
@@ -150,7 +142,7 @@ def test_admin_provisioning_login_lockout_and_no_public_registration(c2_2_env) -
 
 
 def test_organisation_registration_pending_status_and_employee_id_login(c2_2_env) -> None:
-    client, session_factory, _ = c2_2_env
+    client, session_factory = c2_2_env
 
     reg = client.post(
         "/api/v1/auth/organisation/register",
@@ -243,116 +235,60 @@ def test_organisation_registration_pending_status_and_employee_id_login(c2_2_env
     assert emp_body["user"]["organisation"]["org_code"] == "RBE"
 
 
-def test_otp_hashing_expiry_attempts_rate_limit_reuse_and_login(c2_2_env, monkeypatch) -> None:
-    client, session_factory, otp_spy = c2_2_env
+def test_member_password_login_lockout_and_no_otp_routes(c2_2_env) -> None:
+    client, session_factory = c2_2_env
 
-    # Create an already-onboarded guest user to verify returning OTP login
     with session_factory() as db:
         roles = seed_roles_and_permissions(db)
-        guest = User(phone="+919876543210", full_name="Rajesh Uncle", role_id=roles["guest"].id)
-        db.add(guest)
+        guest = User(
+            phone="+919876543210",
+            email="rajesh@shunya.test",
+            full_name="Rajesh Uncle",
+            password_hash=hash_password("GuestPass123"),
+            role_id=roles["guest"].id,
+            is_active=True,
+        )
+        bride = User(
+            phone="+919811110000",
+            email="ananya@shunya.test",
+            full_name="Ananya Verma",
+            password_hash=hash_password("BridePass123"),
+            role_id=roles["bride"].id,
+            is_active=True,
+        )
+        db.add_all([guest, bride])
         db.commit()
 
-    req = client.post(
-        "/api/v1/auth/otp/request",
-        json={"destination": "+919876543210", "channel": "sms", "purpose": "otp_login"},
-    )
-    assert req.status_code == 200
-    assert "code" not in req.json()
-    assert len(otp_spy.sent) == 1
-    sent_code = otp_spy.sent[-1].code
-    assert len(sent_code) == 6 and sent_code.isdigit()
+    # Legacy OTP endpoints are completely removed
+    assert client.post("/api/v1/auth/otp/request", json={"destination": "+919876543210", "channel": "sms"}).status_code == 404
+    assert client.post("/api/v1/auth/otp/login", json={"destination": "+919876543210", "channel": "sms", "otp_code": "123456"}).status_code == 404
 
-    # Verify OTP is NOT stored in plaintext in database
-    with session_factory() as db:
-        rec = db.scalars(select(OTPVerification)).first()
-        assert rec is not None
-        assert rec.otp_hash != sent_code
-        assert sent_code not in rec.otp_hash
-
-    # Wrong OTP increments attempts up to max_attempts (3)
+    # Wrong password rejected and locks out after MAX_FAILED_LOGINS (3)
     for _ in range(3):
         bad = client.post(
-            "/api/v1/auth/otp/login",
-            json={"destination": "+919876543210", "channel": "sms", "otp_code": "000000"},
+            "/api/v1/auth/guest/login",
+            json={"identifier": "+919876543210", "password": "WrongPassword"},
         )
-        assert bad.status_code == 400
-
-    # 4th attempt hits attempt limit even with the real code
-    blocked = client.post(
-        "/api/v1/auth/otp/login",
-        json={"destination": "+919876543210", "channel": "sms", "otp_code": sent_code},
+        assert bad.status_code == 401
+    assert (
+        client.post(
+            "/api/v1/auth/guest/login",
+            json={"identifier": "+919876543210", "password": "GuestPass123"},
+        ).status_code
+        == 429
     )
-    assert blocked.status_code == 429
 
-    # Request a fresh OTP, succeed once, then verify replay/reuse is rejected
-    req2 = client.post(
-        "/api/v1/auth/otp/request",
-        json={"destination": "+919876543210", "channel": "sms", "purpose": "otp_login"},
-    )
-    assert req2.status_code == 200
-    fresh_code = otp_spy.sent[-1].code
-
-    ok = client.post(
-        "/api/v1/auth/otp/login",
-        json={"destination": "+919876543210", "channel": "sms", "otp_code": fresh_code},
-    )
-    assert ok.status_code == 200
-    assert ok.json()["user"]["role"] == "guest"
-
-    replay = client.post(
-        "/api/v1/auth/otp/login",
-        json={"destination": "+919876543210", "channel": "sms", "otp_code": fresh_code},
-    )
-    assert replay.status_code == 400
-
-    # Test OTP expiry
-    req3 = client.post(
-        "/api/v1/auth/otp/request",
-        json={"destination": "+919876543210", "channel": "sms", "purpose": "otp_login"},
-    )
-    assert req3.status_code == 200
-    expiring_code = otp_spy.sent[-1].code
-    with session_factory() as db:
-        latest = db.scalars(select(OTPVerification).order_by(OTPVerification.id.desc())).first()
-        assert latest is not None
-        latest.expires_at = utc_now() - timedelta(minutes=1)
-        db.commit()
-
-    expired = client.post(
-        "/api/v1/auth/otp/login",
-        json={"destination": "+919876543210", "channel": "sms", "otp_code": expiring_code},
-    )
-    assert expired.status_code == 400
-
-    # Test resend cooldown rate limit
-    monkeypatch.setenv("OTP_RESEND_COOLDOWN_SECONDS", "60")
-    rate_limited = client.post(
-        "/api/v1/auth/otp/request",
-        json={"destination": "+919876543210", "channel": "sms", "purpose": "otp_login"},
-    )
-    assert rate_limited.status_code == 429
-
-    # Test production console OTP refusal
-    set_otp_provider_override(None)
-    unsafe_prod = Settings(
-        app_env="production",
-        database_url="postgresql://example/shunya",
-        otp_provider="console",
-        otp_expiry_minutes=5,
-        otp_max_attempts=5,
-        access_token_minutes=15,
-        refresh_token_days=7,
-        invitation_expiry_hours=72,
-        password_reset_minutes=30,
-        jwt_secret_key="x" * 40,
-    )
-    with pytest.raises(RuntimeError):
-        get_otp_provider(unsafe_prod)
+    # Bride cannot sign in via guest portal and vice-versa; valid bride email or 10-digit phone works cleanly
+    assert client.post("/api/v1/auth/guest/login", json={"identifier": "ananya@shunya.test", "password": "BridePass123"}).status_code == 401
+    ok_email = client.post("/api/v1/auth/couple/login", json={"identifier": "ananya@shunya.test", "password": "BridePass123"})
+    assert ok_email.status_code == 200
+    assert ok_email.json()["user"]["role"] == "bride"
+    ok_phone = client.post("/api/v1/auth/couple/login", json={"identifier": "9811110000", "password": "BridePass123"})
+    assert ok_phone.status_code == 200
 
 
 def test_refresh_rotation_reuse_detection_and_logout(c2_2_env) -> None:
-    client, session_factory, _ = c2_2_env
+    client, session_factory = c2_2_env
     with session_factory() as db:
         provision_initial_admin(
             db,

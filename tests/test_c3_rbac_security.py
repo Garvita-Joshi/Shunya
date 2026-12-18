@@ -282,23 +282,19 @@ def test_full_five_role_rbac_org_isolation_employee_scoping_and_cross_wedding_id
     assert client.get("/api/v1/org/dashboard", headers=_auth_header(emp_tok)).status_code == 403
     assert client.get("/api/v1/admin/overview", headers=_auth_header(emp_tok)).status_code == 403
 
-    # Org A invites Bride for W1; Bride onboards via OTP
+    # Org A invites Bride for W1; Bride onboards directly with password
     bride_code = client.post(
         f"/api/v1/org/weddings/{w1_id}/invitations",
         headers=_auth_header(org_a_tok),
         json={"invite_type": "bride", "intended_name": "Ananya", "intended_phone": "+919800010001"},
     ).json()["access_code"]
-    client.post(
-        "/api/v1/auth/otp/request",
-        json={"destination": "+919800010001", "channel": "sms", "purpose": "bride_onboard", "access_code": bride_code},
-    )
     bride_tok = client.post(
         "/api/v1/auth/couple/onboard",
         json={
             "access_code": bride_code,
             "destination": "+919800010001",
             "channel": "sms",
-            "otp_code": otp_spy.sent[-1].code,
+            "password": "BridePassword123",
         },
     ).json()["access_token"]
 
@@ -332,19 +328,15 @@ def test_full_five_role_rbac_org_isolation_employee_scoping_and_cross_wedding_id
         json={"invite_type": "guest", "intended_name": "Rajesh Uncle", "intended_phone": "+919800020002"},
     ).json()["access_code"]
 
-    # Guest onboards into W1 and W2
+    # Guest onboards into W1 and W2 directly with password
     for code in (g_code_w1, g_code_w2):
-        client.post(
-            "/api/v1/auth/otp/request",
-            json={"destination": "+919800020002", "channel": "sms", "purpose": "guest_onboard", "access_code": code},
-        )
         g_resp = client.post(
             "/api/v1/auth/guest/onboard",
             json={
                 "access_code": code,
                 "destination": "+919800020002",
                 "channel": "sms",
-                "otp_code": otp_spy.sent[-1].code,
+                "password": "GuestPassword123",
             },
         )
         assert g_resp.status_code == 200

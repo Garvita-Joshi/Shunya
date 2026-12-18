@@ -14,12 +14,9 @@ from sqlalchemy.orm import Session, joinedload
 
 from backend.core.config import Settings, get_settings
 from backend.core.security import (
-    constant_time_equals,
     create_access_token,
     decode_access_token,
-    generate_otp_code,
     generate_secure_token,
-    hash_otp_code,
     hash_password,
     hash_secret_value,
     password_needs_rehash,
@@ -29,7 +26,6 @@ from backend.core.security import (
 from backend.models import (
     AuthSession,
     EmployeeProfile,
-    OTPVerification,
     Organisation,
     OrganisationMembership,
     Role,
@@ -41,7 +37,6 @@ from backend.models import (
     seed_roles_and_permissions,
 )
 from backend.services.audit_service import record_audit
-from backend.services.otp_provider import OTPProvider, get_otp_provider
 
 
 def utc_now() -> datetime:
@@ -591,194 +586,59 @@ def authenticate_employee(
     return user, profile, org
 
 
-def request_otp_challenge(
+def authenticate_member_login(
     db: Session,
     *,
-    destination: str,
-    channel: str,
-    purpose: str,
-    invitation_id: int | None = None,
-    requester_ip: str | None = None,
-    otp_provider: OTPProvider | None = None,
-    settings: Settings | None = None,
-) -> OTPVerification:
-    """Generate, hash, rate-limit, store, and dispatch a single-use OTP challenge."""
-    cfg = settings or get_settings()
-    if purpose not in {"bride_onboard", "groom_onboard", "guest_onboard", "otp_login"}:
-        raise HTTPException(status_code=400, detail="Unsupported OTP purpose.")
-
-    norm_dest = normalize_destination(destination, channel)
-    now = utc_now()
-
-    recent = db.scalars(
-        select(OTPVerification)
-        .where(
-            OTPVerification.destination == norm_dest,
-            OTPVerification.purpose == purpose,
-            OTPVerification.created_at >= now - timedelta(hours=1),
-        )
-        .order_by(OTPVerification.created_at.desc())
-    ).all()
-
-    if len(recent) >= cfg.otp_max_requests_per_hour:
-        raise HTTPException(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail="Too many OTP requests. Please wait before requesting another code.",
-        )
-
-    if recent and cfg.otp_resend_cooldown_seconds > 0:
-        latest_created = ensure_utc(recent[0].created_at)
-        assert latest_created is not None
-        elapsed = (now - latest_created).total_seconds()
-        if elapsed < cfg.otp_resend_cooldown_seconds:
-            raise HTTPException(
-                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                detail="Please wait before requesting a new OTP code.",
-            )
-
-    # Invalidate prior unconsumed OTPs for the same destination & purpose
-    for old in recent:
-        if old.consumed_at is None:
-            old.consumed_at = now
-
-    otp_code = generate_otp_code(6)
-    otp_record = OTPVerification(
-        purpose=purpose,
-        channel=channel,
-        destination=norm_dest,
-        otp_hash=hash_otp_code(norm_dest, purpose, otp_code, cfg),
-        invitation_id=invitation_id,
-        attempts=0,
-        max_attempts=cfg.otp_max_attempts,
-        expires_at=now + timedelta(minutes=cfg.otp_expiry_minutes),
-        requester_ip=requester_ip,
-    )
-    db.add(otp_record)
-    db.flush()
-
-    provider = otp_provider or get_otp_provider(cfg)
-    provider.send_otp(
-        channel=channel,
-        destination=norm_dest,
-        code=otp_code,
-        purpose=purpose,
-        expires_minutes=cfg.otp_expiry_minutes,
-    )
-
-    record_audit(
-        db,
-        event_type="auth.otp_requested",
-        target_type="otp_verification",
-        target_id=otp_record.id,
-        ip_address=requester_ip,
-        metadata={"channel": channel, "purpose": purpose},
-    )
-    db.commit()
-    db.refresh(otp_record)
-    return otp_record
-
-
-def verify_otp_challenge(
-    db: Session,
-    *,
-    destination: str,
-    channel: str,
-    purpose: str,
-    otp_code: str,
-    invitation_id: int | None = None,
-    settings: Settings | None = None,
-) -> OTPVerification:
-    """Verify a hashed OTP code with expiry, attempt cap, and single-use consumption."""
-    cfg = settings or get_settings()
-    norm_dest = normalize_destination(destination, channel)
-    now = utc_now()
-
-    query = (
-        select(OTPVerification)
-        .where(
-            OTPVerification.destination == norm_dest,
-            OTPVerification.channel == channel,
-            OTPVerification.purpose == purpose,
-        )
-        .order_by(OTPVerification.created_at.desc())
-    )
-    if invitation_id is not None:
-        query = query.where(OTPVerification.invitation_id == invitation_id)
-
-    record = db.scalars(query).first()
-    if record is None:
-        raise HTTPException(status_code=400, detail="Invalid or expired OTP code.")
-    if record.consumed_at is not None:
-        raise HTTPException(status_code=400, detail="OTP code has already been used.")
-    exp = ensure_utc(record.expires_at)
-    if exp is None or exp <= now:
-        raise HTTPException(status_code=400, detail="OTP code has expired.")
-    if record.attempts >= record.max_attempts:
-        raise HTTPException(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail="Maximum OTP verification attempts exceeded. Request a new code.",
-        )
-
-    expected_hash = hash_otp_code(norm_dest, purpose, otp_code, cfg)
-    if not constant_time_equals(expected_hash, record.otp_hash):
-        record.attempts += 1
-        db.commit()
-        raise HTTPException(status_code=400, detail="Invalid OTP code.")
-
-    record.consumed_at = now
-    db.flush()
-    return record
-
-
-def authenticate_otp_login(
-    db: Session,
-    *,
-    destination: str,
-    channel: str,
-    otp_code: str,
+    identifier: str,
+    password: str,
+    allowed_roles: set[str],
     ip_address: str | None = None,
     settings: Settings | None = None,
 ) -> User:
-    """Returning OTP login for already-onboarded bride, groom, or guest accounts."""
-    norm_dest = normalize_destination(destination, channel)
-    verify_otp_challenge(
-        db,
-        destination=norm_dest,
-        channel=channel,
-        purpose="otp_login",
-        otp_code=otp_code,
-        settings=settings,
-    )
-
-    if channel == "email":
-        user = db.scalar(select(User).options(joinedload(User.role)).where(User.email == norm_dest))
+    """Authenticate Bride, Groom, or Relative/Guest directly with email/phone and password (no OTP)."""
+    cfg = settings or get_settings()
+    raw = identifier.strip()
+    if "@" in raw:
+        norm_email = normalize_email(raw)
+        user = (
+            db.scalar(select(User).options(joinedload(User.role)).where(User.email == norm_email))
+            if norm_email
+            else None
+        )
     else:
-        variants = phone_variants(norm_dest)
-        user = db.scalar(select(User).options(joinedload(User.role)).where(User.phone.in_(variants)))
+        norm_phone = normalize_phone(raw)
+        variants = phone_variants(norm_phone) if norm_phone else []
+        user = (
+            db.scalar(select(User).options(joinedload(User.role)).where(User.phone.in_(variants)))
+            if variants
+            else None
+        )
 
-    if user is None or user.role.code not in {"bride", "groom", "guest"}:
-        db.commit()  # Keep OTP consumed
+    if user is None or user.role.code not in allowed_roles:
+        raise HTTPException(status_code=401, detail="Invalid credentials.")
+    if not user.is_active:
+        raise HTTPException(status_code=403, detail="Account is deactivated.")
+    if not user.password_hash:
         raise HTTPException(
             status_code=401,
-            detail="No eligible OTP account found. Please onboard with your wedding invitation first.",
+            detail="No password set for this account yet. Accept your wedding invitation to set a password.",
         )
-    if not user.is_active:
-        db.commit()
-        raise HTTPException(status_code=403, detail="Account is deactivated.")
 
-    if channel == "email":
-        user.email_verified = True
-    else:
-        user.phone_verified = True
-    user.last_login_at = utc_now()
+    _check_account_lockout(user, utc_now())
+
+    if not verify_password(password, user.password_hash):
+        _handle_failed_password(db, user, cfg, ip_address)
+        raise HTTPException(status_code=401, detail="Invalid credentials.")
+
+    _handle_successful_password(db, user, password)
     record_audit(
         db,
-        event_type="auth.otp_login",
+        event_type="auth.member_login",
         actor_user=user,
         target_type="user",
         target_id=user.id,
         ip_address=ip_address,
-        metadata={"channel": channel},
+        metadata={"role": user.role.code},
     )
     db.commit()
     return user

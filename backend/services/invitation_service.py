@@ -11,7 +11,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
 from backend.core.config import Settings, get_settings
-from backend.core.security import generate_access_code, hash_secret_value
+from backend.core.security import generate_access_code, hash_password, hash_secret_value, verify_password
 from backend.models import (
     GuestProfile,
     Invitation,
@@ -29,7 +29,6 @@ from backend.services.auth_service import (
     normalize_phone,
     phone_variants,
     utc_now,
-    verify_otp_challenge,
 )
 
 
@@ -269,52 +268,18 @@ def validate_invitation_code(db: Session, *, access_code: str) -> dict[str, Any]
     }
 
 
-def resolve_pending_invitation_for_otp(
-    db: Session,
-    *,
-    access_code: str,
-    destination: str,
-    channel: str,
-    purpose: str,
-) -> Invitation:
-    """Resolve and verify an invitation before issuing an onboarding OTP."""
-    expected_type = {
-        "bride_onboard": "bride",
-        "groom_onboard": "groom",
-        "guest_onboard": "guest",
-    }.get(purpose)
-    if expected_type is None:
-        raise HTTPException(status_code=400, detail="Invalid onboarding OTP purpose.")
-
-    clean_code = access_code.strip().upper()
-    if not clean_code:
-        raise HTTPException(status_code=400, detail="A valid wedding access code is required.")
-
-    inv = db.scalar(
-        select(Invitation).where(Invitation.code_hash == hash_secret_value(clean_code))
-    )
-    inv = _assert_invitation_usable(db, inv)
-    if inv.invite_type != expected_type:
-        raise HTTPException(
-            status_code=403,
-            detail=f"This invitation is for '{inv.invite_type}', not '{expected_type}'.",
-        )
-    _assert_destination_matches_invitation(inv, destination, channel)
-    return inv
-
-
 def complete_couple_onboarding(
     db: Session,
     *,
     access_code: str,
     destination: str,
     channel: str,
-    otp_code: str,
+    password: str,
     full_name: str | None = None,
     ip_address: str | None = None,
     settings: Settings | None = None,
 ) -> tuple[User, WeddingMembership, Invitation]:
-    """Onboard an independent bride or groom account using a single-use invitation + OTP."""
+    """Onboard an independent bride or groom account using a single-use invitation and password."""
     clean_code = access_code.strip().upper()
     inv = db.scalar(
         select(Invitation)
@@ -326,23 +291,12 @@ def complete_couple_onboarding(
         raise HTTPException(status_code=403, detail="This invitation is not a bride/groom invitation.")
 
     norm_dest = _assert_destination_matches_invitation(inv, destination, channel)
-    purpose = f"{inv.invite_type}_onboard"
-
-    verify_otp_challenge(
-        db,
-        destination=norm_dest,
-        channel=channel,
-        purpose=purpose,
-        otp_code=otp_code,
-        invitation_id=inv.id,
-        settings=settings,
-    )
 
     roles = seed_roles_and_permissions(db)
     existing_user = (
         db.scalar(select(User).options(joinedload(User.role)).where(User.email == norm_dest))
         if channel == "email"
-        else db.scalar(select(User).options(joinedload(User.role)).where(User.phone == norm_dest))
+        else db.scalar(select(User).options(joinedload(User.role)).where(User.phone.in_(phone_variants(norm_dest))))
     )
 
     if existing_user is not None:
@@ -356,11 +310,17 @@ def complete_couple_onboarding(
         if not user.is_active:
             db.rollback()
             raise HTTPException(status_code=403, detail="Account is deactivated.")
+        if user.password_hash:
+            if not verify_password(password, user.password_hash):
+                raise HTTPException(status_code=401, detail="Password does not match your existing account.")
+        else:
+            user.password_hash = hash_password(password)
     else:
         user = User(
             email=norm_dest if channel == "email" else inv.intended_email,
             phone=norm_dest if channel == "sms" else inv.intended_phone,
             full_name=(full_name or inv.intended_name).strip(),
+            password_hash=hash_password(password),
             role_id=roles[inv.invite_type].id,
             is_active=True,
             email_verified=(channel == "email"),
@@ -422,12 +382,12 @@ def complete_guest_onboarding(
     access_code: str,
     destination: str,
     channel: str,
-    otp_code: str,
+    password: str,
     full_name: str | None = None,
     ip_address: str | None = None,
     settings: Settings | None = None,
 ) -> tuple[User, WeddingMembership, Invitation]:
-    """Onboard a guest via individual access code + OTP, linking existing guest accounts across weddings."""
+    """Onboard a guest via individual access code and password, linking existing guest accounts across weddings."""
     clean_code = access_code.strip().upper()
     inv = db.scalar(
         select(Invitation)
@@ -439,21 +399,12 @@ def complete_guest_onboarding(
         raise HTTPException(status_code=403, detail="This invitation is not a guest invitation.")
 
     norm_dest = _assert_destination_matches_invitation(inv, destination, channel)
-    verify_otp_challenge(
-        db,
-        destination=norm_dest,
-        channel=channel,
-        purpose="guest_onboard",
-        otp_code=otp_code,
-        invitation_id=inv.id,
-        settings=settings,
-    )
 
     roles = seed_roles_and_permissions(db)
     existing_user = (
         db.scalar(select(User).options(joinedload(User.role)).where(User.email == norm_dest))
         if channel == "email"
-        else db.scalar(select(User).options(joinedload(User.role)).where(User.phone == norm_dest))
+        else db.scalar(select(User).options(joinedload(User.role)).where(User.phone.in_(phone_variants(norm_dest))))
     )
 
     if existing_user is not None:
@@ -467,11 +418,17 @@ def complete_guest_onboarding(
             db.rollback()
             raise HTTPException(status_code=403, detail="Guest account is deactivated.")
         user = existing_user
+        if user.password_hash:
+            if not verify_password(password, user.password_hash):
+                raise HTTPException(status_code=401, detail="Password does not match your existing guest account.")
+        else:
+            user.password_hash = hash_password(password)
     else:
         user = User(
             email=norm_dest if channel == "email" else inv.intended_email,
             phone=norm_dest if channel == "sms" else inv.intended_phone,
             full_name=(full_name or inv.intended_name).strip(),
+            password_hash=hash_password(password),
             role_id=roles["guest"].id,
             is_active=True,
             email_verified=(channel == "email"),

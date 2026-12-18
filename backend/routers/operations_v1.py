@@ -29,6 +29,8 @@ from backend.core.rbac import (
     AuthContext,
     assert_org_ownership,
     assert_wedding_access,
+    assert_wedding_planner_access,
+    get_current_auth_context,
     require_approved_organisation,
     require_roles,
 )
@@ -154,10 +156,10 @@ def update_wedding_lifecycle(
     wedding_id: int,
     payload: WeddingLifecycleUpdateRequest,
     request: Request,
-    ctx: AuthContext = Depends(require_roles("admin", "organisation")),
+    ctx: AuthContext = Depends(get_current_auth_context),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    wedding = assert_wedding_access(db, ctx, wedding_id)
+    wedding = assert_wedding_planner_access(db, ctx, wedding_id, allow_employee=False)
 
     if payload.status is not None and payload.status != wedding.status:
         allowed = VALID_WEDDING_TRANSITIONS.get(wedding.status, set())
@@ -248,11 +250,10 @@ def list_venues(
 def create_venue(
     wedding_id: int,
     payload: CreateVenueRequest,
-    ctx: AuthContext = Depends(require_approved_organisation),
-    _role: AuthContext = Depends(require_roles("admin", "organisation")),
+    ctx: AuthContext = Depends(get_current_auth_context),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    wedding = assert_wedding_access(db, ctx, wedding_id)
+    wedding = assert_wedding_planner_access(db, ctx, wedding_id, allow_employee=False)
     v = WeddingVenue(
         organisation_id=wedding.organisation_id,
         wedding_id=wedding.id,
@@ -280,11 +281,10 @@ def update_venue(
     wedding_id: int,
     venue_id: int,
     payload: UpdateVenueRequest,
-    ctx: AuthContext = Depends(require_approved_organisation),
-    _role: AuthContext = Depends(require_roles("admin", "organisation")),
+    ctx: AuthContext = Depends(get_current_auth_context),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    wedding = assert_wedding_access(db, ctx, wedding_id)
+    wedding = assert_wedding_planner_access(db, ctx, wedding_id, allow_employee=False)
     v = db.get(WeddingVenue, venue_id)
     if v is None or v.wedding_id != wedding.id:
         raise HTTPException(status_code=404, detail="Venue not found in this wedding.")
@@ -305,11 +305,10 @@ def update_venue(
 def delete_venue(
     wedding_id: int,
     venue_id: int,
-    ctx: AuthContext = Depends(require_approved_organisation),
-    _role: AuthContext = Depends(require_roles("admin", "organisation")),
+    ctx: AuthContext = Depends(get_current_auth_context),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    wedding = assert_wedding_access(db, ctx, wedding_id)
+    wedding = assert_wedding_planner_access(db, ctx, wedding_id, allow_employee=False)
     v = db.get(WeddingVenue, venue_id)
     if v is None or v.wedding_id != wedding.id:
         raise HTTPException(status_code=404, detail="Venue not found in this wedding.")
@@ -322,11 +321,10 @@ def delete_venue(
 def create_ops_function(
     wedding_id: int,
     payload: CreateOpsFunctionRequest,
-    ctx: AuthContext = Depends(require_approved_organisation),
-    _role: AuthContext = Depends(require_roles("admin", "organisation")),
+    ctx: AuthContext = Depends(get_current_auth_context),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    wedding = assert_wedding_access(db, ctx, wedding_id)
+    wedding = assert_wedding_planner_access(db, ctx, wedding_id, allow_employee=False)
     if payload.start_time >= payload.end_time:
         raise HTTPException(status_code=400, detail="Function start_time must be before end_time.")
     if payload.event_date < wedding.start_date or payload.event_date > wedding.end_date:
@@ -986,11 +984,10 @@ def list_vendors(
 def create_vendor(
     wedding_id: int,
     payload: CreateVendorRequest,
-    ctx: AuthContext = Depends(require_approved_organisation),
-    _role: AuthContext = Depends(require_roles("admin", "organisation")),
+    ctx: AuthContext = Depends(get_current_auth_context),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    wedding = assert_wedding_access(db, ctx, wedding_id)
+    wedding = assert_wedding_planner_access(db, ctx, wedding_id, allow_employee=False)
     v = WeddingVendor(
         organisation_id=wedding.organisation_id,
         wedding_id=wedding.id,
@@ -1021,11 +1018,10 @@ def update_vendor(
     wedding_id: int,
     vendor_id: int,
     payload: UpdateVendorRequest,
-    ctx: AuthContext = Depends(require_approved_organisation),
-    _role: AuthContext = Depends(require_roles("admin", "organisation")),
+    ctx: AuthContext = Depends(get_current_auth_context),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    wedding = assert_wedding_access(db, ctx, wedding_id)
+    wedding = assert_wedding_planner_access(db, ctx, wedding_id, allow_employee=False)
     v = db.get(WeddingVendor, vendor_id)
     if v is None or v.wedding_id != wedding.id:
         raise HTTPException(status_code=404, detail="Vendor not found in this wedding.")
@@ -1100,11 +1096,10 @@ def get_wedding_budget(
 def upsert_wedding_budget(
     wedding_id: int,
     payload: UpsertBudgetRequest,
-    ctx: AuthContext = Depends(require_approved_organisation),
-    _role: AuthContext = Depends(require_roles("admin", "organisation")),
+    ctx: AuthContext = Depends(get_current_auth_context),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    wedding = assert_wedding_access(db, ctx, wedding_id)
+    wedding = assert_wedding_planner_access(db, ctx, wedding_id, allow_employee=False)
     budget = db.scalar(select(WeddingBudget).where(WeddingBudget.wedding_id == wedding.id))
     if budget is None:
         budget = WeddingBudget(
@@ -1127,11 +1122,10 @@ def upsert_wedding_budget(
 def add_budget_item(
     wedding_id: int,
     payload: CreateBudgetItemRequest,
-    ctx: AuthContext = Depends(require_approved_organisation),
-    _role: AuthContext = Depends(require_roles("admin", "organisation")),
+    ctx: AuthContext = Depends(get_current_auth_context),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    wedding = assert_wedding_access(db, ctx, wedding_id)
+    wedding = assert_wedding_planner_access(db, ctx, wedding_id, allow_employee=False)
     if payload.vendor_id is not None:
         v = db.get(WeddingVendor, payload.vendor_id)
         if v is None or v.wedding_id != wedding.id:
@@ -1161,11 +1155,10 @@ def update_budget_item(
     wedding_id: int,
     item_id: int,
     payload: UpdateBudgetItemRequest,
-    ctx: AuthContext = Depends(require_approved_organisation),
-    _role: AuthContext = Depends(require_roles("admin", "organisation")),
+    ctx: AuthContext = Depends(get_current_auth_context),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    wedding = assert_wedding_access(db, ctx, wedding_id)
+    wedding = assert_wedding_planner_access(db, ctx, wedding_id, allow_employee=False)
     item = db.get(BudgetItem, item_id)
     if item is None or item.wedding_id != wedding.id:
         raise HTTPException(status_code=404, detail="Budget item not found in this wedding.")
@@ -1311,12 +1304,11 @@ def ops_solve_seating(
     wedding_id: int,
     payload: FunctionSeatingSolveRequest,
     request: Request,
-    ctx: AuthContext = Depends(require_approved_organisation),
-    _role: AuthContext = Depends(require_roles("admin", "organisation", "employee")),
+    ctx: AuthContext = Depends(get_current_auth_context),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     """Run existing CP-SAT/Greedy solver on either the wedding roster or guests invited to a specific function."""
-    wedding = assert_wedding_access(db, ctx, wedding_id, allow_employee=True, allow_couple=False)
+    wedding = assert_wedding_planner_access(db, ctx, wedding_id, allow_employee=True)
     strategy = SOLVER_STRATEGIES.get(payload.solver)
     if strategy is None:
         raise HTTPException(status_code=400, detail="Invalid solver.")

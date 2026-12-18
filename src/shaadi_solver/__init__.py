@@ -23,7 +23,10 @@ from .explainer import (
 )
 from .greedy_solver import solve_greedy
 from .models import (
+    DIPLOMACY_RULE_METADATA,
+    DIPLOMACY_RULE_TYPES,
     DiagnosticIssue,
+    DiplomacyRule,
     Guest,
     ScoreBreakdown,
     SeatingProblem,
@@ -69,7 +72,10 @@ __all__ = [
     "ConstraintRuleSchema",
     "CpsatStrategy",
     "DEFAULT_RELATIONSHIP_WEIGHTS",
+    "DIPLOMACY_RULE_METADATA",
+    "DIPLOMACY_RULE_TYPES",
     "DiagnosticIssue",
+    "DiplomacyRule",
     "EVENT_TYPES",
     "EVENT_TYPE_LABELS",
     "EVENT_TYPE_PROFILES",

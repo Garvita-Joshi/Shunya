@@ -16,6 +16,7 @@ from backend.core.rbac import (
     AuthContext,
     assert_org_ownership,
     assert_wedding_access,
+    is_self_managed_wedding,
     require_approved_organisation,
     require_permissions,
     require_roles,
@@ -47,6 +48,7 @@ from backend.schemas.platform_v1 import (
     CreateInvitationRequest,
     CreateWeddingRequest,
     GuestRSVPUpdateRequest,
+    UpdateGuestProfileFlagsRequest,
 )
 from backend.services.audit_service import record_audit
 from backend.services.notification_service import (
@@ -762,11 +764,96 @@ def couple_get_wedding(
                 "email": g.email,
                 "phone": g.phone,
                 "family_id": g.family_id,
+                "wheelchair": bool(g.wheelchair),
+                "elderly": bool(g.elderly),
+                "grandparent": bool(g.grandparent),
+                "prefers_warm": bool(g.prefers_warm),
+                "vip": bool(g.vip),
                 "linked_user_id": g.linked_user_id,
             }
             for g in guests
         ],
         "guest_invitations": [_serialize_invitation(i) for i in invitations],
+    }
+
+
+def _format_accessibility_summary(gp: GuestProfile) -> str:
+    tags = []
+    if gp.wheelchair:
+        tags.append("wheelchair")
+    if gp.grandparent:
+        tags.append("grandparent")
+    if gp.elderly:
+        tags.append("elderly")
+    if gp.prefers_warm:
+        tags.append("warm")
+    if gp.vip:
+        tags.append("vip")
+    return ", ".join(tags)
+
+
+def _sync_guest_profile_into_problem_json(wedding: Wedding, gp: GuestProfile) -> None:
+    """Keep stored wedding.problem_json in sync when a GuestProfile is added or updated."""
+    if not wedding.problem_json:
+        return
+    try:
+        data = json.loads(wedding.problem_json)
+    except (TypeError, json.JSONDecodeError):
+        return
+    if not isinstance(data, dict) or not isinstance(data.get("guests"), list):
+        return
+
+    found = False
+    for g in data["guests"]:
+        if isinstance(g, dict) and int(g.get("id", -1)) == int(gp.solver_guest_id):
+            g["name"] = gp.full_name
+            g["family_id"] = gp.family_id
+            g["wheelchair"] = bool(gp.wheelchair)
+            g["elderly"] = bool(gp.elderly)
+            g["grandparent"] = bool(gp.grandparent)
+            g["prefers_warm"] = bool(gp.prefers_warm)
+            g["vip"] = bool(gp.vip)
+            if gp.vip and not g.get("vip_priority"):
+                g["vip_priority"] = 1
+            elif not gp.vip:
+                g["vip_priority"] = 0
+            found = True
+            break
+
+    if not found:
+        data["guests"].append(
+            {
+                "id": gp.solver_guest_id,
+                "name": gp.full_name,
+                "family_id": gp.family_id,
+                "wheelchair": bool(gp.wheelchair),
+                "elderly": bool(gp.elderly),
+                "grandparent": bool(gp.grandparent),
+                "prefers_warm": bool(gp.prefers_warm),
+                "vip": bool(gp.vip),
+                "vip_priority": 1 if gp.vip else 0,
+            }
+        )
+
+    wedding.problem_json = json.dumps(data)
+
+
+def _serialize_guest_profile(gp: GuestProfile) -> dict[str, Any]:
+    return {
+        "id": gp.id,
+        "wedding_id": gp.wedding_id,
+        "solver_guest_id": gp.solver_guest_id,
+        "full_name": gp.full_name,
+        "email": gp.email,
+        "phone": gp.phone,
+        "family_id": gp.family_id,
+        "wheelchair": bool(gp.wheelchair),
+        "elderly": bool(gp.elderly),
+        "grandparent": bool(gp.grandparent),
+        "prefers_warm": bool(gp.prefers_warm),
+        "vip": bool(gp.vip),
+        "accessibility_needs": gp.accessibility_needs,
+        "linked_user_id": gp.linked_user_id,
     }
 
 
@@ -787,8 +874,15 @@ def couple_add_guest_profile(
         email=normalize_email(payload.email),
         phone=normalize_phone(payload.phone),
         family_id=payload.family_id.strip() if payload.family_id else None,
+        wheelchair=bool(payload.wheelchair),
+        elderly=bool(payload.elderly),
+        grandparent=bool(payload.grandparent),
+        prefers_warm=bool(payload.prefers_warm or payload.grandparent),
+        vip=bool(payload.vip),
     )
+    gp.accessibility_needs = _format_accessibility_summary(gp)
     db.add(gp)
+    _sync_guest_profile_into_problem_json(wedding, gp)
     try:
         db.commit()
     except IntegrityError as exc:
@@ -798,17 +892,47 @@ def couple_add_guest_profile(
             detail="A guest with this solver_guest_id already exists in this wedding.",
         ) from exc
     db.refresh(gp)
-    return {
-        "guest": {
-            "id": gp.id,
-            "wedding_id": gp.wedding_id,
-            "solver_guest_id": gp.solver_guest_id,
-            "full_name": gp.full_name,
-            "email": gp.email,
-            "phone": gp.phone,
-            "family_id": gp.family_id,
-        }
-    }
+    return {"guest": _serialize_guest_profile(gp)}
+
+
+@router.patch("/couple/weddings/{wedding_id}/guests/{guest_profile_id}")
+def couple_update_guest_profile(
+    wedding_id: int,
+    guest_profile_id: int,
+    payload: UpdateGuestProfileFlagsRequest,
+    ctx: AuthContext = Depends(require_roles("bride", "groom", "organisation", "employee")),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Update a guest's comfort, accessibility, or VIP priority flags and sync into solver state."""
+    wedding = assert_wedding_access(
+        db, ctx, wedding_id, allow_employee=True, allow_couple=True, allow_guest=False
+    )
+    gp = db.get(GuestProfile, guest_profile_id)
+    if gp is None or gp.wedding_id != wedding.id:
+        raise HTTPException(status_code=404, detail="Guest not found in this wedding.")
+
+    if payload.full_name is not None:
+        gp.full_name = payload.full_name.strip()
+    if payload.family_id is not None:
+        gp.family_id = payload.family_id.strip() or None
+    if payload.wheelchair is not None:
+        gp.wheelchair = bool(payload.wheelchair)
+    if payload.elderly is not None:
+        gp.elderly = bool(payload.elderly)
+    if payload.grandparent is not None:
+        gp.grandparent = bool(payload.grandparent)
+        if gp.grandparent:
+            gp.prefers_warm = True
+    if payload.prefers_warm is not None:
+        gp.prefers_warm = bool(payload.prefers_warm)
+    if payload.vip is not None:
+        gp.vip = bool(payload.vip)
+
+    gp.accessibility_needs = _format_accessibility_summary(gp)
+    _sync_guest_profile_into_problem_json(wedding, gp)
+    db.commit()
+    db.refresh(gp)
+    return {"guest": _serialize_guest_profile(gp)}
 
 
 @router.post("/couple/weddings/{wedding_id}/invitations/guest", status_code=201)
@@ -836,6 +960,43 @@ def couple_issue_guest_invitation(
         settings=get_settings(),
     )
     return {
+        "invitation": _serialize_invitation(inv),
+        "access_code": raw_code,
+    }
+
+
+@router.post("/couple/weddings/{wedding_id}/invitations/partner", status_code=201)
+def standalone_couple_issue_partner_invitation(
+    wedding_id: int,
+    payload: CreateCoupleGuestInviteRequest,
+    request: Request,
+    ctx: AuthContext = Depends(require_roles("bride", "groom")),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Allow a standalone Bride to invite the Groom (or standalone Groom to invite the Bride)."""
+    wedding = assert_wedding_access(
+        db, ctx, wedding_id, allow_employee=False, allow_couple=True, allow_guest=False
+    )
+    if not is_self_managed_wedding(db, wedding):
+        raise HTTPException(
+            status_code=403,
+            detail="Partner invitations for organisation-managed weddings are issued by your wedding organisation.",
+        )
+    partner_role = "groom" if ctx.role_code == "bride" else "bride"
+    inv, raw_code = create_invitation(
+        db,
+        wedding_id=wedding.id,
+        invite_type=partner_role,
+        intended_name=payload.intended_name,
+        intended_email=payload.intended_email,
+        intended_phone=payload.intended_phone,
+        expiry_hours=payload.expiry_hours,
+        actor_user=ctx.user,
+        ip_address=_ip(request),
+        settings=get_settings(),
+    )
+    return {
+        "partner_role": partner_role,
         "invitation": _serialize_invitation(inv),
         "access_code": raw_code,
     }

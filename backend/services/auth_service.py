@@ -32,6 +32,7 @@ from backend.models import (
     RolePermission,
     User,
     Wedding,
+    WeddingFunction,
     WeddingMembership,
     allocate_next_employee_code,
     normalize_org_code,
@@ -126,11 +127,20 @@ def serialize_user_profile(db: Session, user: User) -> dict[str, Any]:
     org, org_role = get_user_organisation_context(db, user)
     emp = db.scalar(select(EmployeeProfile).where(EmployeeProfile.user_id == user.id))
     wedding_memberships = db.scalars(
-        select(WeddingMembership).where(
+        select(WeddingMembership)
+        .options(joinedload(WeddingMembership.wedding).joinedload(Wedding.organisation))
+        .where(
             WeddingMembership.user_id == user.id,
             WeddingMembership.is_active.is_(True),
         )
     ).all()
+
+    is_standalone_couple = role_code in {"bride", "groom"} and any(
+        wm.wedding is not None
+        and wm.wedding.organisation is not None
+        and wm.wedding.organisation.org_code == "SELFCOUPLE"
+        for wm in wedding_memberships
+    )
 
     return {
         "id": user.id,
@@ -141,6 +151,7 @@ def serialize_user_profile(db: Session, user: User) -> dict[str, Any]:
         "is_active": user.is_active,
         "email_verified": user.email_verified,
         "phone_verified": user.phone_verified,
+        "is_standalone_couple": is_standalone_couple,
         "permissions": get_user_permissions(db, user),
         "organisation": (
             {
@@ -697,6 +708,18 @@ def register_couple(
         is_active=True,
     )
     db.add(membership)
+    # Seed a starter ceremony so standalone couples can immediately plan functions & RSVPs
+    db.add(
+        WeddingFunction(
+            wedding_id=wedding.id,
+            name="Wedding Reception",
+            event_date=wedding.start_date,
+            start_time="19:00",
+            end_time="23:00",
+            venue=wedding.venue,
+            notes="Starter ceremony created automatically for your self-managed wedding.",
+        )
+    )
     record_audit(
         db,
         event_type=f"couple.{clean_role}_registered",

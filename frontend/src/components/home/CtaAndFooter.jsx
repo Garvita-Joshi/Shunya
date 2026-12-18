@@ -30,7 +30,7 @@ export default function CtaAndFooter({ onGetStarted, onScrollTo, onOpenInfoModal
                   onClick={onGetStarted}
                   className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#d97706] via-[#f59e0b] to-[#d97706] px-7 py-3.5 text-sm font-extrabold text-[#3a0d1c] shadow-xl hover:brightness-105 hover:-translate-y-0.5 transition-all cursor-pointer"
                 >
-                  Get Started
+                  Enter Shunya
                   <ArrowRight className="h-4 w-4" />
                 </button>
               </div>

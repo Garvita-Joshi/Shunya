@@ -33,9 +33,9 @@ function formatINR(val) {
   return `₹${Number(val || 0).toLocaleString('en-IN')}`
 }
 
-export default function WeddingOperationsPanel({ weddingId, role }) {
+export default function WeddingOperationsPanel({ weddingId, role, isSelfManaged = false }) {
   const canSeeFinancials = ['admin', 'organisation', 'bride', 'groom'].includes(role)
-  const canEditOps = ['admin', 'organisation'].includes(role)
+  const canEditOps = ['admin', 'organisation'].includes(role) || Boolean(isSelfManaged)
   const canImportGuests = ['admin', 'organisation', 'bride', 'groom'].includes(role)
 
   const [tab, setTab] = useState('progress')

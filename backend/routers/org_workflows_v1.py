@@ -23,6 +23,9 @@ from backend.core.rbac import (
     AuthContext,
     assert_org_ownership,
     assert_wedding_access,
+    assert_wedding_planner_access,
+    get_current_auth_context,
+    is_self_managed_wedding,
     require_approved_organisation,
     require_roles,
 )
@@ -126,12 +129,30 @@ def _serialize_announcement(a: WeddingAnnouncement) -> dict[str, Any]:
     }
 
 
-def _build_or_load_wedding_problem(db: Session, wedding: Wedding) -> SeatingProblem:
-    """Convert stored wedding problem_json or GuestProfiles into a SeatingProblem for existing CP-SAT/Greedy solver."""
+def _sync_gp_to_problem_json(wedding: Wedding, gp: GuestProfile) -> None:
+    """Update a single GuestProfile's flags inside wedding.problem_json if stored."""
+    if not wedding.problem_json:
+        return
     stored = _safe_json(wedding.problem_json, {})
-    if isinstance(stored, dict) and stored.get("guests") and stored.get("tables"):
-        return SeatingProblem.from_dict(stored)
+    if not isinstance(stored, dict) or not isinstance(stored.get("guests"), list):
+        return
+    for g in stored["guests"]:
+        if isinstance(g, dict) and int(g.get("id", -1)) == int(gp.solver_guest_id):
+            g["wheelchair"] = bool(gp.wheelchair)
+            g["elderly"] = bool(gp.elderly)
+            g["grandparent"] = bool(gp.grandparent)
+            g["prefers_warm"] = bool(gp.prefers_warm)
+            g["vip"] = bool(gp.vip)
+            if gp.vip and not g.get("vip_priority"):
+                g["vip_priority"] = 1
+            elif not gp.vip:
+                g["vip_priority"] = 0
+            wedding.problem_json = json.dumps(stored)
+            return
 
+
+def _build_or_load_wedding_problem(db: Session, wedding: Wedding) -> SeatingProblem:
+    """Convert stored wedding problem_json or GuestProfiles into a SeatingProblem, syncing guest flags & applied preferences."""
     profiles = db.scalars(
         select(GuestProfile)
         .where(GuestProfile.wedding_id == wedding.id)
@@ -140,31 +161,106 @@ def _build_or_load_wedding_problem(db: Session, wedding: Wedding) -> SeatingProb
     prefs = db.scalars(
         select(SeatingPreference).where(SeatingPreference.wedding_id == wedding.id)
     ).all()
-    pref_by_gp = {p.guest_profile_id: p for p in prefs if p.guest_profile_id}
+
+    applied_prefs_by_gp: dict[int, list[SeatingPreference]] = {}
+    profile_by_name = {gp.full_name.strip().lower(): gp for gp in profiles if gp.full_name}
+    for p in prefs:
+        if p.status != "applied":
+            continue
+        target_gp_id = p.guest_profile_id
+        if target_gp_id is None and p.guest_name:
+            matched = profile_by_name.get(p.guest_name.strip().lower())
+            if matched:
+                target_gp_id = matched.id
+        if target_gp_id is not None:
+            applied_prefs_by_gp.setdefault(target_gp_id, []).append(p)
+
+    stored = _safe_json(wedding.problem_json, {})
+    if isinstance(stored, dict) and stored.get("guests") and stored.get("tables"):
+        problem = SeatingProblem.from_dict(stored)
+        guest_by_id = {g.id: g for g in problem.guests}
+        for gp in profiles:
+            ap_list = applied_prefs_by_gp.get(gp.id, [])
+            ap_wc = any(p.wheelchair_accessible for p in ap_list)
+            ap_eld = any(p.elderly_comfort for p in ap_list)
+            eff_wc = bool(gp.wheelchair) or ap_wc
+            eff_eld = bool(gp.elderly) or ap_eld
+            eff_gp = bool(gp.grandparent)
+            eff_warm = bool(gp.prefers_warm) or ap_eld or eff_gp
+            eff_vip = bool(gp.vip)
+            if gp.solver_guest_id in guest_by_id:
+                g_obj = guest_by_id[gp.solver_guest_id]
+                if eff_wc:
+                    g_obj.wheelchair = True
+                if eff_eld:
+                    g_obj.elderly = True
+                if eff_gp:
+                    g_obj.grandparent = True
+                if eff_warm:
+                    g_obj.prefers_warm = True
+                if eff_vip:
+                    g_obj.vip = True
+                    if g_obj.vip_priority <= 0:
+                        g_obj.vip_priority = 1
+            else:
+                problem.guests.append(
+                    Guest(
+                        id=gp.solver_guest_id,
+                        name=gp.full_name,
+                        family_id=gp.family_id,
+                        elderly=eff_eld,
+                        grandparent=eff_gp,
+                        prefers_warm=eff_warm,
+                        wheelchair=eff_wc,
+                        vip=eff_vip,
+                        vip_priority=1 if eff_vip else 0,
+                    )
+                )
+        return problem
 
     if len(profiles) >= 4:
         guests = []
+        wc_count = 0
+        gp_count = 0
         for gp in profiles:
-            pr = pref_by_gp.get(gp.id)
+            ap_list = applied_prefs_by_gp.get(gp.id, [])
+            # On initial build before problem_json exists, also honour pending flags linked directly
+            all_gp_prefs = [p for p in prefs if p.guest_profile_id == gp.id]
+            eff_wc = bool(gp.wheelchair) or any(p.wheelchair_accessible for p in (ap_list or all_gp_prefs))
+            eff_eld = bool(gp.elderly) or any(p.elderly_comfort for p in (ap_list or all_gp_prefs))
+            eff_gp = bool(gp.grandparent)
+            eff_warm = bool(gp.prefers_warm) or eff_eld or eff_gp
+            eff_vip = bool(gp.vip)
+            if eff_wc:
+                wc_count += 1
+            if eff_gp:
+                gp_count += 1
             guests.append(
                 Guest(
                     id=gp.solver_guest_id,
                     name=gp.full_name,
                     family_id=gp.family_id,
-                    elderly=bool(pr.elderly_comfort) if pr else False,
-                    wheelchair=bool(pr.wheelchair_accessible) if pr else False,
+                    elderly=eff_eld,
+                    grandparent=eff_gp,
+                    prefers_warm=eff_warm,
+                    wheelchair=eff_wc,
+                    vip=eff_vip,
+                    vip_priority=1 if eff_vip else 0,
                 )
             )
         num_tables = max(2, (len(guests) + 7) // 8)
+        acc_tables_needed = max(1, (wc_count + 1) // 2)
+        warm_tables_needed = max(2, (gp_count + 5) // 6)
         tables = [
             Table(
                 id=i + 1,
                 name=f"Table {i + 1}",
                 capacity=8,
-                accessible=(i == 0),
-                near_heater=(i < 2),
-                draught_free=(i < 2),
-                wheelchair_spots=2 if i == 0 else None,
+                accessible=(i < acc_tables_needed),
+                near_heater=(i < warm_tables_needed),
+                draught_free=(i < warm_tables_needed),
+                wheelchair_spots=max(2, wc_count) if i < acc_tables_needed else None,
+                distance_from_stage=(i // 3) + 1,
             )
             for i in range(num_tables)
         ]
@@ -319,6 +415,7 @@ def org_wedding_detail(
             "end_date": wedding.end_date,
             "status": wedding.status,
             "progress_pct": wedding.progress_pct,
+            "is_self_managed": is_self_managed_wedding(db, wedding),
         },
         "functions": [
             {
@@ -708,11 +805,11 @@ def org_employees_workload(
 @router.get("/org/weddings/{wedding_id}/seating")
 def org_or_employee_get_wedding_seating(
     wedding_id: int,
-    ctx: AuthContext = Depends(require_approved_organisation),
+    ctx: AuthContext = Depends(get_current_auth_context),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    """Load a wedding's SeatingProblem & saved assignments for Phase 1 / Phase 2 Seating Studio."""
-    wedding = assert_wedding_access(db, ctx, wedding_id, allow_employee=True, allow_couple=False)
+    """Load a wedding's SeatingProblem & saved assignments for Seating Studio (org, employee, or standalone couple)."""
+    wedding = assert_wedding_planner_access(db, ctx, wedding_id, allow_employee=True)
     problem = _build_or_load_wedding_problem(db, wedding)
     summary = _safe_json(wedding.last_solver_summary_json, {})
     return {
@@ -735,11 +832,11 @@ def org_or_employee_solve_wedding_seating(
     request: Request,
     response: Response,
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
-    ctx: AuthContext = Depends(require_approved_organisation),
+    ctx: AuthContext = Depends(get_current_auth_context),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     """Invoke CP-SAT/Greedy solver with Redis-style result caching, optimistic concurrency, idempotency, and WebSocket push."""
-    wedding = assert_wedding_access(db, ctx, wedding_id, allow_employee=True, allow_couple=False)
+    wedding = assert_wedding_planner_access(db, ctx, wedding_id, allow_employee=True)
     idem_scope = f"wedding_solve:{wedding_id}"
     try:
         replayed, payload_hash = idempotency_guard.acquire(
@@ -857,14 +954,32 @@ def org_or_employee_solve_wedding_seating(
 def org_update_seating_preference_status(
     pref_id: int,
     payload: UpdateSeatingPreferenceRequest,
-    ctx: AuthContext = Depends(require_approved_organisation),
+    ctx: AuthContext = Depends(get_current_auth_context),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     pref = db.get(SeatingPreference, pref_id)
     if pref is None:
         raise HTTPException(status_code=404, detail="Seating preference not found.")
-    wedding = assert_wedding_access(db, ctx, pref.wedding_id, allow_employee=True, allow_couple=False)
+    wedding = assert_wedding_planner_access(db, ctx, pref.wedding_id, allow_employee=True)
     pref.status = payload.status
+    if payload.status == "applied":
+        target_gp = db.get(GuestProfile, pref.guest_profile_id) if pref.guest_profile_id else None
+        if target_gp is None and pref.guest_name:
+            target_gp = db.scalar(
+                select(GuestProfile).where(
+                    GuestProfile.wedding_id == wedding.id,
+                    GuestProfile.full_name.ilike(pref.guest_name.strip()),
+                )
+            )
+            if target_gp is not None:
+                pref.guest_profile_id = target_gp.id
+        if target_gp is not None:
+            if pref.wheelchair_accessible:
+                target_gp.wheelchair = True
+            if pref.elderly_comfort:
+                target_gp.elderly = True
+                target_gp.prefers_warm = True
+            _sync_gp_to_problem_json(wedding, target_gp)
     if pref.submitted_by_user_id:
         notify_user(
             db,
@@ -883,10 +998,10 @@ def org_update_seating_preference_status(
 def org_or_staff_post_announcement(
     wedding_id: int,
     payload: CreateAnnouncementRequest,
-    ctx: AuthContext = Depends(require_approved_organisation),
+    ctx: AuthContext = Depends(get_current_auth_context),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    wedding = assert_wedding_access(db, ctx, wedding_id, allow_employee=True, allow_couple=False)
+    wedding = assert_wedding_planner_access(db, ctx, wedding_id, allow_employee=True)
     ann = WeddingAnnouncement(
         organisation_id=wedding.organisation_id,
         wedding_id=wedding.id,
@@ -1056,6 +1171,12 @@ def couple_full_workspace(
         .where(Invitation.wedding_id == wedding.id, Invitation.invite_type == "guest")
         .order_by(Invitation.created_at.desc())
     ).all()
+    partner_invitations = db.scalars(
+        select(Invitation)
+        .where(Invitation.wedding_id == wedding.id, Invitation.invite_type.in_(("bride", "groom")))
+        .order_by(Invitation.created_at.desc())
+    ).all()
+    self_managed = is_self_managed_wedding(db, wedding)
     preferences = db.scalars(
         select(SeatingPreference)
         .where(SeatingPreference.wedding_id == wedding.id)
@@ -1073,6 +1194,8 @@ def couple_full_workspace(
     rsvp_by_uid = {m.user_id: m.rsvp_status for m in memberships}
     assignments_map = _safe_json(wedding.assignments_json, {})
     problem_data = _safe_json(wedding.problem_json, {})
+    if not (isinstance(problem_data, dict) and problem_data.get("tables")):
+        problem_data = _build_or_load_wedding_problem(db, wedding).to_dict()
     table_names = {
         str(t.get("id")): t.get("name", f"Table {t.get('id')}")
         for t in (problem_data.get("tables") or [])
@@ -1090,6 +1213,7 @@ def couple_full_workspace(
             "end_date": wedding.end_date,
             "status": wedding.status,
             "progress_pct": wedding.progress_pct,
+            "is_self_managed": is_self_managed_wedding(db, wedding),
         },
         "functions": [
             {
@@ -1112,6 +1236,11 @@ def couple_full_workspace(
                 "email": g.email,
                 "phone": g.phone,
                 "family_id": g.family_id,
+                "wheelchair": bool(g.wheelchair),
+                "elderly": bool(g.elderly),
+                "grandparent": bool(g.grandparent),
+                "prefers_warm": bool(g.prefers_warm),
+                "vip": bool(g.vip),
                 "rsvp_status": rsvp_by_uid.get(g.linked_user_id, "invited") if g.linked_user_id else "unlinked",
                 "assigned_table_id": assignments_map.get(str(g.solver_guest_id)),
                 "assigned_table_name": table_names.get(
@@ -1141,6 +1270,19 @@ def couple_full_workspace(
             }
             for i in invitations
         ],
+        "partner_invitations": [
+            {
+                "id": i.id,
+                "invite_type": i.invite_type,
+                "intended_name": i.intended_name,
+                "intended_phone": i.intended_phone,
+                "intended_email": i.intended_email,
+                "code_prefix": i.code_prefix,
+                "status": i.status,
+                "expires_at": ensure_utc(i.expires_at).isoformat() if i.expires_at else None,
+            }
+            for i in partner_invitations
+        ],
         "seating_preferences": [
             {
                 "id": p.id,
@@ -1156,6 +1298,8 @@ def couple_full_workspace(
         ],
         "seating_summary": _safe_json(wedding.last_solver_summary_json, {}),
         "seating_assignments_count": len(assignments_map),
+        "seating_problem": problem_data,
+        "seating_assignments": assignments_map,
         "announcements": [_serialize_announcement(a) for a in announcements],
     }
 
@@ -1188,22 +1332,38 @@ def couple_submit_seating_preference(
     wedding = assert_wedding_access(
         db, ctx, wedding_id, allow_employee=False, allow_couple=True, allow_guest=False
     )
+    gp = None
     if payload.guest_profile_id is not None:
         gp = db.get(GuestProfile, payload.guest_profile_id)
         if gp is None or gp.wedding_id != wedding.id:
             raise HTTPException(status_code=404, detail="Guest profile not found in this wedding.")
+    elif payload.guest_name.strip():
+        gp = db.scalar(
+            select(GuestProfile).where(
+                GuestProfile.wedding_id == wedding.id,
+                GuestProfile.full_name.ilike(payload.guest_name.strip()),
+            )
+        )
 
+    auto_apply = is_self_managed_wedding(db, wedding)
     pref = SeatingPreference(
         wedding_id=wedding.id,
-        guest_profile_id=payload.guest_profile_id,
+        guest_profile_id=gp.id if gp else payload.guest_profile_id,
         guest_name=payload.guest_name.strip(),
         submitted_by_user_id=ctx.user.id,
         family_grouping_note=payload.family_grouping_note.strip(),
         elderly_comfort=payload.elderly_comfort,
         wheelchair_accessible=payload.wheelchair_accessible,
         conflict_note=payload.conflict_note.strip(),
-        status="pending",
+        status="applied" if auto_apply else "pending",
     )
+    if gp is not None and auto_apply:
+        if payload.wheelchair_accessible:
+            gp.wheelchair = True
+        if payload.elderly_comfort:
+            gp.elderly = True
+            gp.prefers_warm = True
+        _sync_gp_to_problem_json(wedding, gp)
     db.add(pref)
     db.flush()
 

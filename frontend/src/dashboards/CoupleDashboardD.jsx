@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useState } from 'react'
 import {
   Calendar,
+  Cpu,
   Heart,
-  LifeBuoy,
   Megaphone,
   Plus,
   Sparkles,
   Trash2,
+  UserPlus,
   Users,
 } from 'lucide-react'
 import {
@@ -15,9 +16,15 @@ import {
   fetchCoupleDashboardV1,
   fetchCoupleWorkspaceV1,
   issueCoupleGuestInviteV1,
+  issueCouplePartnerInviteV1,
+  postWeddingAnnouncementV1,
+  solveOrgWeddingSeatingV1,
   submitCoupleSeatingPreferenceV1,
+  updateCoupleGuestProfileV1,
   updateCoupleWeddingProfileV1,
+  updateSeatingPreferenceStatusV1,
 } from '../auth/authV1Api'
+import { createOpsFunctionV1 } from '../auth/operationsV1Api'
 import {
   ConfirmModal,
   EmptyState,
@@ -27,21 +34,43 @@ import {
   StatusPill,
   SubTabBar,
 } from './DashboardUI'
+import SeatingCanvas from '../components/SeatingCanvas'
 import WeddingOperationsPanel from './WeddingOperationsPanel'
 
-export default function CoupleDashboardD({ user }) {
+export default function CoupleDashboardD({
+  user,
+  onOpenWeddingInStudio,
+  onAnnouncementPublished,
+}) {
   const [tab, setTab] = useState('overview')
   const [weddingId, setWeddingId] = useState(null)
   const [ws, setWs] = useState(null)
   const [loading, setLoading] = useState(true)
+  const [solvingSeating, setSolvingSeating] = useState(false)
   const [error, setError] = useState(null)
   const [message, setMessage] = useState(null)
   const [issuedCode, setIssuedCode] = useState(null)
+  const [issuedLabel, setIssuedLabel] = useState('Individual Guest Access Code')
   const [confirmDelete, setConfirmDelete] = useState(null)
 
   const [profileDraft, setProfileDraft] = useState(null)
-  const [guestForm, setGuestForm] = useState({ solver_guest_id: 102, full_name: '', phone: '', email: '', family_id: 'FAM-01' })
+  const [guestForm, setGuestForm] = useState({
+    solver_guest_id: 102,
+    full_name: '',
+    phone: '',
+    email: '',
+    family_id: 'FAM-01',
+    wheelchair: false,
+    elderly: false,
+    grandparent: false,
+    prefers_warm: false,
+    vip: false,
+  })
+  const [updatingGuestId, setUpdatingGuestId] = useState(null)
   const [inviteForm, setInviteForm] = useState({ intended_name: '', intended_phone: '', intended_email: '', guest_profile_id: '' })
+  const [partnerInviteForm, setPartnerInviteForm] = useState({ intended_name: '', intended_phone: '', intended_email: '' })
+  const [fnForm, setFnForm] = useState({ name: '', event_date: '', start_time: '19:00', end_time: '23:00', venue: '' })
+  const [annForm, setAnnForm] = useState({ title: '', body: '', audience: 'all' })
   const [prefForm, setPrefForm] = useState({
     guest_name: '',
     guest_profile_id: '',
@@ -61,8 +90,13 @@ export default function CoupleDashboardD({ user }) {
       if (firstId) {
         const data = await fetchCoupleWorkspaceV1(firstId)
         setWs(data)
-        const maxGid = Math.max(100, ...(data.guests || []).map((g) => g.solver_guest_id || 0))
+        const maxGid = (data.guests || []).reduce((m, g) => Math.max(m, g.solver_guest_id || 0), 100)
         setGuestForm((prev) => ({ ...prev, solver_guest_id: maxGid + 1 }))
+        setFnForm((prev) => ({
+          ...prev,
+          event_date: prev.event_date || data.wedding?.start_date || '',
+          venue: prev.venue || data.wedding?.venue || '',
+        }))
       }
     } catch (err) {
       setError(err.message)
@@ -79,6 +113,25 @@ export default function CoupleDashboardD({ user }) {
 
   const w = ws?.wedding
   const rsvp = ws?.rsvp_summary || {}
+  const isSelfManaged = Boolean(w?.is_self_managed || user?.is_standalone_couple)
+  const partnerRoleLabel = user?.role === 'bride' ? 'Groom' : 'Bride'
+
+  const handleSolveOwnSeating = async (solver = 'cpsat') => {
+    if (!weddingId) return
+    setSolvingSeating(true)
+    setError(null)
+    try {
+      const res = await solveOrgWeddingSeatingV1(weddingId, solver)
+      setMessage(
+        `Seating arrangement updated (${res.summary?.solver || solver}: ${res.summary?.status}, ${Object.keys(res.assignments || {}).length} guests seated).`
+      )
+      await load()
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setSolvingSeating(false)
+    }
+  }
 
   const tabs = [
     { id: 'overview', label: 'Wedding Overview & Schedule', icon: Calendar },
@@ -97,14 +150,43 @@ export default function CoupleDashboardD({ user }) {
             <Heart className="h-5 w-5" />
           </div>
           <div>
-            <h2 className="font-royal text-2xl font-bold text-[#7a1837]">
-              {w?.title || 'Personal Wedding Dashboard'}
-            </h2>
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="font-royal text-2xl font-bold text-[#7a1837]">
+                {w?.title || 'Personal Wedding Dashboard'}
+              </h2>
+              {isSelfManaged && (
+                <span className="rounded-full border border-emerald-300 bg-emerald-50 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-800">
+                  Self-Managed Wedding
+                </span>
+              )}
+            </div>
             <p className="text-xs text-[#7c5647]">
               Signed in as <strong className="uppercase text-[#9f1d45]">{user?.role}</strong> ({user?.full_name}) · Shared Bride &amp; Groom Workspace
             </p>
           </div>
         </div>
+        {isSelfManaged && weddingId && (
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={solvingSeating}
+              onClick={() => handleSolveOwnSeating('cpsat')}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#9f1d45] to-[#c23b5a] px-3.5 py-2 text-xs font-bold text-white shadow-xs hover:brightness-105 disabled:opacity-50 transition cursor-pointer"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              {solvingSeating ? 'Optimising Seating...' : 'Run CP-SAT Seating Solver'}
+            </button>
+            {onOpenWeddingInStudio && (
+              <button
+                type="button"
+                onClick={() => onOpenWeddingInStudio(weddingId)}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[#dfbda7] bg-white px-3.5 py-2 text-xs font-bold text-[#7a1837] hover:bg-[#fdf0f5] transition cursor-pointer"
+              >
+                <Cpu className="h-3.5 w-3.5" /> Open Seating Studio
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       <FeedbackBanners
@@ -117,11 +199,11 @@ export default function CoupleDashboardD({ user }) {
       {issuedCode && (
         <div className="rounded-xl border-2 border-emerald-400 bg-emerald-50 px-4 py-3 text-xs text-emerald-950 flex flex-wrap items-center justify-between gap-2">
           <span>
-            Individual Guest Access Code:{' '}
+            {issuedLabel}:{' '}
             <code className="font-mono font-bold bg-white px-2 py-0.5 rounded border border-emerald-300">
               {issuedCode}
             </code>{' '}
-            (Share privately with the invited guest)
+            (Share privately with the invited person)
           </span>
           <button type="button" onClick={() => setIssuedCode(null)} className="text-[11px] font-bold underline cursor-pointer">
             Dismiss
@@ -221,6 +303,64 @@ export default function CoupleDashboardD({ user }) {
 
               <section className="lg:col-span-7 jaipur-card rounded-2xl p-5 space-y-3">
                 <h3 className="font-royal text-lg font-bold text-[#7a1837]">Ceremony Schedule</h3>
+                {isSelfManaged && (
+                  <form
+                    onSubmit={async (e) => {
+                      e.preventDefault()
+                      setError(null)
+                      try {
+                        await createOpsFunctionV1(weddingId, {
+                          name: fnForm.name,
+                          event_date: fnForm.event_date || w.start_date,
+                          start_time: fnForm.start_time,
+                          end_time: fnForm.end_time,
+                          venue: fnForm.venue || w.venue,
+                        })
+                        setMessage(`Added ceremony "${fnForm.name}" to your schedule.`)
+                        setFnForm({ name: '', event_date: w.start_date, start_time: '19:00', end_time: '23:00', venue: w.venue })
+                        await load()
+                      } catch (err) {
+                        setError(err.message)
+                      }
+                    }}
+                    className="rounded-xl border border-[#e6cab6] bg-[#fffaf4] p-3 grid grid-cols-1 sm:grid-cols-6 gap-2 text-xs"
+                  >
+                    <input
+                      required
+                      placeholder="Ceremony (e.g. Mehendi)"
+                      value={fnForm.name}
+                      onChange={(e) => setFnForm({ ...fnForm, name: e.target.value })}
+                      className="sm:col-span-2 rounded-lg border border-[#dfbda7] bg-white px-2.5 py-1.5"
+                    />
+                    <input
+                      required
+                      type="date"
+                      value={fnForm.event_date}
+                      onChange={(e) => setFnForm({ ...fnForm, event_date: e.target.value })}
+                      className="rounded-lg border border-[#dfbda7] bg-white px-2 py-1.5"
+                    />
+                    <input
+                      required
+                      type="time"
+                      value={fnForm.start_time}
+                      onChange={(e) => setFnForm({ ...fnForm, start_time: e.target.value })}
+                      className="rounded-lg border border-[#dfbda7] bg-white px-2 py-1.5"
+                    />
+                    <input
+                      required
+                      type="time"
+                      value={fnForm.end_time}
+                      onChange={(e) => setFnForm({ ...fnForm, end_time: e.target.value })}
+                      className="rounded-lg border border-[#dfbda7] bg-white px-2 py-1.5"
+                    />
+                    <button
+                      type="submit"
+                      className="rounded-lg bg-[#9f1d45] px-3 py-1.5 font-bold text-white hover:brightness-105 cursor-pointer"
+                    >
+                      + Add
+                    </button>
+                  </form>
+                )}
                 {(ws?.functions || []).length === 0 ? (
                   <EmptyState title="No ceremonies scheduled yet" />
                 ) : (
@@ -256,9 +396,24 @@ export default function CoupleDashboardD({ user }) {
                         phone: guestForm.phone || null,
                         email: guestForm.email || null,
                         family_id: guestForm.family_id || null,
+                        wheelchair: Boolean(guestForm.wheelchair),
+                        elderly: Boolean(guestForm.elderly),
+                        grandparent: Boolean(guestForm.grandparent),
+                        prefers_warm: Boolean(guestForm.prefers_warm || guestForm.grandparent),
+                        vip: Boolean(guestForm.vip),
                       })
                       setMessage(`Added ${guestForm.full_name} to guest list.`)
-                      setGuestForm({ ...guestForm, full_name: '', phone: '', email: '' })
+                      setGuestForm({
+                        ...guestForm,
+                        full_name: '',
+                        phone: '',
+                        email: '',
+                        wheelchair: false,
+                        elderly: false,
+                        grandparent: false,
+                        prefers_warm: false,
+                        vip: false,
+                      })
                       await load()
                     } catch (err) {
                       setError(err.message)
@@ -270,28 +425,108 @@ export default function CoupleDashboardD({ user }) {
                   <input required value={guestForm.full_name} onChange={(e) => setGuestForm({ ...guestForm, full_name: e.target.value })} placeholder="Full Name" className="rounded-xl border border-[#dfbda7] bg-white px-3 py-2" />
                   <input value={guestForm.phone} onChange={(e) => setGuestForm({ ...guestForm, phone: e.target.value })} placeholder="Phone (+91...)" className="rounded-xl border border-[#dfbda7] bg-white px-3 py-2" />
                   <input value={guestForm.family_id} onChange={(e) => setGuestForm({ ...guestForm, family_id: e.target.value })} placeholder="Family ID (e.g. FAM-01)" className="rounded-xl border border-[#dfbda7] bg-white px-3 py-2" />
+                  <div className="col-span-2 rounded-xl border border-[#efdccb] bg-[#fffaf4] px-3 py-2 flex flex-wrap gap-x-4 gap-y-1.5 text-[11px]">
+                    <label className="inline-flex items-center gap-1.5 font-semibold text-[#5a2b20] cursor-pointer">
+                      <input type="checkbox" checked={guestForm.wheelchair} onChange={(e) => setGuestForm({ ...guestForm, wheelchair: e.target.checked })} />
+                      Wheelchair
+                    </label>
+                    <label className="inline-flex items-center gap-1.5 font-semibold text-[#5a2b20] cursor-pointer">
+                      <input type="checkbox" checked={guestForm.prefers_warm} onChange={(e) => setGuestForm({ ...guestForm, prefers_warm: e.target.checked })} />
+                      Warm / Heater
+                    </label>
+                    <label className="inline-flex items-center gap-1.5 font-semibold text-[#5a2b20] cursor-pointer">
+                      <input type="checkbox" checked={guestForm.elderly} onChange={(e) => setGuestForm({ ...guestForm, elderly: e.target.checked })} />
+                      Elderly
+                    </label>
+                    <label className="inline-flex items-center gap-1.5 font-semibold text-[#5a2b20] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={guestForm.grandparent}
+                        onChange={(e) =>
+                          setGuestForm({
+                            ...guestForm,
+                            grandparent: e.target.checked,
+                            prefers_warm: e.target.checked ? true : guestForm.prefers_warm,
+                          })
+                        }
+                      />
+                      Grandparent (Warm + Draught-Free)
+                    </label>
+                    <label className="inline-flex items-center gap-1.5 font-semibold text-[#7a1837] cursor-pointer">
+                      <input type="checkbox" checked={guestForm.vip} onChange={(e) => setGuestForm({ ...guestForm, vip: e.target.checked })} />
+                      VIP Priority
+                    </label>
+                  </div>
                   <button type="submit" className="col-span-2 rounded-xl bg-gradient-to-r from-[#9f1d45] to-[#c23b5a] py-2 font-bold text-white cursor-pointer">
                     <Plus className="h-3.5 w-3.5 inline mr-1" /> Add Guest
                   </button>
                 </form>
 
-                <div className="space-y-1.5 pt-2 max-h-72 overflow-y-auto">
-                  {(ws?.guests || []).map((g) => (
-                    <div key={g.id} className="rounded-xl border border-[#e6cab6] bg-white px-3 py-2 text-xs flex items-center justify-between gap-2">
-                      <div>
-                        <span className="font-mono text-[#7c5647] mr-1.5">#{g.solver_guest_id}</span>
-                        <strong>{g.full_name}</strong> ({g.family_id || 'Solo'}) ·{' '}
-                        <StatusPill value={g.rsvp_status} />
+                <div className="space-y-1.5 pt-2 max-h-80 overflow-y-auto">
+                  {(ws?.guests || []).map((g) => {
+                    const toggleFlag = async (field) => {
+                      setUpdatingGuestId(g.id)
+                      setError(null)
+                      try {
+                        const nextVal = !g[field]
+                        const patch = { [field]: nextVal }
+                        if (field === 'grandparent' && nextVal) patch.prefers_warm = true
+                        await updateCoupleGuestProfileV1(weddingId, g.id, patch)
+                        setMessage(`Updated seating needs for ${g.full_name}.`)
+                        await load()
+                      } catch (err) {
+                        setError(err.message)
+                      } finally {
+                        setUpdatingGuestId(null)
+                      }
+                    }
+                    const flagPills = [
+                      { key: 'wheelchair', label: 'Wheelchair', activeCls: 'bg-teal-100 text-teal-900 border-teal-300' },
+                      { key: 'prefers_warm', label: 'Warm', activeCls: 'bg-amber-100 text-amber-900 border-amber-300' },
+                      { key: 'elderly', label: 'Elderly', activeCls: 'bg-orange-100 text-orange-900 border-orange-300' },
+                      { key: 'grandparent', label: 'Grandparent', activeCls: 'bg-rose-100 text-rose-900 border-rose-300' },
+                      { key: 'vip', label: 'VIP', activeCls: 'bg-indigo-100 text-indigo-900 border-indigo-300' },
+                    ]
+                    return (
+                      <div key={g.id} className="rounded-xl border border-[#e6cab6] bg-white px-3 py-2 text-xs space-y-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <div>
+                            <span className="font-mono text-[#7c5647] mr-1.5">#{g.solver_guest_id}</span>
+                            <strong>{g.full_name}</strong> ({g.family_id || 'Solo'}) ·{' '}
+                            <StatusPill value={g.rsvp_status} />
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDelete(g)}
+                            className="rounded-lg border border-red-200 text-red-700 p-1 cursor-pointer"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1">
+                          {flagPills.map((fp) => {
+                            const on = Boolean(g[fp.key])
+                            return (
+                              <button
+                                key={fp.key}
+                                type="button"
+                                disabled={updatingGuestId === g.id}
+                                onClick={() => toggleFlag(fp.key)}
+                                className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold transition cursor-pointer disabled:opacity-50 ${
+                                  on
+                                    ? fp.activeCls
+                                    : 'bg-[#fbf7f3] text-[#8c6454] border-[#e6d2c3] hover:bg-[#f5e7dc]'
+                                }`}
+                                title={`Toggle ${fp.label} for ${g.full_name}`}
+                              >
+                                {on ? '✓ ' : '+ '}{fp.label}
+                              </button>
+                            )
+                          })}
+                        </div>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => setConfirmDelete(g)}
-                        className="rounded-lg border border-red-200 text-red-700 p-1 cursor-pointer"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  ))}
+                    )
+                  })}
                 </div>
               </section>
 
@@ -308,6 +543,7 @@ export default function CoupleDashboardD({ user }) {
                         intended_email: inviteForm.intended_email || null,
                         guest_profile_id: inviteForm.guest_profile_id ? Number(inviteForm.guest_profile_id) : null,
                       })
+                      setIssuedLabel('Individual Guest Access Code')
                       setIssuedCode(res.access_code)
                       setInviteForm({ intended_name: '', intended_phone: '', intended_email: '', guest_profile_id: '' })
                       await load()
@@ -354,20 +590,108 @@ export default function CoupleDashboardD({ user }) {
                     </div>
                   ))}
                 </div>
+
+                {isSelfManaged && (
+                  <div className="pt-4 mt-4 border-t border-[#e6cab6] space-y-2.5">
+                    <div className="flex items-center gap-1.5">
+                      <UserPlus className="h-4 w-4 text-[#9f1d45]" />
+                      <h4 className="font-royal text-base font-bold text-[#7a1837]">
+                        Invite Your Partner ({partnerRoleLabel})
+                      </h4>
+                    </div>
+                    <p className="text-[11px] text-[#7c5647]">
+                      Generate a single-use code so your {partnerRoleLabel.toLowerCase()} can co-manage this self-managed wedding with you.
+                    </p>
+                    <form
+                      onSubmit={async (e) => {
+                        e.preventDefault()
+                        setError(null)
+                        try {
+                          const res = await issueCouplePartnerInviteV1(weddingId, {
+                            intended_name: partnerInviteForm.intended_name,
+                            intended_phone: partnerInviteForm.intended_phone || null,
+                            intended_email: partnerInviteForm.intended_email || null,
+                          })
+                          setIssuedLabel(`${partnerRoleLabel} Partner Access Code`)
+                          setIssuedCode(res.access_code)
+                          setPartnerInviteForm({ intended_name: '', intended_phone: '', intended_email: '' })
+                          await load()
+                        } catch (err) {
+                          setError(err.message)
+                        }
+                      }}
+                      className="space-y-2 text-xs"
+                    >
+                      <input
+                        required
+                        placeholder={`${partnerRoleLabel} Full Name`}
+                        value={partnerInviteForm.intended_name}
+                        onChange={(e) => setPartnerInviteForm({ ...partnerInviteForm, intended_name: e.target.value })}
+                        className="w-full rounded-xl border border-[#dfbda7] bg-white px-3 py-2"
+                      />
+                      <div className="grid grid-cols-2 gap-2">
+                        <input
+                          placeholder="Phone (+91...)"
+                          value={partnerInviteForm.intended_phone}
+                          onChange={(e) => setPartnerInviteForm({ ...partnerInviteForm, intended_phone: e.target.value })}
+                          className="rounded-xl border border-[#dfbda7] bg-white px-3 py-2"
+                        />
+                        <input
+                          type="email"
+                          placeholder="Email (optional)"
+                          value={partnerInviteForm.intended_email}
+                          onChange={(e) => setPartnerInviteForm({ ...partnerInviteForm, intended_email: e.target.value })}
+                          className="rounded-xl border border-[#dfbda7] bg-white px-3 py-2"
+                        />
+                      </div>
+                      <button
+                        type="submit"
+                        className="w-full rounded-xl border border-[#9f1d45] bg-[#fdf0f5] py-2 font-bold text-[#9f1d45] hover:bg-[#fae2ec] transition cursor-pointer"
+                      >
+                        Generate {partnerRoleLabel} Invite Code
+                      </button>
+                    </form>
+                  </div>
+                )}
               </section>
             </div>
           )}
 
           {/* TAB 2B: SHARED WEDDING OPERATIONS (BUDGET, VENDORS, CSV, PROGRESS) */}
           {tab === 'wedding_ops' && (
-            <WeddingOperationsPanel weddingId={weddingId} role={user?.role || 'bride'} />
+            <WeddingOperationsPanel
+              weddingId={weddingId}
+              role={user?.role || 'bride'}
+              isSelfManaged={isSelfManaged}
+            />
           )}
 
           {/* TAB 3: SEATING & PREFERENCES */}
           {tab === 'seating' && (
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-              <section className="jaipur-card rounded-2xl p-5 space-y-3">
-                <h3 className="font-royal text-lg font-bold text-[#7a1837]">Submit Guest Seating Preference</h3>
+            <div className="space-y-5">
+              {/* Visual Interactive Seating Plan (Floor Plan SVG + Table Cards) */}
+              {ws?.seating_problem && (
+                <SeatingCanvas
+                  problem={ws.seating_problem}
+                  cpsat={
+                    ws?.seating_assignments && Object.keys(ws.seating_assignments).length > 0
+                      ? {
+                          status: ws.seating_summary?.status || 'OPTIMAL',
+                          feasible: ws.seating_summary?.feasible ?? true,
+                          assignments: ws.seating_assignments,
+                          unallocated_guest_ids: [],
+                        }
+                      : null
+                  }
+                  greedy={null}
+                  activeView="cpsat"
+                  onSelectView={() => {}}
+                />
+              )}
+
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                <section className="jaipur-card rounded-2xl p-5 space-y-3">
+                  <h3 className="font-royal text-lg font-bold text-[#7a1837]">Submit Guest Seating Preference</h3>
                 <form
                   onSubmit={async (e) => {
                     e.preventDefault()
@@ -397,6 +721,28 @@ export default function CoupleDashboardD({ user }) {
                   }}
                   className="space-y-2.5 text-xs"
                 >
+                  <select
+                    value={prefForm.guest_profile_id}
+                    onChange={(e) => {
+                      const gid = e.target.value
+                      const found = (ws?.guests || []).find((g) => String(g.id) === gid)
+                      setPrefForm({
+                        ...prefForm,
+                        guest_profile_id: gid,
+                        guest_name: found ? found.full_name : prefForm.guest_name,
+                        wheelchair_accessible: found ? Boolean(found.wheelchair) : prefForm.wheelchair_accessible,
+                        elderly_comfort: found ? Boolean(found.elderly || found.prefers_warm) : prefForm.elderly_comfort,
+                      })
+                    }}
+                    className="w-full rounded-xl border border-[#dfbda7] bg-white px-3 py-2"
+                  >
+                    <option value="">Select guest from roster (recommended) or type name below...</option>
+                    {(ws?.guests || []).map((g) => (
+                      <option key={g.id} value={g.id}>
+                        #{g.solver_guest_id} — {g.full_name} ({g.family_id || 'Solo'})
+                      </option>
+                    ))}
+                  </select>
                   <input required placeholder="Guest Name" value={prefForm.guest_name} onChange={(e) => setPrefForm({ ...prefForm, guest_name: e.target.value })} className="w-full rounded-xl border border-[#dfbda7] bg-white px-3 py-2" />
                   <input placeholder="Family Grouping Note (e.g. Seat with Sharma elders)" value={prefForm.family_grouping_note} onChange={(e) => setPrefForm({ ...prefForm, family_grouping_note: e.target.value })} className="w-full rounded-xl border border-[#dfbda7] bg-white px-3 py-2" />
                   <input placeholder="Seating Conflict Note (e.g. Keep separate from Uncle B)" value={prefForm.conflict_note} onChange={(e) => setPrefForm({ ...prefForm, conflict_note: e.target.value })} className="w-full rounded-xl border border-[#dfbda7] bg-white px-3 py-2" />
@@ -426,18 +772,64 @@ export default function CoupleDashboardD({ user }) {
                           {p.family_grouping_note || p.conflict_note || 'Preference recorded'}
                         </p>
                       </div>
-                      <StatusPill value={p.status} />
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <StatusPill value={p.status} />
+                        {isSelfManaged && p.status !== 'applied' && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              try {
+                                await updateSeatingPreferenceStatusV1(p.id, 'applied')
+                                setMessage(`Marked preference for ${p.guest_name} as applied.`)
+                                await load()
+                              } catch (err) {
+                                setError(err.message)
+                              }
+                            }}
+                            className="rounded-lg border border-emerald-300 bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-800 hover:bg-emerald-100 cursor-pointer"
+                          >
+                            Apply
+                          </button>
+                        )}
+                      </div>
                     </div>
                   ))}
                 </div>
               </section>
 
               <section className="jaipur-card rounded-2xl p-5 space-y-3">
-                <h3 className="font-royal text-lg font-bold text-[#7a1837]">Current Seating Allocations</h3>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="font-royal text-lg font-bold text-[#7a1837]">Current Seating Allocations</h3>
+                  {isSelfManaged && (
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={solvingSeating}
+                        onClick={() => handleSolveOwnSeating('cpsat')}
+                        className="rounded-lg bg-[#9f1d45] px-2.5 py-1 text-[11px] font-bold text-white hover:brightness-105 disabled:opacity-50 cursor-pointer"
+                      >
+                        {solvingSeating ? 'Solving...' : 'Optimise Now (CP-SAT)'}
+                      </button>
+                      {onOpenWeddingInStudio && (
+                        <button
+                          type="button"
+                          onClick={() => onOpenWeddingInStudio(weddingId)}
+                          className="rounded-lg border border-[#dfbda7] bg-white px-2.5 py-1 text-[11px] font-bold text-[#7a1837] hover:bg-[#fdf0f5] cursor-pointer"
+                        >
+                          Full Studio
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
                 {(ws?.guests || []).filter((g) => g.assigned_table_id).length === 0 ? (
                   <EmptyState
                     title="Seating arrangement not finalised yet"
-                    description="Once your wedding organisation runs the CP-SAT solver, table allocations appear here."
+                    description={
+                      isSelfManaged
+                        ? 'Add your guests (or import a CSV), then click "Optimise Now (CP-SAT)" or open the Full Seating Studio to generate your seating plan.'
+                        : 'Once your wedding organisation runs the CP-SAT solver, table allocations appear here.'
+                    }
                   />
                 ) : (
                   <div className="space-y-1.5 max-h-80 overflow-y-auto">
@@ -452,13 +844,65 @@ export default function CoupleDashboardD({ user }) {
                   </div>
                 )}
               </section>
+              </div>
             </div>
           )}
 
           {/* TAB 4: ANNOUNCEMENTS */}
           {tab === 'announcements' && (
-            <section className="jaipur-card rounded-2xl p-5 space-y-2.5">
+            <section className="jaipur-card rounded-2xl p-5 space-y-3">
               <h3 className="font-royal text-lg font-bold text-[#7a1837]">Wedding Announcements</h3>
+              {isSelfManaged && (
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault()
+                    setError(null)
+                    try {
+                      await postWeddingAnnouncementV1(weddingId, annForm)
+                      setMessage(`Published announcement "${annForm.title}" to guests.`)
+                      setAnnForm({ title: '', body: '', audience: 'all' })
+                      await load()
+                      if (onAnnouncementPublished) onAnnouncementPublished()
+                    } catch (err) {
+                      setError(err.message)
+                    }
+                  }}
+                  className="rounded-xl border border-[#e6cab6] bg-[#fffaf4] p-3.5 space-y-2 text-xs"
+                >
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <input
+                      required
+                      placeholder="Announcement title"
+                      value={annForm.title}
+                      onChange={(e) => setAnnForm({ ...annForm, title: e.target.value })}
+                      className="sm:col-span-2 rounded-lg border border-[#dfbda7] bg-white px-2.5 py-1.5"
+                    />
+                    <select
+                      value={annForm.audience}
+                      onChange={(e) => setAnnForm({ ...annForm, audience: e.target.value })}
+                      className="rounded-lg border border-[#dfbda7] bg-white px-2.5 py-1.5"
+                    >
+                      <option value="all">All (Couple &amp; Guests)</option>
+                      <option value="guests">Guests Only</option>
+                      <option value="couple">Couple Only</option>
+                    </select>
+                  </div>
+                  <textarea
+                    required
+                    rows={2}
+                    placeholder="Share timing updates, dress code, or venue notes with your guests..."
+                    value={annForm.body}
+                    onChange={(e) => setAnnForm({ ...annForm, body: e.target.value })}
+                    className="w-full rounded-lg border border-[#dfbda7] bg-white px-2.5 py-1.5"
+                  />
+                  <button
+                    type="submit"
+                    className="rounded-lg bg-[#9f1d45] px-4 py-1.5 font-bold text-white hover:brightness-105 cursor-pointer"
+                  >
+                    Publish Announcement
+                  </button>
+                </form>
+              )}
               {(ws?.announcements || []).length === 0 ? (
                 <EmptyState title="No announcements yet" />
               ) : (

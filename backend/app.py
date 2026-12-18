@@ -28,6 +28,8 @@ sys.path.insert(0, str(ROOT_DIR / "src"))
 
 from shaadi_solver import (  # noqa: E402
     DEFAULT_RELATIONSHIP_WEIGHTS,
+    DIPLOMACY_RULE_METADATA,
+    DIPLOMACY_RULE_TYPES,
     EVENT_TYPES,
     EVENT_TYPE_LABELS,
     EVENT_TYPE_PROFILES,
@@ -35,6 +37,7 @@ from shaadi_solver import (  # noqa: E402
     RELATIONSHIP_LABELS,
     RELATIONSHIP_TYPES,
     ConstraintConfig,
+    DiplomacyRule,
     EventConfig,
     Guest,
     ReallocationEvent,
@@ -371,6 +374,7 @@ def _summarize_problem(problem: SeatingProblem) -> dict[str, Any]:
         "conflict_pairs": len(problem.symmetric_conflicts()),
         "relationship_edges": len(problem.relationships),
         "relationship_groups": len(problem.relationship_groups),
+        "diplomacy_rules_count": len(problem.active_diplomacy_rules()),
         "event_type": problem.event_config.event_type,
     }
 
@@ -846,6 +850,8 @@ def get_platform_schema() -> dict[str, Any]:
         "relationship_types": list(RELATIONSHIP_TYPES),
         "relationship_weights": dict(DEFAULT_RELATIONSHIP_WEIGHTS),
         "relationship_labels": dict(RELATIONSHIP_LABELS),
+        "diplomacy_rule_types": list(DIPLOMACY_RULE_TYPES),
+        "diplomacy_rule_metadata": dict(DIPLOMACY_RULE_METADATA),
     }
 
 

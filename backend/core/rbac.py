@@ -208,3 +208,59 @@ def assert_wedding_access(
         return wedding
 
     raise HTTPException(status_code=403, detail="Access denied.")
+
+
+SELF_MANAGED_ORG_CODE = "SELFCOUPLE"
+
+
+def is_self_managed_wedding(db: Session, wedding: Wedding) -> bool:
+    """Return True if this wedding belongs to a standalone couple without a wedding organisation."""
+    org = db.get(Organisation, wedding.organisation_id)
+    return org is not None and org.org_code == SELF_MANAGED_ORG_CODE
+
+
+def assert_wedding_planner_access(
+    db: Session,
+    ctx: AuthContext,
+    wedding_id: int,
+    *,
+    allow_employee: bool = True,
+) -> Wedding:
+    """Authorise wedding management & seating solver actions.
+
+    Permits:
+    - Admin
+    - Approved Organisation owning the wedding
+    - Assigned Employee of an approved Organisation (when allow_employee=True)
+    - Standalone Bride / Groom with active membership on a self-managed (SELFCOUPLE) wedding
+    """
+    if ctx.role_code == "admin":
+        return assert_wedding_access(db, ctx, wedding_id, allow_employee=True, allow_couple=True)
+
+    if ctx.role_code in {"organisation", "employee"}:
+        if ctx.organisation is None:
+            raise HTTPException(status_code=403, detail="No organisation associated with account.")
+        if ctx.organisation.approval_status in {"REJECTED", "SUSPENDED"}:
+            raise HTTPException(
+                status_code=403,
+                detail=f"Organisation access blocked (status: {ctx.organisation.approval_status}).",
+            )
+        return assert_wedding_access(
+            db, ctx, wedding_id, allow_employee=allow_employee, allow_couple=False
+        )
+
+    if ctx.role_code in {"bride", "groom"}:
+        wedding = assert_wedding_access(
+            db, ctx, wedding_id, allow_employee=False, allow_couple=True
+        )
+        if not is_self_managed_wedding(db, wedding):
+            raise HTTPException(
+                status_code=403,
+                detail=(
+                    "This wedding is managed by a wedding organisation. "
+                    "Submit a request or contact your planning team."
+                ),
+            )
+        return wedding
+
+    raise HTTPException(status_code=403, detail="Wedding planner access required.")

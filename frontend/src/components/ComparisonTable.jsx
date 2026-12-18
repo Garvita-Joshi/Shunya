@@ -110,6 +110,29 @@ export default function ComparisonTable({ greedy, cpsat }) {
           : '—'
       ),
     },
+    ...((greedy?.breakdown?.diplomacy_rules_total > 0 || cpsat?.breakdown?.diplomacy_rules_total > 0)
+      ? [
+          {
+            label: 'Diplomacy rules satisfied',
+            greedy: fmt(greedy, (s) =>
+              s.breakdown
+                ? `${s.breakdown.diplomacy_rules_satisfied ?? 0}/${s.breakdown.diplomacy_rules_total ?? 0}`
+                : '—'
+            ),
+            cpsat: fmt(cpsat, (s) =>
+              s.breakdown
+                ? `${s.breakdown.diplomacy_rules_satisfied ?? 0}/${s.breakdown.diplomacy_rules_total ?? 0}`
+                : '—'
+            ),
+          },
+          {
+            label: 'Diplomacy penalty',
+            greedy: fmt(greedy, (s) => (s.breakdown ? s.breakdown.diplomacy_penalty ?? 0 : '—')),
+            cpsat: fmt(cpsat, (s) => (s.breakdown ? s.breakdown.diplomacy_penalty ?? 0 : '—')),
+            lowerIsBetter: true,
+          },
+        ]
+      : []),
     {
       label: 'Total soft constraint penalty',
       greedy: fmt(greedy, (s) => (s.breakdown ? s.breakdown.total_penalty : '—')),

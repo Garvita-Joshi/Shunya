@@ -11,7 +11,16 @@ from typing import Any, Optional
 from .cpsat_solver import solve_cpsat
 from .generator import create_unexpected_guests
 from .greedy_solver import solve_greedy
-from .models import DiagnosticIssue, Guest, SeatingProblem, SeatingSolution, SolverWeights, Table
+from .models import (
+    DIPLOMACY_RULE_TYPES,
+    DiagnosticIssue,
+    DiplomacyRule,
+    Guest,
+    SeatingProblem,
+    SeatingSolution,
+    SolverWeights,
+    Table,
+)
 from .relationships import RelationshipEdge, RelationshipGroup
 from .validator import evaluate_solution, validate_hard_constraints
 
@@ -506,6 +515,30 @@ class ReallocationService:
             gid_str = str(payload["group_id"])
             candidate.relationship_groups = [
                 g for g in candidate.relationship_groups if g.id != gid_str
+            ]
+
+        elif etype == "upsert_diplomacy_rule":
+            rule_data = dict(payload.get("rule", payload))
+            if not rule_data.get("id"):
+                rule_data["id"] = f"dip-{uuid.uuid4().hex[:8]}"
+            rule_type = str(rule_data.get("rule_type", "")).strip().lower()
+            if rule_type not in DIPLOMACY_RULE_TYPES:
+                mutation_error = DiagnosticIssue(
+                    code="INVALID_DIPLOMACY_RULE_TYPE",
+                    message=f"Unsupported diplomacy rule type '{rule_type}'.",
+                    suggestion=f"Use one of: {', '.join(DIPLOMACY_RULE_TYPES)}.",
+                )
+            else:
+                rule_obj = DiplomacyRule.from_dict(rule_data)
+                candidate.diplomacy_rules = [
+                    r for r in candidate.diplomacy_rules if r.id != rule_obj.id
+                ]
+                candidate.diplomacy_rules.append(rule_obj)
+
+        elif etype == "remove_diplomacy_rule":
+            rid = str(payload.get("rule_id") or payload.get("id") or "").strip()
+            candidate.diplomacy_rules = [
+                r for r in candidate.diplomacy_rules if r.id != rid
             ]
 
         elif etype == "update_table_facilities":

@@ -90,6 +90,21 @@ class CreateGuestProfileRequest(BaseModel):
     email: Optional[str] = Field(default=None, max_length=255)
     phone: Optional[str] = Field(default=None, max_length=32)
     family_id: Optional[str] = Field(default=None, max_length=48)
+    wheelchair: bool = False
+    elderly: bool = False
+    grandparent: bool = False
+    prefers_warm: bool = False
+    vip: bool = False
+
+
+class UpdateGuestProfileFlagsRequest(BaseModel):
+    full_name: Optional[str] = Field(default=None, min_length=2, max_length=160)
+    family_id: Optional[str] = Field(default=None, max_length=48)
+    wheelchair: Optional[bool] = None
+    elderly: Optional[bool] = None
+    grandparent: Optional[bool] = None
+    prefers_warm: Optional[bool] = None
+    vip: Optional[bool] = None
 
 
 class GuestRSVPUpdateRequest(BaseModel):

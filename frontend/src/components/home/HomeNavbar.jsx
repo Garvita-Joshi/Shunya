@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ArrowRight, LogIn, Menu, X } from 'lucide-react'
+import { ArrowRight, Menu, X } from 'lucide-react'
 
 const NAV_LINKS = [
   { id: 'home', label: 'Home' },
@@ -11,6 +11,7 @@ const NAV_LINKS = [
 
 export default function HomeNavbar({ onScrollTo, onSignIn, onGetStarted }) {
   const [mobileOpen, setMobileOpen] = useState(false)
+  const handleEnter = onSignIn || onGetStarted
 
   const handleLinkClick = (id) => {
     setMobileOpen(false)
@@ -66,22 +67,14 @@ export default function HomeNavbar({ onScrollTo, onSignIn, onGetStarted }) {
             ))}
           </nav>
 
-          {/* Desktop Auth CTAs */}
-          <div className="hidden md:flex items-center gap-2.5">
+          {/* Desktop Auth CTA */}
+          <div className="hidden md:flex items-center">
             <button
               type="button"
-              onClick={onSignIn}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-[#dfbfa8] bg-white/95 px-4 py-2 text-xs font-semibold text-[#7a1837] hover:bg-[#fdf0f5] hover:border-[#c93b6b] transition cursor-pointer"
-            >
-              <LogIn className="h-3.5 w-3.5" />
-              Sign In
-            </button>
-            <button
-              type="button"
-              onClick={onGetStarted}
+              onClick={handleEnter}
               className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#9f1d45] via-[#be315a] to-[#c96228] px-4 py-2 text-xs font-bold text-[#fffaf2] shadow-md hover:brightness-105 hover:-translate-y-0.5 transition cursor-pointer"
             >
-              Get Started
+              Enter Shunya
               <ArrowRight className="h-3.5 w-3.5" />
             </button>
           </div>
@@ -112,26 +105,16 @@ export default function HomeNavbar({ onScrollTo, onSignIn, onGetStarted }) {
                 </button>
               ))}
             </div>
-            <div className="pt-2 border-t border-[#efdccb] grid grid-cols-2 gap-2.5">
+            <div className="pt-2 border-t border-[#efdccb]">
               <button
                 type="button"
                 onClick={() => {
                   setMobileOpen(false)
-                  onSignIn()
+                  handleEnter()
                 }}
-                className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#dfbfa8] bg-white px-3.5 py-2.5 text-xs font-semibold text-[#7a1837]"
+                className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-[#9f1d45] via-[#be315a] to-[#c96228] px-3.5 py-2.5 text-xs font-bold text-[#fffaf2]"
               >
-                <LogIn className="h-3.5 w-3.5" /> Sign In
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setMobileOpen(false)
-                  onGetStarted()
-                }}
-                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-[#9f1d45] via-[#be315a] to-[#c96228] px-3.5 py-2.5 text-xs font-bold text-[#fffaf2]"
-              >
-                Get Started <ArrowRight className="h-3.5 w-3.5" />
+                Enter Shunya <ArrowRight className="h-3.5 w-3.5" />
               </button>
             </div>
           </div>

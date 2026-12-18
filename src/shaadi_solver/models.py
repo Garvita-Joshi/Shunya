@@ -227,6 +227,120 @@ class Table:
         )
 
 
+DIPLOMACY_RULE_TYPES: tuple[str, ...] = (
+    "must_sit_together",
+    "must_stay_separate",
+    "prefer_proximity",
+    "keep_distance",
+    "vip_protocol",
+)
+
+DIPLOMACY_RULE_METADATA: dict[str, dict[str, Any]] = {
+    "must_sit_together": {
+        "label": "Must Sit Together",
+        "description": "Two families, groups, or selected guests (e.g. businessmen, maternal family) sit at the same table.",
+        "default_enforcement": "hard",
+        "default_weight": 180,
+        "needs_target": False,
+    },
+    "must_stay_separate": {
+        "label": "Must Stay Separate",
+        "description": "Two guests or groups (e.g. disputed relatives or rival families) never share a table.",
+        "default_enforcement": "hard",
+        "default_weight": 200,
+        "needs_target": True,
+    },
+    "prefer_proximity": {
+        "label": "Prefer Proximity",
+        "description": "Two families or groups sit in the same venue zone / nearby tables (not necessarily the same table).",
+        "default_enforcement": "soft",
+        "default_weight": 90,
+        "needs_target": True,
+    },
+    "keep_distance": {
+        "label": "Keep Distance",
+        "description": "Two sensitive groups are seated away from each other in different venue zones.",
+        "default_enforcement": "soft",
+        "default_weight": 150,
+        "needs_target": True,
+    },
+    "vip_protocol": {
+        "label": "VIP / Protocol Priority",
+        "description": "Prioritise dignitaries or senior VIPs at front tables, specific venue zones, or a pinned table.",
+        "default_enforcement": "soft",
+        "default_weight": 120,
+        "needs_target": False,
+    },
+}
+
+
+@dataclass
+class DiplomacyRule:
+    """Sparse, opt-in diplomacy rule targeting specific guests, families, or social tags."""
+
+    id: str
+    rule_type: str
+    label: str = ""
+    enforcement: str = "soft"  # "hard" | "soft"
+    weight: int = 120
+    source_family_id: Optional[str] = None
+    source_group: Optional[str] = None
+    source_guest_ids: list[int] = field(default_factory=list)
+    target_family_id: Optional[str] = None
+    target_group: Optional[str] = None
+    target_guest_ids: list[int] = field(default_factory=list)
+    target_zones: list[str] = field(default_factory=list)
+    pinned_table_id: Optional[int] = None
+    enabled: bool = True
+
+    def __post_init__(self) -> None:
+        self.rule_type = str(self.rule_type or "").strip().lower()
+        if self.rule_type not in DIPLOMACY_RULE_TYPES:
+            raise ValueError(
+                f"Unsupported diplomacy rule_type '{self.rule_type}'. Expected one of {DIPLOMACY_RULE_TYPES}."
+            )
+        self.enforcement = str(self.enforcement or "soft").strip().lower()
+        if self.enforcement not in ("hard", "soft"):
+            self.enforcement = "soft"
+        self.weight = max(0, int(self.weight if self.weight is not None else 120))
+        self.source_family_id = (str(self.source_family_id).strip() or None) if self.source_family_id else None
+        self.source_group = (str(self.source_group).strip() or None) if self.source_group else None
+        self.source_guest_ids = sorted({int(g) for g in (self.source_guest_ids or [])})
+        self.target_family_id = (str(self.target_family_id).strip() or None) if self.target_family_id else None
+        self.target_group = (str(self.target_group).strip() or None) if self.target_group else None
+        self.target_guest_ids = sorted({int(g) for g in (self.target_guest_ids or [])})
+        self.target_zones = [str(z).strip() for z in (self.target_zones or []) if str(z).strip()]
+        self.pinned_table_id = int(self.pinned_table_id) if self.pinned_table_id is not None else None
+        self.enabled = bool(self.enabled)
+        if not self.label:
+            self.label = DIPLOMACY_RULE_METADATA[self.rule_type]["label"]
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> "DiplomacyRule":
+        rtype = str(data.get("rule_type", "")).strip().lower()
+        meta = DIPLOMACY_RULE_METADATA.get(rtype, {})
+        raw_pinned = data.get("pinned_table_id")
+        return cls(
+            id=str(data.get("id") or f"dip-{rtype}-{abs(hash(str(data))) % 100000}"),
+            rule_type=rtype,
+            label=str(data.get("label") or ""),
+            enforcement=str(data.get("enforcement") or meta.get("default_enforcement", "soft")),
+            weight=int(data.get("weight", meta.get("default_weight", 120))),
+            source_family_id=data.get("source_family_id"),
+            source_group=data.get("source_group"),
+            source_guest_ids=[int(g) for g in (data.get("source_guest_ids") or [])],
+            target_family_id=data.get("target_family_id"),
+            target_group=data.get("target_group"),
+            target_guest_ids=[int(g) for g in (data.get("target_guest_ids") or [])],
+            target_zones=[str(z) for z in (data.get("target_zones") or []) if str(z).strip()],
+            pinned_table_id=int(raw_pinned) if raw_pinned not in (None, "") else None,
+            enabled=bool(data.get("enabled", True)),
+        )
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
 @dataclass
 class SeatingProblem:
     """Complete input specification for a generalised seating optimisation run."""
@@ -242,6 +356,7 @@ class SeatingProblem:
     )
     event_config: EventConfig = field(default_factory=EventConfig)
     constraints: ConstraintConfig = field(default_factory=ConstraintConfig)
+    diplomacy_rules: list[DiplomacyRule] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         if self.name and (
@@ -366,6 +481,53 @@ class SeatingProblem:
                 grouped.setdefault(tag, []).append(g.id)
         return {tag: sorted(set(members)) for tag, members in grouped.items() if len(set(members)) >= 2}
 
+    def active_diplomacy_rules(self) -> list[DiplomacyRule]:
+        """Return enabled diplomacy rules configured for this seating problem."""
+        return [r for r in self.diplomacy_rules if r.enabled]
+
+    def resolve_diplomacy_selector(
+        self,
+        family_id: Optional[str] = None,
+        group: Optional[str] = None,
+        guest_ids: Optional[list[int]] = None,
+    ) -> list[int]:
+        """Resolve an optional family_id / social_group / guest_ids selector into active guest IDs."""
+        active = self.active_guests()
+        active_ids = {g.id for g in active}
+        matched: set[int] = set()
+        if guest_ids:
+            for gid in guest_ids:
+                if int(gid) in active_ids:
+                    matched.add(int(gid))
+        if family_id:
+            fid_norm = family_id.strip().lower()
+            for g in active:
+                if g.family_id and g.family_id.strip().lower() == fid_norm:
+                    matched.add(g.id)
+        if group:
+            grp_norm = group.strip().lower()
+            for g in active:
+                if any(sg.strip().lower() == grp_norm for sg in g.social_groups):
+                    matched.add(g.id)
+        return sorted(matched)
+
+    def venue_zone_buckets(self) -> dict[int, str]:
+        """Map each available table ID to its canonical venue zone key.
+
+        Uses normalized Table.zone when >= 2 distinct zones exist across available tables;
+        otherwise falls back to stage-distance rows ('row_<distance_from_stage>') so
+        proximity and keep-distance rules work even on venues without explicit zone labels.
+        """
+        avail = self.available_tables()
+        raw_zones = {
+            (t.zone or "").strip().lower()
+            for t in avail
+            if (t.zone or "").strip()
+        }
+        if len(raw_zones) >= 2:
+            return {t.id: ((t.zone or "general").strip().lower() or "general") for t in avail}
+        return {t.id: f"row_{t.distance_from_stage}" for t in avail}
+
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "SeatingProblem":
         raw_type_weights = data.get("relationship_type_weights")
@@ -390,6 +552,9 @@ class SeatingProblem:
             relationship_type_weights=merged_type_weights,
             event_config=EventConfig.from_dict(data.get("event_config"), fallback_name=name_val),
             constraints=ConstraintConfig.from_dict(data.get("constraints")),
+            diplomacy_rules=[
+                DiplomacyRule.from_dict(dr) for dr in (data.get("diplomacy_rules") or [])
+            ],
         )
 
     @classmethod
@@ -412,6 +577,8 @@ class SeatingProblem:
             out["relationship_groups"] = [rg.to_dict() for rg in self.relationship_groups]
         if self.relationship_type_weights != DEFAULT_RELATIONSHIP_WEIGHTS:
             out["relationship_type_weights"] = dict(self.relationship_type_weights)
+        if self.diplomacy_rules:
+            out["diplomacy_rules"] = [r.to_dict() for r in self.diplomacy_rules]
         return out
 
 
@@ -455,6 +622,10 @@ class ScoreBreakdown:
     comfort_penalty: int = 0
     reserved_seats_total: int = 0
     mandatory_groups_count: int = 0
+    diplomacy_unmet: int = 0
+    diplomacy_penalty: int = 0
+    diplomacy_rules_satisfied: int = 0
+    diplomacy_rules_total: int = 0
 
 
 @dataclass

@@ -62,12 +62,113 @@ def solve_greedy(problem: SeatingProblem) -> SeatingSolution:
     social_groups = problem.social_groups_map()
     social_group_tables: dict[str, set[int]] = defaultdict(set)
 
-    # Mandatory sit-together connected components treated as indivisible placement units
-    comp_by_guest: dict[int, list[Guest]] = {}
+    # Pre-resolve sparse diplomacy rules (zero overhead when empty)
+    active_dip_rules = problem.active_diplomacy_rules()
+    zone_map = problem.venue_zone_buckets() if active_dip_rules else {}
+    zone_occupants: dict[str, set[int]] = defaultdict(set)
+    dip_allowed_tables: dict[int, set[int]] = {}
+    dip_hard_together_groups: list[list[int]] = []
+    dip_resolved: list[dict] = []
+
+    for r_idx, rule in enumerate(active_dip_rules):
+        src = problem.resolve_diplomacy_selector(
+            rule.source_family_id, rule.source_group, rule.source_guest_ids
+        )
+        tgt = problem.resolve_diplomacy_selector(
+            rule.target_family_id, rule.target_group, rule.target_guest_ids
+        )
+        src_set = set(src)
+        tgt_set = set(tgt)
+        members = sorted(src_set | tgt_set)
+        member_set = set(members)
+        vip_members = src if src else tgt
+        vip_elig_tids: set[int] | None = None
+        if rule.rule_type == "vip_protocol" and vip_members:
+            if rule.pinned_table_id is not None:
+                vip_elig_tids = {rule.pinned_table_id}
+            elif rule.target_zones:
+                tz_set = {z.lower() for z in rule.target_zones}
+                vip_elig_tids = {
+                    t.id
+                    for t in avail_tables
+                    if ((t.zone or "").strip().lower() in tz_set or zone_map.get(t.id, "") in tz_set)
+                }
+            else:
+                vip_elig_tids = {t.id for t in avail_tables if t.distance_from_stage <= 1}
+            if rule.enforcement == "hard":
+                for gid in vip_members:
+                    if gid in dip_allowed_tables:
+                        dip_allowed_tables[gid] &= vip_elig_tids
+                    else:
+                        dip_allowed_tables[gid] = set(vip_elig_tids)
+        elif rule.rule_type == "must_sit_together" and rule.enforcement == "hard" and len(members) >= 2:
+            dip_hard_together_groups.append(members)
+
+        dip_resolved.append(
+            {
+                "rule": rule,
+                "src": src_set,
+                "tgt": tgt_set,
+                "members": member_set,
+                "vip_members": set(vip_members),
+                "vip_elig_tids": vip_elig_tids,
+                "used_tables": set(),
+                "src_zones": set(),
+                "tgt_zones": set(),
+                "violated_tables": set(),
+                "violated_zones": set(),
+            }
+        )
+
+    # Mandatory sit-together connected components (must_sit_with + hard diplomacy must_sit_together)
+    uf_parent: dict[int, int] = {}
+
+    def _uf_find(x_id: int) -> int:
+        while uf_parent.get(x_id, x_id) != x_id:
+            uf_parent[x_id] = uf_parent.get(uf_parent[x_id], uf_parent[x_id])
+            x_id = uf_parent[x_id]
+        return x_id
+
+    def _uf_union(a_id: int, b_id: int) -> None:
+        ra, rb = _uf_find(a_id), _uf_find(b_id)
+        if ra != rb:
+            if ra < rb:
+                uf_parent[rb] = ra
+            else:
+                uf_parent[ra] = rb
+
     for comp_ids in problem.mandatory_grouping_components():
-        comp_guests = [guest_map[gid] for gid in comp_ids if gid in guest_map]
-        for g in comp_guests:
-            comp_by_guest[g.id] = comp_guests
+        if len(comp_ids) >= 2:
+            lead = comp_ids[0]
+            for other in comp_ids[1:]:
+                _uf_union(lead, other)
+    for grp_ids in dip_hard_together_groups:
+        if len(grp_ids) >= 2:
+            lead = grp_ids[0]
+            for other in grp_ids[1:]:
+                _uf_union(lead, other)
+
+    merged_comps: dict[int, list[int]] = defaultdict(list)
+    for gid in uf_parent:
+        if gid in guest_map:
+            merged_comps[_uf_find(gid)].append(gid)
+    # Include roots that may not be keys in uf_parent
+    all_grouped_roots = set(merged_comps.keys())
+    for grp_src in list(problem.mandatory_grouping_components()) + dip_hard_together_groups:
+        for gid in grp_src:
+            if gid in guest_map:
+                root = _uf_find(gid)
+                if gid not in merged_comps[root]:
+                    merged_comps[root].append(gid)
+                all_grouped_roots.add(root)
+
+    comp_by_guest: dict[int, list[Guest]] = {}
+    for root in all_grouped_roots:
+        c_ids = sorted(set(merged_comps[root]))
+        if len(c_ids) >= 2:
+            comp_guests = [guest_map[gid] for gid in c_ids if gid in guest_map]
+            for g in comp_guests:
+                comp_by_guest[g.id] = comp_guests
 
     assignments: dict[int, int] = {}
 
@@ -82,6 +183,27 @@ def solve_greedy(problem: SeatingProblem) -> SeatingSolution:
         for sg in g.social_groups:
             if sg in social_groups:
                 social_group_tables[sg].add(tid)
+        if active_dip_rules:
+            z = zone_map.get(tid)
+            if z is not None:
+                zone_occupants[z].add(g.id)
+            for dr in dip_resolved:
+                if g.id in dr["members"]:
+                    dr["used_tables"].add(tid)
+                if z is not None:
+                    if g.id in dr["src"]:
+                        dr["src_zones"].add(z)
+                    if g.id in dr["tgt"]:
+                        dr["tgt_zones"].add(z)
+                if dr["rule"].rule_type == "must_stay_separate":
+                    occ = table_occupants[tid]
+                    s_here = dr["src"] & occ
+                    t_here = dr["tgt"] & occ
+                    if s_here and t_here and (len(s_here | t_here) >= 2 or s_here != t_here):
+                        dr["violated_tables"].add(tid)
+                elif dr["rule"].rule_type == "keep_distance" and z is not None:
+                    if z in dr["src_zones"] and z in dr["tgt_zones"]:
+                        dr["violated_zones"].add(z)
 
     # 1. Place locked active guests (and their mandatory sit-together partners) first
     if cfg.locked_assignments:
@@ -106,9 +228,15 @@ def solve_greedy(problem: SeatingProblem) -> SeatingSolution:
             seen_in_units.add(ug.id)
         unassigned_units.append(unit)
 
-    def unit_priority(unit: list[Guest]) -> tuple[int, int, int, int, int, int, int, str, int]:
+    dip_involved_ids: set[int] = set()
+    for dr in dip_resolved:
+        dip_involved_ids |= dr["members"]
+
+    def unit_priority(unit: list[Guest]) -> tuple[int, int, int, int, int, int, int, int, str, int]:
+        has_vip_pin = any(g.id in dip_allowed_tables for g in unit)
         has_wc = any(g.wheelchair for g in unit)
         has_gp = any(g.grandparent for g in unit)
+        has_dip = any(g.id in dip_involved_ids for g in unit)
         has_valid_prev = any(
             g.previous_table is not None and g.previous_table in remaining_cap for g in unit
         )
@@ -116,13 +244,14 @@ def solve_greedy(problem: SeatingProblem) -> SeatingSolution:
         has_eld = any(g.elderly for g in unit)
         max_fam = max((family_sizes.get(g.family_id or "", 0) for g in unit), default=0)
         return (
+            0 if has_vip_pin else 1,
             0 if len(unit) > 1 else 1,
             0 if has_wc else 1,
             0 if has_gp else 1,
+            0 if has_dip else 1,
             0 if has_valid_prev else 1,
             -conf_deg,
             0 if has_eld else 1,
-            -max_fam,
             unit[0].family_id or "",
             unit[0].id,
         )
@@ -149,6 +278,9 @@ def solve_greedy(problem: SeatingProblem) -> SeatingSolution:
             else 0
         )
 
+        # Pre-filter diplomacy rules relevant to this unit (usually 0 rules!)
+        unit_dip_rules = [dr for dr in dip_resolved if dr["members"] & unit_ids] if active_dip_rules else []
+
         for t in avail_tables:
             if remaining_cap[t.id] < need_space:
                 continue
@@ -161,9 +293,94 @@ def solve_greedy(problem: SeatingProblem) -> SeatingSolution:
             if any(conflict_adj[g.id] & table_occupants[t.id] for g in unit):
                 continue
 
+            # Hard diplomacy rule checks for this unit at table t
+            dip_hard_blocked = False
+            if unit_dip_rules:
+                tz = zone_map.get(t.id)
+                for g in unit:
+                    allowed = dip_allowed_tables.get(g.id)
+                    if allowed is not None and t.id not in allowed:
+                        dip_hard_blocked = True
+                        break
+                if not dip_hard_blocked:
+                    for dr in unit_dip_rules:
+                        rule = dr["rule"]
+                        if rule.enforcement != "hard":
+                            continue
+                        if rule.rule_type == "must_stay_separate":
+                            cand_occ = table_occupants[t.id] | unit_ids
+                            s_here = dr["src"] & cand_occ
+                            t_here = dr["tgt"] & cand_occ
+                            if s_here and t_here and (len(s_here | t_here) >= 2 or s_here != t_here):
+                                dip_hard_blocked = True
+                                break
+                        elif rule.rule_type == "keep_distance" and tz is not None:
+                            u_in_src = bool(unit_ids & dr["src"])
+                            u_in_tgt = bool(unit_ids & dr["tgt"])
+                            if (u_in_src and tz in dr["tgt_zones"]) or (u_in_tgt and tz in dr["src_zones"]) or (u_in_src and u_in_tgt):
+                                dip_hard_blocked = True
+                                break
+                        elif rule.rule_type == "prefer_proximity" and tz is not None:
+                            existing_zones = dr["src_zones"] | dr["tgt_zones"]
+                            if existing_zones and tz not in existing_zones:
+                                dip_hard_blocked = True
+                                break
+            if dip_hard_blocked:
+                continue
+
             penalty = 0
             positive_friends_at_t = 0
             joins_existing_group = False
+
+            # Soft diplomacy rule marginal penalties for this unit at table t
+            if unit_dip_rules:
+                tz = zone_map.get(t.id)
+                for dr in unit_dip_rules:
+                    rule = dr["rule"]
+                    if rule.enforcement != "soft" or rule.weight <= 0:
+                        continue
+                    if rule.rule_type == "must_sit_together":
+                        if dr["used_tables"]:
+                            if t.id not in dr["used_tables"]:
+                                penalty += rule.weight
+                            else:
+                                joins_existing_group = True
+                    elif rule.rule_type == "must_stay_separate":
+                        if t.id not in dr["violated_tables"]:
+                            cand_occ = table_occupants[t.id] | unit_ids
+                            s_here = dr["src"] & cand_occ
+                            t_here = dr["tgt"] & cand_occ
+                            if s_here and t_here and (len(s_here | t_here) >= 2 or s_here != t_here):
+                                penalty += rule.weight
+                    elif rule.rule_type == "prefer_proximity" and tz is not None:
+                        u_in_src = bool(unit_ids & dr["src"])
+                        u_in_tgt = bool(unit_ids & dr["tgt"])
+                        other_zones = (dr["tgt_zones"] if u_in_src else set()) | (
+                            dr["src_zones"] if u_in_tgt else set()
+                        )
+                        if other_zones:
+                            if tz not in other_zones:
+                                penalty += rule.weight
+                            else:
+                                joins_existing_group = True
+                    elif rule.rule_type == "keep_distance" and tz is not None:
+                        if tz not in dr["violated_zones"]:
+                            u_in_src = bool(unit_ids & dr["src"])
+                            u_in_tgt = bool(unit_ids & dr["tgt"])
+                            if (u_in_src and tz in dr["tgt_zones"]) or (u_in_tgt and tz in dr["src_zones"]) or (u_in_src and u_in_tgt):
+                                penalty += rule.weight
+                    elif rule.rule_type == "vip_protocol":
+                        vip_in_unit = unit_ids & dr["vip_members"]
+                        if vip_in_unit:
+                            if rule.pinned_table_id is not None:
+                                if t.id != rule.pinned_table_id:
+                                    penalty += rule.weight * len(vip_in_unit)
+                            elif rule.target_zones:
+                                if dr["vip_elig_tids"] is not None and t.id not in dr["vip_elig_tids"]:
+                                    penalty += rule.weight * len(vip_in_unit)
+                            else:
+                                if t.distance_from_stage > 1:
+                                    penalty += rule.weight * (t.distance_from_stage - 1) * len(vip_in_unit)
 
             # Family splits across unit's families
             if cfg.family_grouping and weights.family_split > 0:

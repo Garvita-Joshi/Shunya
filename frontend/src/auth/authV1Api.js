@@ -315,6 +315,11 @@ export const addCoupleGuestProfileV1 = (weddingId, payload) =>
     method: 'POST',
     body: JSON.stringify(payload),
   })
+export const updateCoupleGuestProfileV1 = (weddingId, guestId, payload) =>
+  apiV1Fetch(`/api/v1/couple/weddings/${weddingId}/guests/${guestId}`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  })
 export const deleteCoupleGuestV1 = (weddingId, guestId) =>
   apiV1Fetch(`/api/v1/couple/weddings/${weddingId}/guests/${guestId}`, { method: 'DELETE' })
 export const submitCoupleSeatingPreferenceV1 = (weddingId, payload) =>
@@ -324,6 +329,11 @@ export const submitCoupleSeatingPreferenceV1 = (weddingId, payload) =>
   })
 export const issueCoupleGuestInviteV1 = (weddingId, payload) =>
   apiV1Fetch(`/api/v1/couple/weddings/${weddingId}/invitations/guest`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+export const issueCouplePartnerInviteV1 = (weddingId, payload) =>
+  apiV1Fetch(`/api/v1/couple/weddings/${weddingId}/invitations/partner`, {
     method: 'POST',
     body: JSON.stringify(payload),
   })

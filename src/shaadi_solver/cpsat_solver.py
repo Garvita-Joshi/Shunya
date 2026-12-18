@@ -66,8 +66,10 @@ def _build_warm_start_assignments(
     avail_tables = problem.available_tables()
     if not active_guests or not avail_tables:
         return None
-    if problem.mandatory_grouping_components():
-        # Let solve_greedy's atomic mandatory-group placement or CP-SAT handle must_sit_with cleanly
+    if problem.mandatory_grouping_components() or any(
+        r.enforcement == "hard" for r in problem.active_diplomacy_rules()
+    ):
+        # Let solve_greedy's atomic mandatory-group & hard-diplomacy placement handle cleanly
         greedy_sol = solve_greedy(problem)
         if not forced_assignments and greedy_sol.feasible and not greedy_sol.hard_violations:
             return greedy_sol.assignments
@@ -449,6 +451,59 @@ def _lns_cpsat_polish(
                 elif rel.effective_objective_weight < 0 and ta == tb:
                     _add_hotspot(ta)
 
+        # Diplomacy rule hotspots (tables involved in unmet diplomacy rules)
+        active_dip_rules = problem.active_diplomacy_rules()
+        if active_dip_rules and best_bd.diplomacy_penalty > 0:
+            zone_map_lns = problem.venue_zone_buckets()
+            for rule in active_dip_rules:
+                src = problem.resolve_diplomacy_selector(
+                    rule.source_family_id, rule.source_group, rule.source_guest_ids
+                )
+                tgt = problem.resolve_diplomacy_selector(
+                    rule.target_family_id, rule.target_group, rule.target_guest_ids
+                )
+                members = sorted(set(src) | set(tgt))
+                if not members:
+                    continue
+                if rule.rule_type == "must_sit_together":
+                    used_t = {best_assignments[g] for g in members if g in best_assignments}
+                    if len(used_t) > 1:
+                        for tid in sorted(used_t):
+                            _add_hotspot(tid)
+                elif rule.rule_type == "must_stay_separate" and src and tgt:
+                    src_t = {best_assignments[a] for a in src if a in best_assignments}
+                    tgt_t = {best_assignments[b] for b in tgt if b in best_assignments}
+                    for tid in sorted(src_t & tgt_t):
+                        _add_hotspot(tid)
+                elif rule.rule_type in ("prefer_proximity", "keep_distance") and src and tgt:
+                    src_z = {zone_map_lns.get(best_assignments[a]) for a in src if a in best_assignments}
+                    tgt_z = {zone_map_lns.get(best_assignments[b]) for b in tgt if b in best_assignments}
+                    is_unmet = (src_z != tgt_z) if rule.rule_type == "prefer_proximity" else bool(src_z & tgt_z)
+                    if is_unmet:
+                        for gid in members:
+                            tid = best_assignments.get(gid)
+                            if tid is not None:
+                                _add_hotspot(tid)
+                elif rule.rule_type == "vip_protocol":
+                    vip_m = src or tgt
+                    for gid in vip_m:
+                        tid = best_assignments.get(gid)
+                        if tid is not None:
+                            _add_hotspot(tid)
+                    if rule.pinned_table_id is not None and rule.pinned_table_id in table_by_id:
+                        _add_hotspot(rule.pinned_table_id)
+                    elif rule.target_zones:
+                        tz_l = {z.lower() for z in rule.target_zones}
+                        for t_cand in avail_tables:
+                            if (t_cand.zone or "").strip().lower() in tz_l or zone_map_lns.get(t_cand.id, "") in tz_l:
+                                _add_hotspot(t_cand.id)
+                                break
+                    else:
+                        for t_cand in avail_tables:
+                            if t_cand.distance_from_stage <= 1:
+                                _add_hotspot(t_cand.id)
+                                break
+
         if not hotspot_tids:
             break
 
@@ -506,6 +561,16 @@ def _lns_cpsat_polish(
                 for grp in problem.relationship_groups
                 if any(mid in sub_guest_ids for mid in grp.member_ids)
             ]
+            sub_dip_rules = []
+            for r in problem.active_diplomacy_rules():
+                r_src = set(problem.resolve_diplomacy_selector(r.source_family_id, r.source_group, r.source_guest_ids))
+                r_tgt = set(problem.resolve_diplomacy_selector(r.target_family_id, r.target_group, r.target_guest_ids))
+                r_all = r_src | r_tgt
+                if r.rule_type == "vip_protocol":
+                    if r_all & sub_guest_ids:
+                        sub_dip_rules.append(r)
+                elif r_all and r_all.issubset(sub_guest_ids):
+                    sub_dip_rules.append(r)
             sub_forced = (
                 {gid: tid for gid, tid in forced_assignments.items() if gid in sub_guest_ids}
                 if forced_assignments
@@ -521,6 +586,7 @@ def _lns_cpsat_polish(
                 relationship_type_weights=dict(problem.relationship_type_weights),
                 event_config=problem.event_config,
                 constraints=problem.constraints,
+                diplomacy_rules=sub_dip_rules,
             )
             sub_limit = min(remaining, 2.5)
             sub_sol = solve_cpsat(
@@ -726,6 +792,13 @@ def _solve_by_venue_zones(
             for grp in problem.relationship_groups
             if any(mid in z_guest_ids for mid in grp.member_ids)
         ]
+        z_dip_rules = []
+        for r in problem.active_diplomacy_rules():
+            r_src = set(problem.resolve_diplomacy_selector(r.source_family_id, r.source_group, r.source_guest_ids))
+            r_tgt = set(problem.resolve_diplomacy_selector(r.target_family_id, r.target_group, r.target_guest_ids))
+            r_all = r_src | r_tgt
+            if r_all and r_all.issubset(z_guest_ids):
+                z_dip_rules.append(r)
         z_forced = (
             {gid: tid for gid, tid in forced_assignments.items() if gid in z_guest_ids}
             if forced_assignments
@@ -741,6 +814,7 @@ def _solve_by_venue_zones(
             relationship_type_weights=dict(problem.relationship_type_weights),
             event_config=problem.event_config,
             constraints=problem.constraints,
+            diplomacy_rules=z_dip_rules,
         )
         z_sol = solve_cpsat(
             z_problem,
@@ -1130,6 +1204,138 @@ def solve_cpsat(
         for fgid, ftid in forced_assignments.items():
             model.Add(x[(fgid, ftid)] == 1)
 
+    # H_DIP: Sparse Diplomacy Rules (Hard constraints encoded before Stage 1)
+    active_dip_rules = problem.active_diplomacy_rules()
+    table_by_id = {t.id: t for t in avail_tables}
+    zone_map = problem.venue_zone_buckets() if active_dip_rules else {}
+    zone_tables_map: dict[str, list[int]] = defaultdict(list)
+    if active_dip_rules:
+        for t in avail_tables:
+            z_key = zone_map.get(t.id)
+            if z_key is not None:
+                zone_tables_map[z_key].append(t.id)
+    sorted_zones = sorted(zone_tables_map.keys())
+    dip_aux_hints: list[tuple[cp_model.IntVar, object]] = []
+
+    for r_idx, rule in enumerate(active_dip_rules):
+        if rule.enforcement != "hard":
+            continue
+        src = problem.resolve_diplomacy_selector(
+            rule.source_family_id, rule.source_group, rule.source_guest_ids
+        )
+        tgt = problem.resolve_diplomacy_selector(
+            rule.target_family_id, rule.target_group, rule.target_guest_ids
+        )
+
+        if rule.rule_type == "must_sit_together":
+            members = sorted(set(src) | set(tgt))
+            if len(members) >= 2:
+                lead = members[0]
+                for gid in members[1:]:
+                    for t in avail_tables:
+                        in_a = (lead, t.id) in x
+                        in_b = (gid, t.id) in x
+                        if in_a and in_b:
+                            model.Add(x[(lead, t.id)] == x[(gid, t.id)])
+                        elif in_a:
+                            model.Add(x[(lead, t.id)] == 0)
+                        elif in_b:
+                            model.Add(x[(gid, t.id)] == 0)
+
+        elif rule.rule_type == "must_stay_separate" and src and tgt:
+            src_set = set(src)
+            tgt_set = set(tgt)
+            if not (src_set & tgt_set):
+                for t in avail_tables:
+                    s_at_t = [a for a in src if (a, t.id) in x]
+                    t_at_t = [b for b in tgt if (b, t.id) in x]
+                    if s_at_t and t_at_t:
+                        ys = model.NewBoolVar(f"hdip_sep_s_{r_idx}_t{t.id}")
+                        yt = model.NewBoolVar(f"hdip_sep_t_{r_idx}_t{t.id}")
+                        for a in s_at_t:
+                            model.AddImplication(x[(a, t.id)], ys)
+                        for b in t_at_t:
+                            model.AddImplication(x[(b, t.id)], yt)
+                        model.AddBoolOr([ys.Not(), yt.Not()])
+                        dip_aux_hints.append((ys, ("any_at_table", s_at_t, t.id)))
+                        dip_aux_hints.append((yt, ("any_at_table", t_at_t, t.id)))
+            else:
+                seen_pairs: set[tuple[int, int]] = set()
+                for a in src:
+                    for b in tgt:
+                        if a == b:
+                            continue
+                        pair = (a, b) if a < b else (b, a)
+                        if pair in seen_pairs:
+                            continue
+                        seen_pairs.add(pair)
+                        for t in avail_tables:
+                            if (pair[0], t.id) in x and (pair[1], t.id) in x:
+                                model.AddBoolOr([x[(pair[0], t.id)].Not(), x[(pair[1], t.id)].Not()])
+
+        elif rule.rule_type == "prefer_proximity" and src and tgt:
+            for z in sorted_zones:
+                tids_z = zone_tables_map[z]
+                s_vars = [x[(a, tid)] for a in src for tid in tids_z if (a, tid) in x]
+                t_vars = [x[(b, tid)] for b in tgt for tid in tids_z if (b, tid) in x]
+                if not s_vars and not t_vars:
+                    continue
+                if s_vars:
+                    zs = model.NewBoolVar(f"hdip_prox_s_{r_idx}_{z}")
+                    model.AddMaxEquality(zs, s_vars)
+                    dip_aux_hints.append((zs, ("any_in_zone", src, z)))
+                else:
+                    zs = 0
+                if t_vars:
+                    zt = model.NewBoolVar(f"hdip_prox_t_{r_idx}_{z}")
+                    model.AddMaxEquality(zt, t_vars)
+                    dip_aux_hints.append((zt, ("any_in_zone", tgt, z)))
+                else:
+                    zt = 0
+                model.Add(zs == zt)
+
+        elif rule.rule_type == "keep_distance" and src and tgt:
+            for z in sorted_zones:
+                tids_z = zone_tables_map[z]
+                s_vars = [x[(a, tid)] for a in src for tid in tids_z if (a, tid) in x]
+                t_vars = [x[(b, tid)] for b in tgt for tid in tids_z if (b, tid) in x]
+                if s_vars and t_vars:
+                    zs = model.NewBoolVar(f"hdip_dist_s_{r_idx}_{z}")
+                    zt = model.NewBoolVar(f"hdip_dist_t_{r_idx}_{z}")
+                    for v in s_vars:
+                        model.AddImplication(v, zs)
+                    for v in t_vars:
+                        model.AddImplication(v, zt)
+                    model.AddBoolOr([zs.Not(), zt.Not()])
+                    dip_aux_hints.append((zs, ("any_in_zone", src, z)))
+                    dip_aux_hints.append((zt, ("any_in_zone", tgt, z)))
+
+        elif rule.rule_type == "vip_protocol":
+            members = src or tgt
+            if members:
+                if rule.pinned_table_id is not None:
+                    for gid in members:
+                        if (gid, rule.pinned_table_id) in x:
+                            model.Add(x[(gid, rule.pinned_table_id)] == 1)
+                        else:
+                            model.Add(0 == 1)
+                elif rule.target_zones:
+                    target_z = {z.lower() for z in rule.target_zones}
+                    elig_tids = {
+                        t.id
+                        for t in avail_tables
+                        if ((t.zone or "").strip().lower() in target_z or zone_map.get(t.id, "") in target_z)
+                    }
+                    for gid in members:
+                        for tid in eligible_tables_for_guest[gid]:
+                            if tid not in elig_tids:
+                                model.Add(x[(gid, tid)] == 0)
+                else:
+                    for gid in members:
+                        for tid in eligible_tables_for_guest[gid]:
+                            if table_by_id[tid].distance_from_stage > 1:
+                                model.Add(x[(gid, tid)] == 0)
+
     # Build soft-constraint expressions
     weights = problem.weights
 
@@ -1294,6 +1500,160 @@ def solve_cpsat(
                         obj_vars.append(together_var)
                         obj_coeffs.append(abs(eff_w))
 
+        # S_DIP: Sparse Diplomacy Rules (Soft objective terms)
+        for r_idx, rule in enumerate(active_dip_rules):
+            if rule.enforcement != "soft" or rule.weight <= 0:
+                continue
+            src = problem.resolve_diplomacy_selector(
+                rule.source_family_id, rule.source_group, rule.source_guest_ids
+            )
+            tgt = problem.resolve_diplomacy_selector(
+                rule.target_family_id, rule.target_group, rule.target_guest_ids
+            )
+
+            if rule.rule_type == "must_sit_together":
+                members = sorted(set(src) | set(tgt))
+                if len(members) >= 2:
+                    y_list: list[cp_model.IntVar] = []
+                    for t in avail_tables:
+                        m_at_t = [gid for gid in members if (gid, t.id) in x]
+                        if not m_at_t:
+                            continue
+                        yt = model.NewBoolVar(f"sdip_tog_{r_idx}_t{t.id}")
+                        for gid in m_at_t:
+                            model.AddImplication(x[(gid, t.id)], yt)
+                        y_list.append(yt)
+                        dip_aux_hints.append((yt, ("any_at_table", m_at_t, t.id)))
+                    if y_list:
+                        split_v = model.NewIntVar(
+                            0, max(0, len(y_list) - 1), f"sdip_tog_split_{r_idx}"
+                        )
+                        model.Add(split_v >= cp_model.LinearExpr.Sum(y_list) - 1)
+                        dip_aux_hints.append((split_v, ("group_split", members, None)))
+                        obj_vars.append(split_v)
+                        obj_coeffs.append(rule.weight)
+
+            elif rule.rule_type == "must_stay_separate" and src and tgt:
+                src_set = set(src)
+                tgt_set = set(tgt)
+                if not (src_set & tgt_set):
+                    for t in avail_tables:
+                        s_at_t = [a for a in src if (a, t.id) in x]
+                        t_at_t = [b for b in tgt if (b, t.id) in x]
+                        if s_at_t and t_at_t:
+                            ys = model.NewBoolVar(f"sdip_sep_s_{r_idx}_t{t.id}")
+                            yt = model.NewBoolVar(f"sdip_sep_t_{r_idx}_t{t.id}")
+                            ov = model.NewBoolVar(f"sdip_sep_ov_{r_idx}_t{t.id}")
+                            for a in s_at_t:
+                                model.AddImplication(x[(a, t.id)], ys)
+                            for b in t_at_t:
+                                model.AddImplication(x[(b, t.id)], yt)
+                            model.AddBoolOr([ys.Not(), yt.Not(), ov])
+                            dip_aux_hints.append((ys, ("any_at_table", s_at_t, t.id)))
+                            dip_aux_hints.append((yt, ("any_at_table", t_at_t, t.id)))
+                            dip_aux_hints.append((ov, ("sep_overlap_table", (src_set, tgt_set), t.id)))
+                            obj_vars.append(ov)
+                            obj_coeffs.append(rule.weight)
+                else:
+                    for t in avail_tables:
+                        pair_list: list[tuple[int, int]] = []
+                        seen_p: set[tuple[int, int]] = set()
+                        for a in src:
+                            if (a, t.id) not in x:
+                                continue
+                            for b in tgt:
+                                if a == b or (b, t.id) not in x:
+                                    continue
+                                p = (a, b) if a < b else (b, a)
+                                if p not in seen_p:
+                                    seen_p.add(p)
+                                    pair_list.append(p)
+                        if pair_list:
+                            ov = model.NewBoolVar(f"sdip_sep_ov_{r_idx}_t{t.id}")
+                            for pa, pb in pair_list:
+                                model.AddBoolOr([x[(pa, t.id)].Not(), x[(pb, t.id)].Not(), ov])
+                            dip_aux_hints.append((ov, ("sep_overlap_table", (src_set, tgt_set), t.id)))
+                            obj_vars.append(ov)
+                            obj_coeffs.append(rule.weight)
+
+            elif rule.rule_type == "prefer_proximity" and src and tgt:
+                prox_miss = model.NewBoolVar(f"sdip_prox_miss_{r_idx}")
+                dip_aux_hints.append((prox_miss, ("prox_miss", (src, tgt), None)))
+                for z in sorted_zones:
+                    tids_z = zone_tables_map[z]
+                    s_vars = [x[(a, tid)] for a in src for tid in tids_z if (a, tid) in x]
+                    t_vars = [x[(b, tid)] for b in tgt for tid in tids_z if (b, tid) in x]
+                    if not s_vars and not t_vars:
+                        continue
+                    if s_vars:
+                        zs = model.NewBoolVar(f"sdip_prox_s_{r_idx}_{z}")
+                        model.AddMaxEquality(zs, s_vars)
+                        dip_aux_hints.append((zs, ("any_in_zone", src, z)))
+                    else:
+                        zs = 0
+                    if t_vars:
+                        zt = model.NewBoolVar(f"sdip_prox_t_{r_idx}_{z}")
+                        model.AddMaxEquality(zt, t_vars)
+                        dip_aux_hints.append((zt, ("any_in_zone", tgt, z)))
+                    else:
+                        zt = 0
+                    model.Add(prox_miss >= zs - zt)
+                    model.Add(prox_miss >= zt - zs)
+                obj_vars.append(prox_miss)
+                obj_coeffs.append(rule.weight)
+
+            elif rule.rule_type == "keep_distance" and src and tgt:
+                for z in sorted_zones:
+                    tids_z = zone_tables_map[z]
+                    s_vars = [x[(a, tid)] for a in src for tid in tids_z if (a, tid) in x]
+                    t_vars = [x[(b, tid)] for b in tgt for tid in tids_z if (b, tid) in x]
+                    if s_vars and t_vars:
+                        zs = model.NewBoolVar(f"sdip_dist_s_{r_idx}_{z}")
+                        zt = model.NewBoolVar(f"sdip_dist_t_{r_idx}_{z}")
+                        z_ov = model.NewBoolVar(f"sdip_dist_ov_{r_idx}_{z}")
+                        for v in s_vars:
+                            model.AddImplication(v, zs)
+                        for v in t_vars:
+                            model.AddImplication(v, zt)
+                        model.AddBoolOr([zs.Not(), zt.Not(), z_ov])
+                        dip_aux_hints.append((zs, ("any_in_zone", src, z)))
+                        dip_aux_hints.append((zt, ("any_in_zone", tgt, z)))
+                        dip_aux_hints.append((z_ov, ("dist_overlap_zone", (src, tgt), z)))
+                        obj_vars.append(z_ov)
+                        obj_coeffs.append(rule.weight)
+
+            elif rule.rule_type == "vip_protocol":
+                members = src or tgt
+                if members:
+                    if rule.pinned_table_id is not None:
+                        for gid in members:
+                            if (gid, rule.pinned_table_id) in x:
+                                for tid in eligible_tables_for_guest[gid]:
+                                    if tid != rule.pinned_table_id:
+                                        obj_vars.append(x[(gid, tid)])
+                                        obj_coeffs.append(rule.weight)
+                            else:
+                                const_penalty += rule.weight
+                    elif rule.target_zones:
+                        target_z = {z.lower() for z in rule.target_zones}
+                        elig_tids = {
+                            t.id
+                            for t in avail_tables
+                            if ((t.zone or "").strip().lower() in target_z or zone_map.get(t.id, "") in target_z)
+                        }
+                        for gid in members:
+                            for tid in eligible_tables_for_guest[gid]:
+                                if tid not in elig_tids:
+                                    obj_vars.append(x[(gid, tid)])
+                                    obj_coeffs.append(rule.weight)
+                    else:
+                        for gid in members:
+                            for tid in eligible_tables_for_guest[gid]:
+                                extra_d = table_by_id[tid].distance_from_stage - 1
+                                if extra_d > 0:
+                                    obj_vars.append(x[(gid, tid)])
+                                    obj_coeffs.append(rule.weight * extra_d)
+
         return obj_vars, obj_coeffs, const_penalty
 
     is_large_model = len(x) >= 4000
@@ -1350,6 +1710,33 @@ def solve_cpsat(
                 together_var,
                 1 if hint_assignments.get(a) == hint_assignments.get(b) else 0,
             )
+        for aux_var, spec in dip_aux_hints:
+            kind, data, loc = spec
+            if kind == "any_at_table":
+                val = 1 if any(hint_assignments.get(gid) == loc for gid in data) else 0
+            elif kind == "group_split":
+                used = {hint_assignments[gid] for gid in data if gid in hint_assignments}
+                val = max(0, len(used) - 1)
+            elif kind == "sep_overlap_table":
+                s_set, t_set = data
+                s_here = {a for a in s_set if hint_assignments.get(a) == loc}
+                t_here = {b for b in t_set if hint_assignments.get(b) == loc}
+                val = 1 if (s_here and t_here and any(a != b for a in s_here for b in t_here)) else 0
+            elif kind == "any_in_zone":
+                val = 1 if any(zone_map.get(hint_assignments.get(gid)) == loc for gid in data) else 0
+            elif kind == "prox_miss":
+                s_list, t_list = data
+                s_z = {zone_map.get(hint_assignments.get(a)) for a in s_list if a in hint_assignments} - {None}
+                t_z = {zone_map.get(hint_assignments.get(b)) for b in t_list if b in hint_assignments} - {None}
+                val = 1 if (s_z and t_z and s_z != t_z) else 0
+            elif kind == "dist_overlap_zone":
+                s_list, t_list = data
+                s_in = any(zone_map.get(hint_assignments.get(a)) == loc for a in s_list)
+                t_in = any(zone_map.get(hint_assignments.get(b)) == loc for b in t_list)
+                val = 1 if (s_in and t_in) else 0
+            else:
+                val = 0
+            model.AddHint(aux_var, val)
 
     def extract_assignments(solved: cp_model.CpSolver) -> dict[int, int]:
         out: dict[int, int] = {}
@@ -1441,6 +1828,9 @@ def solve_cpsat(
                     + tmp_breakdown.vip_penalty
                     + tmp_breakdown.warm_pref_penalty
                     + tmp_breakdown.relationship_penalty
+                    + tmp_breakdown.social_group_split_penalty
+                    + tmp_breakdown.comfort_penalty
+                    + tmp_breakdown.diplomacy_penalty
                 )
                 pref_bound = float(pref_const)
                 final_status = "FEASIBLE"

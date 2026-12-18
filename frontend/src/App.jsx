@@ -38,6 +38,7 @@ import ComparisonTable from './components/ComparisonTable'
 import ConstraintConfigurator from './components/ConstraintConfigurator'
 import DatasetModal from './components/DatasetModal'
 import DeveloperLabPanel from './components/DeveloperLabPanel'
+import DiplomacyRulesPanel from './components/DiplomacyRulesPanel'
 import GuestExplainDrawer from './components/GuestExplainDrawer'
 import InputEditor from './components/InputEditor'
 import Phase2Workspace from './components/Phase2Workspace'
@@ -250,9 +251,11 @@ export default function App() {
   }
 
   // Load internal solver schema & starter event ONLY for authorised approved roles
+  // (including standalone Bride/Groom accounts who plan without a wedding organisation)
   const canUseSolverStudio =
     authUser &&
     (authUser.role === 'employee' ||
+      Boolean(authUser.is_standalone_couple) ||
       (authUser.role === 'organisation' &&
         !['REJECTED', 'SUSPENDED'].includes(authUser.organisation?.approval_status)))
 
@@ -937,6 +940,8 @@ export default function App() {
           <ProtectedRoute allowedRoles={['bride', 'groom', 'couple']} onUnauthorized={() => navigatePublic('auth', 'couple')}>
             <CoupleDashboardD
               user={authUser}
+              onOpenWeddingInStudio={handleOpenWeddingInStudio}
+              onAnnouncementPublished={refreshNotifications}
             />
           </ProtectedRoute>
         ) : phaseTab === 'guest' ? (
@@ -1335,6 +1340,14 @@ export default function App() {
                     event_config: { ...(problem.event_config || {}), optimisation_mode: nextMode },
                   })
                 }
+              />
+            )}
+
+            {/* 1a-ii. Sparse Seating Diplomacy & Protocol Rules */}
+            {problem && (
+              <DiplomacyRulesPanel
+                problem={problem}
+                onChangeProblem={handleProblemChange}
               />
             )}
 

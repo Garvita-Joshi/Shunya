@@ -352,7 +352,291 @@ def validate_and_diagnose(problem: SeatingProblem) -> list[DiagnosticIssue]:
                 )
             )
 
+    # 6. Pre-solve feasibility diagnostics for HARD diplomacy rules
+    zone_map = problem.venue_zone_buckets()
+    distinct_zones = set(zone_map.values())
+    for rule in problem.active_diplomacy_rules():
+        if rule.enforcement != "hard":
+            continue
+        src = problem.resolve_diplomacy_selector(
+            rule.source_family_id, rule.source_group, rule.source_guest_ids
+        )
+        tgt = problem.resolve_diplomacy_selector(
+            rule.target_family_id, rule.target_group, rule.target_guest_ids
+        )
+
+        if rule.rule_type == "must_sit_together":
+            members = sorted(set(src) | set(tgt))
+            if len(members) >= 2:
+                member_set = set(members)
+                for a, b in conflicts:
+                    if a in member_set and b in member_set:
+                        issues.append(
+                            DiagnosticIssue(
+                                code="DIPLOMACY_INTERNAL_CONFLICT",
+                                message=(
+                                    f"Diplomacy rule '{rule.label}' requires guests {members} to sit together, "
+                                    f"but guests #{a} and #{b} have a strict conflict."
+                                ),
+                                suggestion="Remove the conflict or change this diplomacy rule to soft/adjust the group.",
+                            )
+                        )
+                        break
+                need_space = sum(max(1, guest_map_diag[gid].space_required) for gid in members)
+                need_wc = sum(1 for gid in members if guest_map_diag[gid].wheelchair)
+                need_gp = any(guest_map_diag[gid].grandparent for gid in members)
+                locked_tids = {
+                    guest_map_diag[gid].previous_table
+                    for gid in members
+                    if guest_map_diag[gid].locked and guest_map_diag[gid].previous_table is not None
+                }
+                fitting = [
+                    t
+                    for t in avail_tables
+                    if problem.effective_table_capacity(t) >= need_space
+                    and (
+                        not problem.constraints.wheelchair_accessibility
+                        or need_wc == 0
+                        or (t.accessible and (t.wheelchair_spots is None or t.wheelchair_spots >= need_wc))
+                    )
+                    and (
+                        not problem.constraints.grandparent_comfort
+                        or not need_gp
+                        or (t.near_heater and t.draught_free)
+                    )
+                    and (not locked_tids or t.id in locked_tids)
+                ]
+                if not fitting:
+                    issues.append(
+                        DiagnosticIssue(
+                            code="DIPLOMACY_GROUP_TOO_LARGE",
+                            message=(
+                                f"Hard diplomacy rule '{rule.label}' groups {len(members)} guests ({need_space} seat-units), "
+                                f"which cannot fit together at any eligible available table."
+                            ),
+                            suggestion="Switch this rule to 'prefer_proximity' (nearby tables), make it Soft, or increase table capacity.",
+                        )
+                    )
+
+        elif rule.rule_type == "keep_distance":
+            if src and tgt and len(distinct_zones) < 2:
+                issues.append(
+                    DiagnosticIssue(
+                        code="DIPLOMACY_INSUFFICIENT_ZONES",
+                        message=(
+                            f"Hard keep-distance rule '{rule.label}' requires at least 2 distinct venue zones/rows, "
+                            f"but only {len(distinct_zones)} zone exists."
+                        ),
+                        suggestion="Assign distinct table zones (e.g. North Wing / South Wing) or make the rule Soft.",
+                    )
+                )
+
+        elif rule.rule_type == "vip_protocol":
+            members = src or tgt
+            if members and rule.pinned_table_id is not None:
+                t_pin = table_map.get(rule.pinned_table_id)
+                if t_pin is None or not t_pin.available:
+                    issues.append(
+                        DiagnosticIssue(
+                            code="DIPLOMACY_VIP_TABLE_UNAVAILABLE",
+                            message=(
+                                f"Hard VIP protocol rule '{rule.label}' pins guests to Table {rule.pinned_table_id}, "
+                                f"which does not exist or is unavailable."
+                            ),
+                            suggestion="Choose an available table or change enforcement to Soft.",
+                        )
+                    )
+                else:
+                    need_space = sum(max(1, guest_map_diag[gid].space_required) for gid in members)
+                    if need_space > problem.effective_table_capacity(t_pin):
+                        issues.append(
+                            DiagnosticIssue(
+                                code="DIPLOMACY_VIP_CAPACITY_EXCEEDED",
+                                message=(
+                                    f"Hard VIP protocol rule '{rule.label}' pins {need_space} seat-units to Table {t_pin.id}, "
+                                    f"exceeding its capacity of {problem.effective_table_capacity(t_pin)}."
+                                ),
+                                suggestion="Pin fewer guests or use a VIP zone instead of a single table.",
+                            )
+                        )
+            elif members and rule.target_zones:
+                target_z = {z.lower() for z in rule.target_zones}
+                elig_tables = [
+                    t
+                    for t in avail_tables
+                    if ((t.zone or "").strip().lower() in target_z or zone_map.get(t.id, "") in target_z)
+                ]
+                elig_cap = sum(problem.effective_table_capacity(t) for t in elig_tables)
+                need_space = sum(max(1, guest_map_diag[gid].space_required) for gid in members)
+                if need_space > elig_cap:
+                    issues.append(
+                        DiagnosticIssue(
+                            code="DIPLOMACY_VIP_ZONE_CAPACITY",
+                            message=(
+                                f"Hard VIP protocol rule '{rule.label}' requires {need_space} seat-units in zones "
+                                f"{rule.target_zones}, but only {elig_cap} available seat-units exist there."
+                            ),
+                            suggestion="Add more tables to the VIP zone or switch the rule to Soft.",
+                        )
+                    )
+
     return issues
+
+
+def _evaluate_diplomacy_rules(
+    problem: SeatingProblem,
+    assignments: dict[int, int],
+) -> tuple[list[str], int, int, int, int]:
+    """Evaluate all enabled diplomacy rules against an assignment.
+
+    Returns (hard_violations, diplomacy_unmet, diplomacy_penalty, rules_satisfied, rules_total).
+    """
+    rules = problem.active_diplomacy_rules()
+    if not rules:
+        return [], 0, 0, 0, 0
+
+    table_map = problem.table_map()
+    zone_map = problem.venue_zone_buckets()
+    hard_viols: list[str] = []
+    unmet_total = 0
+    penalty_total = 0
+    satisfied_rules = 0
+
+    for rule in rules:
+        src = problem.resolve_diplomacy_selector(
+            rule.source_family_id, rule.source_group, rule.source_guest_ids
+        )
+        tgt = problem.resolve_diplomacy_selector(
+            rule.target_family_id, rule.target_group, rule.target_guest_ids
+        )
+        rule_ok = True
+
+        if rule.rule_type == "must_sit_together":
+            members = sorted(set(src) | set(tgt))
+            if len(members) >= 2:
+                used_tables = {assignments[gid] for gid in members if gid in assignments}
+                extra = max(0, len(used_tables) - 1)
+                if extra > 0:
+                    rule_ok = False
+                    if rule.enforcement == "hard":
+                        hard_viols.append(
+                            f"Diplomacy ({rule.label}): Must-sit-together group split across {len(used_tables)} tables ({sorted(used_tables)})."
+                        )
+                    else:
+                        unmet_total += extra
+                        penalty_total += rule.weight * extra
+
+        elif rule.rule_type == "must_stay_separate":
+            if src and tgt:
+                src_by_t: dict[int, set[int]] = {}
+                for a in src:
+                    if a in assignments:
+                        src_by_t.setdefault(assignments[a], set()).add(a)
+                shared_tids: list[int] = []
+                for b in tgt:
+                    if b in assignments:
+                        tid = assignments[b]
+                        if tid in src_by_t and any(a != b for a in src_by_t[tid]):
+                            if tid not in shared_tids:
+                                shared_tids.append(tid)
+                if shared_tids:
+                    rule_ok = False
+                    if rule.enforcement == "hard":
+                        hard_viols.append(
+                            f"Diplomacy ({rule.label}): Must-stay-separate groups share table(s) {sorted(shared_tids)}."
+                        )
+                    else:
+                        unmet_total += len(shared_tids)
+                        penalty_total += rule.weight * len(shared_tids)
+
+        elif rule.rule_type == "prefer_proximity":
+            if src and tgt:
+                src_zones = {zone_map[assignments[a]] for a in src if a in assignments and assignments[a] in zone_map}
+                tgt_zones = {zone_map[assignments[b]] for b in tgt if b in assignments and assignments[b] in zone_map}
+                if src_zones and tgt_zones and src_zones != tgt_zones:
+                    rule_ok = False
+                    if rule.enforcement == "hard":
+                        hard_viols.append(
+                            f"Diplomacy ({rule.label}): Groups expected in nearby/same zone were placed in {sorted(src_zones)} vs {sorted(tgt_zones)}."
+                        )
+                    else:
+                        unmet_total += 1
+                        penalty_total += rule.weight
+
+        elif rule.rule_type == "keep_distance":
+            if src and tgt:
+                src_zones = {zone_map[assignments[a]] for a in src if a in assignments and assignments[a] in zone_map}
+                tgt_zones = {zone_map[assignments[b]] for b in tgt if b in assignments and assignments[b] in zone_map}
+                overlap = sorted(src_zones & tgt_zones)
+                if overlap:
+                    rule_ok = False
+                    if rule.enforcement == "hard":
+                        hard_viols.append(
+                            f"Diplomacy ({rule.label}): Keep-distance groups share venue zone(s) {overlap}."
+                        )
+                    else:
+                        unmet_total += len(overlap)
+                        penalty_total += rule.weight * len(overlap)
+
+        elif rule.rule_type == "vip_protocol":
+            members = src or tgt
+            if members:
+                if rule.pinned_table_id is not None:
+                    missed = [gid for gid in members if assignments.get(gid) != rule.pinned_table_id]
+                    if missed:
+                        rule_ok = False
+                        if rule.enforcement == "hard":
+                            hard_viols.append(
+                                f"Diplomacy ({rule.label}): VIP guest(s) {missed} not seated at pinned Table {rule.pinned_table_id}."
+                            )
+                        else:
+                            unmet_total += len(missed)
+                            penalty_total += rule.weight * len(missed)
+                elif rule.target_zones:
+                    target_z = {z.lower() for z in rule.target_zones}
+                    missed = []
+                    for gid in members:
+                        tid = assignments.get(gid)
+                        t_obj = table_map.get(tid) if tid is not None else None
+                        if t_obj is None:
+                            missed.append(gid)
+                        else:
+                            tz = (t_obj.zone or "").strip().lower()
+                            if tz not in target_z and zone_map.get(tid, "") not in target_z:
+                                missed.append(gid)
+                    if missed:
+                        rule_ok = False
+                        if rule.enforcement == "hard":
+                            hard_viols.append(
+                                f"Diplomacy ({rule.label}): VIP guest(s) {missed} not placed in priority zone(s) {rule.target_zones}."
+                            )
+                        else:
+                            unmet_total += len(missed)
+                            penalty_total += rule.weight * len(missed)
+                else:
+                    # Front-row stage priority
+                    extra_dist_sum = 0
+                    non_front = []
+                    for gid in members:
+                        tid = assignments.get(gid)
+                        t_obj = table_map.get(tid) if tid is not None else None
+                        if t_obj is not None and t_obj.distance_from_stage > 1:
+                            non_front.append(gid)
+                            extra_dist_sum += t_obj.distance_from_stage - 1
+                    if non_front:
+                        rule_ok = False
+                        if rule.enforcement == "hard":
+                            hard_viols.append(
+                                f"Diplomacy ({rule.label}): VIP guest(s) {non_front} not seated at front-row tables (StageDist=1)."
+                            )
+                        else:
+                            unmet_total += len(non_front)
+                            penalty_total += rule.weight * extra_dist_sum
+
+        if rule_ok:
+            satisfied_rules += 1
+
+    return hard_viols, unmet_total, penalty_total, satisfied_rules, len(rules)
 
 
 def evaluate_solution(
@@ -606,6 +890,15 @@ def evaluate_solution(
         if a in assignments and b in assignments and assignments[a] != assignments[b]
     )
 
+    (
+        dip_hard_viols,
+        diplomacy_unmet,
+        diplomacy_penalty,
+        diplomacy_satisfied,
+        diplomacy_total,
+    ) = _evaluate_diplomacy_rules(problem, assignments)
+    violations.extend(dip_hard_viols)
+
     total_penalty = (
         family_split_penalty
         + social_group_split_penalty
@@ -615,6 +908,7 @@ def evaluate_solution(
         + warm_pref_penalty
         + comfort_penalty
         + relationship_penalty
+        + diplomacy_penalty
     )
     reserved_seats_total = sum(
         t.reserved_seats for t in problem.available_tables() if constraints_cfg.reserved_seats
@@ -647,6 +941,10 @@ def evaluate_solution(
         comfort_penalty=comfort_penalty,
         reserved_seats_total=reserved_seats_total,
         mandatory_groups_count=len(mandatory_components),
+        diplomacy_unmet=diplomacy_unmet,
+        diplomacy_penalty=diplomacy_penalty,
+        diplomacy_rules_satisfied=diplomacy_satisfied,
+        diplomacy_rules_total=diplomacy_total,
     )
     return violations, breakdown
 
@@ -870,6 +1168,24 @@ def validate_hard_constraints(
                     else f"{len(mandatory_group_violations)} mandatory group separation violation(s)"
                 ),
                 "violations": mandatory_group_violations,
+            }
+        )
+
+    hard_diplomacy_rules = [r for r in problem.active_diplomacy_rules() if r.enforcement == "hard"]
+    if hard_diplomacy_rules:
+        dip_hard_viols, _, _, _, _ = _evaluate_diplomacy_rules(problem, assignments)
+        checks.append(
+            {
+                "id": "diplomacy_rules",
+                "label": "Diplomacy & Protocol Rules",
+                "description": "All strict (hard) diplomacy, separation, zone-distance, and VIP protocol rules are satisfied",
+                "passed": len(dip_hard_viols) == 0,
+                "detail": (
+                    f"All {len(hard_diplomacy_rules)} strict diplomacy rule(s) satisfied"
+                    if not dip_hard_viols
+                    else f"{len(dip_hard_viols)} strict diplomacy violation(s)"
+                ),
+                "violations": dip_hard_viols,
             }
         )
 

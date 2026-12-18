@@ -143,6 +143,11 @@ class GuestProfile(Base):
     accompanying_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     dietary_preference: Mapped[str] = mapped_column(String(120), nullable=False, default="")
     accessibility_needs: Mapped[str] = mapped_column(String(160), nullable=False, default="")
+    wheelchair: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    elderly: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    grandparent: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    prefers_warm: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    vip: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     notes: Mapped[str] = mapped_column(String(400), nullable=False, default="")
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     linked_user_id: Mapped[Optional[int]] = mapped_column(

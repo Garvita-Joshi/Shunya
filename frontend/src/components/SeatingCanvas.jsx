@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { AlertTriangle, CircleDot, Flame, LayoutGrid, Accessibility } from 'lucide-react'
+import { AlertTriangle, CircleDot, Flame, LayoutGrid, Accessibility, ZoomIn, ZoomOut } from 'lucide-react'
 
 const FAMILY_PALETTE = [
   '#4f46e5', // indigo
@@ -34,18 +34,20 @@ export default function SeatingCanvas({
   const [highlightedFamily, setHighlightedFamily] = useState(null)
   const [cardPage, setCardPage] = useState(0)
   const [tableFilter, setTableFilter] = useState('')
+  const [svgZoom, setSvgZoom] = useState(1)
 
   const tables = problem?.tables || []
   const guests = problem?.guests || []
 
-  // Auto-select Table Cards view for large weddings (> 12 tables) so everything stays crisp and legible
-  const [layoutMode, setLayoutMode] = useState(tables.length > 12 ? 'cards' : 'svg')
+  // Auto-select Table Cards view for larger weddings (> 8 tables) so everything stays compact & scannable
+  const [layoutMode, setLayoutMode] = useState(tables.length > 8 ? 'cards' : 'svg')
   useEffect(() => {
-    setLayoutMode(tables.length > 12 ? 'cards' : 'svg')
+    setLayoutMode(tables.length > 8 ? 'cards' : 'svg')
     setHighlightedFamily(null)
     setHoveredGuest(null)
     setCardPage(0)
     setTableFilter('')
+    setSvgZoom(1)
   }, [problem?.name, tables.length])
 
   const solution = activeView === 'cpsat' ? cpsat : greedy
@@ -137,18 +139,19 @@ export default function SeatingCanvas({
   const isGreedyFailed =
     activeView === 'greedy' && solution && !solution.feasible
 
-  // SVG Layout
-  const cols = Math.min(Math.max(1, tables.length), 3)
+  // Compact, proportional SVG Layout (never stretches tables into giant circles on wide screens)
+  const cols = tables.length <= 4 ? Math.max(1, tables.length) : 4
   const rows = Math.max(1, Math.ceil(tables.length / cols))
-  const cellW = 248
-  const cellH = 232
-  const padX = 24
-  const padY = 20
-  const svgW = Math.max(540, cols * cellW + padX * 2)
+  const cellW = 192
+  const cellH = 186
+  const padX = 16
+  const padY = 14
+  const svgW = cols * cellW + padX * 2
   const svgH = rows * cellH + padY * 2
-  const tableR = 47
-  const seatOrbitR = 76
-  const seatR = 13.5
+  const tableR = 38
+  const seatOrbitR = 62
+  const seatR = 11.5
+  const allocatedCount = solution?.allocated_count ?? Object.keys(solution?.assignments || {}).length
 
   const activeFamilyFocus = hoveredGuest?.family_id || highlightedFamily
   const hoveredConflictSet = new Set(hoveredGuest?.conflicts || [])
@@ -175,62 +178,103 @@ export default function SeatingCanvas({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2">
           {solution && !isCpsatProvenInfeasible && !isCpsatTimeoutOrUnknown && (
-            <div className="inline-flex rounded-lg border border-[#e2c2ad] bg-white/90 p-0.5 text-xs">
-              <button
-                type="button"
-                disabled={tables.length > 60}
-                title={tables.length > 60 ? 'Floor Plan SVG is available for up to 60 tables; use Table Cards for mega weddings' : ''}
-                onClick={() => setLayoutMode('svg')}
-                className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 font-medium transition disabled:opacity-40 cursor-pointer ${
-                  layoutMode === 'svg'
-                    ? 'bg-[#7a1837] text-[#fff8f0]'
-                    : 'text-[#6e4b3d] hover:text-[#7a1837]'
-                }`}
-              >
-                <CircleDot className="h-3.5 w-3.5" /> Floor Plan
-              </button>
-              <button
-                type="button"
-                onClick={() => setLayoutMode('cards')}
-                className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 font-medium transition cursor-pointer ${
-                  layoutMode === 'cards'
-                    ? 'bg-[#7a1837] text-[#fff8f0]'
-                    : 'text-[#6e4b3d] hover:text-[#7a1837]'
-                }`}
-              >
-                <LayoutGrid className="h-3.5 w-3.5" /> Table Cards
-              </button>
-            </div>
+            <>
+              <div className="inline-flex rounded-lg border border-[#e2c2ad] bg-white/90 p-0.5 text-xs">
+                <button
+                  type="button"
+                  disabled={tables.length > 60}
+                  title={tables.length > 60 ? 'Floor Plan SVG is available for up to 60 tables; use Table Cards for mega weddings' : ''}
+                  onClick={() => setLayoutMode('svg')}
+                  className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 font-medium transition disabled:opacity-40 cursor-pointer ${
+                    layoutMode === 'svg'
+                      ? 'bg-[#7a1837] text-[#fff8f0]'
+                      : 'text-[#6e4b3d] hover:text-[#7a1837]'
+                  }`}
+                >
+                  <CircleDot className="h-3.5 w-3.5" /> Floor Plan
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLayoutMode('cards')}
+                  className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 font-medium transition cursor-pointer ${
+                    layoutMode === 'cards'
+                      ? 'bg-[#7a1837] text-[#fff8f0]'
+                      : 'text-[#6e4b3d] hover:text-[#7a1837]'
+                  }`}
+                >
+                  <LayoutGrid className="h-3.5 w-3.5" /> Table Cards
+                </button>
+              </div>
+
+              {layoutMode === 'svg' && (
+                <div className="inline-flex items-center rounded-lg border border-[#e2c2ad] bg-white/90 p-0.5 text-[11px] font-mono text-[#6e4b3d]">
+                  <button
+                    type="button"
+                    aria-label="Zoom out floor plan"
+                    disabled={svgZoom <= 0.75}
+                    onClick={() => setSvgZoom((z) => Math.max(0.75, Number((z - 0.15).toFixed(2))))}
+                    className="rounded px-1.5 py-1 hover:bg-[#fdf0f5] disabled:opacity-35 cursor-pointer"
+                  >
+                    <ZoomOut className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSvgZoom(1)}
+                    title="Reset zoom to 100%"
+                    className="px-1.5 py-0.5 font-semibold hover:text-[#7a1837] cursor-pointer"
+                  >
+                    {Math.round(svgZoom * 100)}%
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Zoom in floor plan"
+                    disabled={svgZoom >= 1.45}
+                    onClick={() => setSvgZoom((z) => Math.min(1.45, Number((z + 0.15).toFixed(2))))}
+                    className="rounded px-1.5 py-1 hover:bg-[#fdf0f5] disabled:opacity-35 cursor-pointer"
+                  >
+                    <ZoomIn className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              )}
+            </>
           )}
 
-          <div className="inline-flex rounded-lg border border-[#e2c2ad] bg-[#f7e7da]/85 p-0.5 text-xs">
-            <button
-              type="button"
-              disabled={!cpsat}
-              onClick={() => onSelectView('cpsat')}
-              className={`rounded-md px-3 py-1 font-semibold transition cursor-pointer ${
-                activeView === 'cpsat'
-                  ? 'bg-white text-[#9f1d45] shadow-xs'
-                  : 'text-[#6e4b3d] hover:text-[#7a1837] disabled:opacity-40'
-              }`}
-            >
-              CP-SAT {cpsat ? `(${cpsat.status})` : ''}
-            </button>
-            <button
-              type="button"
-              disabled={!greedy}
-              onClick={() => onSelectView('greedy')}
-              className={`rounded-md px-3 py-1 font-semibold transition cursor-pointer ${
-                activeView === 'greedy'
-                  ? 'bg-white text-[#1f2a68] shadow-xs'
-                  : 'text-[#6e4b3d] hover:text-[#7a1837] disabled:opacity-40'
-              }`}
-            >
-              Greedy {greedy ? `(${greedy.status})` : ''}
-            </button>
-          </div>
+          {greedy !== null ? (
+            <div className="inline-flex rounded-lg border border-[#e2c2ad] bg-[#f7e7da]/85 p-0.5 text-xs">
+              <button
+                type="button"
+                disabled={!cpsat}
+                onClick={() => onSelectView('cpsat')}
+                className={`rounded-md px-3 py-1 font-semibold transition cursor-pointer ${
+                  activeView === 'cpsat'
+                    ? 'bg-white text-[#9f1d45] shadow-xs'
+                    : 'text-[#6e4b3d] hover:text-[#7a1837] disabled:opacity-40'
+                }`}
+              >
+                CP-SAT {cpsat ? `(${cpsat.status})` : ''}
+              </button>
+              <button
+                type="button"
+                disabled={!greedy}
+                onClick={() => onSelectView('greedy')}
+                className={`rounded-md px-3 py-1 font-semibold transition cursor-pointer ${
+                  activeView === 'greedy'
+                    ? 'bg-white text-[#1f2a68] shadow-xs'
+                    : 'text-[#6e4b3d] hover:text-[#7a1837] disabled:opacity-40'
+                }`}
+              >
+                Greedy {greedy ? `(${greedy.status})` : ''}
+              </button>
+            </div>
+          ) : (
+            cpsat && (
+              <span className="rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 font-mono text-[11px] font-bold text-emerald-800">
+                CP-SAT · {cpsat.status}
+              </span>
+            )
+          )}
         </div>
       </div>
 
@@ -365,25 +409,27 @@ export default function SeatingCanvas({
               )}
             </div>
             <div className="font-mono text-slate-500">
-              Allocated: <strong className="text-slate-900">{solution.allocated_count}</strong>/{guests.length}
+              Allocated: <strong className="text-slate-900">{allocatedCount}</strong>/{guests.length}
             </div>
           </div>
 
-          {/* VIEW A: TOP-DOWN FLOOR PLAN SVG (Soft Jaipur Pink Arches Courtyard Backdrop) */}
+          {/* VIEW A: COMPACT TOP-DOWN FLOOR PLAN SVG */}
           {layoutMode === 'svg' ? (
             <div
-              className="overflow-auto p-4 max-h-[540px]"
+              className="overflow-auto px-4 py-3 max-h-[420px]"
               style={{
                 backgroundImage:
-                  'linear-gradient(rgba(255, 250, 247, 0.87), rgba(255, 245, 242, 0.90)), url("/jaipur/08-pink-arches.jpg")',
+                  'linear-gradient(rgba(255, 250, 247, 0.89), rgba(255, 245, 242, 0.92)), url("/jaipur/08-pink-arches.jpg")',
                 backgroundSize: 'cover',
                 backgroundPosition: 'center',
               }}
             >
               <svg
                 viewBox={`0 0 ${svgW} ${svgH}`}
-                className="mx-auto w-full h-auto"
-                style={{ minWidth: cols > 1 ? '540px' : '320px' }}
+                width={Math.round(svgW * svgZoom)}
+                height={Math.round(svgH * svgZoom)}
+                className="mx-auto block h-auto"
+                style={{ maxWidth: svgZoom <= 1 ? '100%' : 'none' }}
               >
                 {tables.map((table, idx) => {
                   const col = idx % cols
@@ -423,34 +469,33 @@ export default function SeatingCanvas({
 
                       {/* Table ID & Occupancy */}
                       <text
-                        y="-10"
+                        y="-9"
                         textAnchor="middle"
-                        fontSize="12"
+                        fontSize="11"
                         fontWeight="700"
                         fill="#0f172a"
                       >
-                        {table.name && table.name !== `Table ${table.id}` ? `T${table.id} · ${table.name.slice(0, 10)}` : `Table ${table.id}`}
+                        Table {table.id}
                       </text>
                       <text
-                        y="6"
+                        y="5"
                         textAnchor="middle"
-                        fontSize="11"
+                        fontSize="10"
                         fontFamily="JetBrains Mono, ui-monospace, monospace"
                         fill={overCap ? '#dc2626' : '#475569'}
                       >
                         {reserved > 0 ? `${usedSpace}/${allocatableCap} (+${reserved}R)` : `${usedSpace}/${table.capacity}`}
                       </text>
                       <text
-                        y="21"
+                        y="18"
                         textAnchor="middle"
-                        fontSize="9"
+                        fontSize="8"
                         fontWeight="500"
                         fill="#64748b"
                       >
                         {[
-                          table.zone && table.zone !== 'Main Hall' ? table.zone.slice(0, 10) : null,
                           table.near_heater ? 'Heater' : null,
-                          table.accessible ? 'Accessible' : null,
+                          table.accessible ? 'Access' : null,
                         ]
                           .filter(Boolean)
                           .join(' · ') || 'Standard'}

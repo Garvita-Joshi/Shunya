@@ -129,13 +129,13 @@ export default function ConstraintConfigurator({
                 </span>
               </div>
               <p className="mt-0.5 text-xs text-[#6e525b]">
-                Typed mandatory hard rules (never silently relaxed) and configurable preference weights.
+                Typed mandatory hard rules (never silently relaxed) across the unified optimisation engine.
               </p>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
               <div className="rounded-full border border-[#d64e7a]/25 bg-[#fff8fa] px-3 py-1 font-mono text-[11px] font-semibold text-[#6e1f3a]">
-                {summary.guestCount} guests &middot; {summary.availableTables} tables &middot; {summary.allocatableSeats} open seats
+                {summary.guestCount} guests &middot; {summary.tableCount} tables &middot; {summary.allocatableSeats} open seats
               </div>
 
               <div className="flex items-center gap-1.5 rounded-full border border-[#8e2948]/20 bg-[#fffaf6] px-2.5 py-1">
@@ -156,7 +156,7 @@ export default function ConstraintConfigurator({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3">
             {/* Hard Constraints */}
             <div className="rounded-xl border border-[#8e2948]/15 bg-[#fffdfb] px-3.5 py-3">
               <div className="mb-2 flex items-center justify-between gap-2">
@@ -170,7 +170,7 @@ export default function ConstraintConfigurator({
                 </span>
               </div>
 
-              <ul className="grid grid-cols-1 gap-1.5 text-xs text-[#3b1c26] sm:grid-cols-2">
+              <ul className="grid grid-cols-1 gap-1.5 text-xs text-[#3b1c26] sm:grid-cols-2 lg:grid-cols-3">
                 {HARD_CORE_ITEMS.map((item) => (
                   <li key={item.id} className="flex items-start gap-1.5">
                     <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[#b91c47]" />
@@ -204,89 +204,6 @@ export default function ConstraintConfigurator({
                   )
                 })}
               </div>
-            </div>
-
-            {/* Soft Preferences & Configurable Weights */}
-            <div className="rounded-xl border border-[#8e2948]/15 bg-[#fffdfb] px-3.5 py-3">
-              <div className="mb-2 flex items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#1e3a5f]">
-                  <Sparkles className="h-3.5 w-3.5" />
-                  Soft Preferences &amp; Weights
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setExpanded((prev) => !prev)}
-                  className="inline-flex items-center gap-1 rounded-md border border-[#8e2948]/20 bg-white px-2 py-0.5 text-[11px] font-semibold text-[#6e1f3a] hover:bg-[#fff5f8]"
-                >
-                  {expanded ? (
-                    <>
-                      <span>Compact</span>
-                      <ChevronUp className="h-3 w-3" />
-                    </>
-                  ) : (
-                    <>
-                      <span>Tune Weights</span>
-                      <ChevronDown className="h-3 w-3" />
-                    </>
-                  )}
-                </button>
-              </div>
-
-              <div className="grid grid-cols-1 gap-1.5 text-xs text-[#3b1c26] sm:grid-cols-2">
-                {SOFT_WEIGHT_FIELDS.map((field) => {
-                  const enabled =
-                    constraints[field.ruleId] !== undefined ? Boolean(constraints[field.ruleId]) : true
-                  const currentWeight =
-                    weights[field.weightKey] !== undefined
-                      ? weights[field.weightKey]
-                      : field.defaultVal
-                  return (
-                    <div
-                      key={field.weightKey}
-                      className={`flex items-center justify-between gap-2 rounded-lg border px-2 py-1 ${
-                        enabled
-                          ? 'border-[#f1e1e7] bg-[#fffaf8]'
-                          : 'border-slate-200 bg-slate-50 opacity-60'
-                      }`}
-                    >
-                      <label className="flex min-w-0 cursor-pointer items-center gap-1.5">
-                        <input
-                          type="checkbox"
-                          checked={enabled}
-                          onChange={() => toggleRule(field.ruleId)}
-                          className="h-3 w-3 accent-[#1e3a5f]"
-                        />
-                        <span className="truncate text-[11px] font-medium">{field.label}</span>
-                      </label>
-
-                      {expanded ? (
-                        <input
-                          type="number"
-                          min={0}
-                          max={5000}
-                          step={5}
-                          value={currentWeight}
-                          disabled={!enabled}
-                          onChange={(e) => updateWeight(field.weightKey, e.target.value)}
-                          className="w-16 rounded border border-[#8e2948]/25 bg-white px-1.5 py-0.5 text-right font-mono text-[11px] font-semibold text-[#431523]"
-                        />
-                      ) : (
-                        <span
-                          className={`shrink-0 rounded-full border px-2 py-0.5 font-mono text-[10px] font-bold ${field.badgeClass}`}
-                        >
-                          +{currentWeight}
-                        </span>
-                      )}
-                    </div>
-                  )
-                })}
-              </div>
-
-              {schema?.constraint_catalog && expanded && (
-                <p className="mt-2 text-[10px] text-[#7a5d66]">
-                  Catalog loaded: {schema.constraint_catalog.length} typed constraint rules with independent validation.
-                </p>
-              )}
             </div>
           </div>
         </div>

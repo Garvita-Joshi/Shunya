@@ -212,16 +212,6 @@ export default function InputEditor({
             </span>
           </div>
 
-          {onOpenDatasetModal && (
-            <button
-              type="button"
-              onClick={onOpenDatasetModal}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[#e5a3ba] bg-[#fdf0f5] px-3 py-1.5 text-xs font-semibold text-[#9f1d45] hover:bg-[#fae0ea] transition cursor-pointer"
-            >
-              <Upload className="h-3.5 w-3.5" /> Upload / Load Dataset
-            </button>
-          )}
-
           <button
             type="button"
             onClick={handleExportJson}

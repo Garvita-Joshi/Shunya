@@ -571,7 +571,7 @@ export default function App() {
                       </span>
                       {problemSummary && (
                         <span className="font-mono text-[11px] text-[#f9d7e3]">
-                          {problemSummary.guestCount} guests &middot; {problemSummary.availableTables} tables &middot; {problemSummary.allocatableSeats} allocatable seats
+                          {problemSummary.guestCount} guests &middot; {problemSummary.tableCount} tables &middot; {problemSummary.allocatableSeats} allocatable seats
                         </span>
                       )}
                     </div>
@@ -646,24 +646,43 @@ export default function App() {
               {/* Event Configuration Workflow Controls */}
               <div className="border-b border-[#efdccb] bg-[#fffaf4] px-4 sm:px-5 py-3.5">
                 <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-12 gap-2.5 items-end">
-                  <div className="col-span-2 sm:col-span-2 lg:col-span-3">
+                  <div className="col-span-2 sm:col-span-2 lg:col-span-4">
                     <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-[#7a1837]">
                       Event Name
                     </label>
                     <input
                       type="text"
                       value={eventForm.event_name}
-                      onChange={(e) => setEventForm({ ...eventForm, event_name: e.target.value })}
+                      onChange={(e) => {
+                        const nextName = e.target.value
+                        setEventForm({ ...eventForm, event_name: nextName })
+                        if (problem) {
+                          setProblem({
+                            ...problem,
+                            name: nextName,
+                            event_config: { ...(problem.event_config || {}), event_name: nextName },
+                          })
+                        }
+                      }}
                       className="w-full rounded-lg border border-[#dfbfa8] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#3b1521]"
                     />
                   </div>
-                  <div className="lg:col-span-2">
+                  <div className="col-span-2 sm:col-span-2 lg:col-span-3">
                     <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-[#7a1837]">
                       Event Type
                     </label>
                     <select
                       value={eventForm.event_type}
-                      onChange={(e) => setEventForm({ ...eventForm, event_type: e.target.value })}
+                      onChange={(e) => {
+                        const nextType = e.target.value
+                        setEventForm({ ...eventForm, event_type: nextType })
+                        if (problem) {
+                          setProblem({
+                            ...problem,
+                            event_config: { ...(problem.event_config || {}), event_type: nextType },
+                          })
+                        }
+                      }}
                       className="w-full rounded-lg border border-[#dfbfa8] bg-white px-2 py-1.5 text-xs font-semibold text-[#3b1521]"
                     >
                       {(platformSchema?.event_types || [
@@ -705,9 +724,9 @@ export default function App() {
                       className="w-full rounded-lg border border-[#dfbfa8] bg-white px-2 py-1.5 font-mono text-xs font-semibold text-[#3b1521]"
                     />
                   </div>
-                  <div className="lg:col-span-1">
+                  <div className="lg:col-span-2">
                     <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-[#7a1837]">
-                      Seats/Tbl
+                      Seats / Table
                     </label>
                     <input
                       type="number"
@@ -734,26 +753,6 @@ export default function App() {
                       }
                       className="w-full rounded-lg border border-[#dfbfa8] bg-white px-2 py-1.5 font-mono text-xs font-semibold text-[#3b1521]"
                     />
-                  </div>
-                  <div className="col-span-2 sm:col-span-4 lg:col-span-3 flex flex-wrap items-center justify-end gap-2">
-                    <button
-                      type="button"
-                      disabled={runningAction !== null}
-                      onClick={() => handleCreateOrGenerateEvent('realistic')}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-[#7a1837] px-3 py-2 text-xs font-semibold text-white hover:bg-[#5c1129] disabled:opacity-50 cursor-pointer"
-                    >
-                      <Sparkles className="h-3.5 w-3.5 text-[#fde68a]" />
-                      Generate Mixed Event
-                    </button>
-                    <button
-                      type="button"
-                      disabled={runningAction !== null}
-                      onClick={() => handleCreateOrGenerateEvent('blank')}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-[#8e2948]/30 bg-white px-3 py-2 text-xs font-semibold text-[#5c1630] hover:bg-[#fff2f6] disabled:opacity-50 cursor-pointer"
-                    >
-                      <CalendarPlus className="h-3.5 w-3.5" />
-                      Blank Event
-                    </button>
                   </div>
                 </div>
               </div>
@@ -894,9 +893,9 @@ export default function App() {
                   />
                 </div>
                 <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <Cpu className="h-4 w-4 text-[#9f1d45] shrink-0" />
-                    <h2 className="font-royal text-xl font-bold text-[#7a1837]">
+                  <div className="flex items-center gap-2.5">
+                    <Cpu className="h-5 w-5 text-[#9f1d45] shrink-0" />
+                    <h2 className="font-royal text-2xl sm:text-3xl font-bold tracking-tight text-[#7a1837]">
                       Find the Perfect Match
                     </h2>
                   </div>

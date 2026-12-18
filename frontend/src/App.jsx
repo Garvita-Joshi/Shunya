@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import {
   ArrowRight,
+  BarChart3,
   Beaker,
   CalendarPlus,
   CheckCircle2,
@@ -30,8 +31,6 @@ import GuestExplainDrawer from './components/GuestExplainDrawer'
 import InputEditor from './components/InputEditor'
 import Phase2Workspace from './components/Phase2Workspace'
 import SeatingCanvas from './components/SeatingCanvas'
-import SocialGraphPanel from './components/SocialGraphPanel'
-import ValidationPanel from './components/ValidationPanel'
 import {
   loadSavedCustomDatasets,
   saveCustomDatasets,
@@ -392,14 +391,16 @@ export default function App() {
                 <p className="text-[11px] text-[#7c5647] mt-0.5">
                   {phaseTab === 'event'
                     ? 'Event Planning · Generalised Constraint Optimisation & Explainability Studio'
-                    : phaseTab === 'live'
-                      ? 'Live-Event Reallocation · Real-Time Venue Changes & Minimum Guest Disruption'
-                      : 'Developer Mode · Deterministic Test Scenarios, Validation & Measured Benchmarks'}
+                    : phaseTab === 'compare'
+                      ? 'Algorithm Comparison · Side-by-Side Greedy Baseline vs. OR-Tools CP-SAT Metrics'
+                      : phaseTab === 'live'
+                        ? 'Live-Event Reallocation · Social Graph, Venue Changes & Minimum Guest Disruption'
+                        : 'Developer Mode · Deterministic Test Scenarios & Measured Benchmarks'}
                 </p>
               </div>
             </div>
 
-            <div className="inline-flex rounded-xl border border-[#dfbda7] bg-[#f7e7da]/80 p-1 text-xs">
+            <div className="inline-flex flex-wrap rounded-xl border border-[#dfbda7] bg-[#f7e7da]/80 p-1 text-xs">
               <button
                 type="button"
                 onClick={() => setPhaseTab('event')}
@@ -409,6 +410,17 @@ export default function App() {
                   }`}
               >
                 Event Planning
+              </button>
+              <button
+                type="button"
+                onClick={() => setPhaseTab('compare')}
+                className={`inline-flex items-center gap-1 rounded-lg px-3.5 py-1.5 font-semibold transition cursor-pointer ${phaseTab === 'compare'
+                    ? 'bg-gradient-to-r from-[#9f1d45] to-[#c23b5a] text-[#fff8f0] shadow-xs'
+                    : 'text-[#6c4134] hover:text-[#7a1837]'
+                  }`}
+              >
+                <BarChart3 className="h-3.5 w-3.5" />
+                Algorithm Comparison
               </button>
               <button
                 type="button"
@@ -479,6 +491,43 @@ export default function App() {
             pendingDataset={pendingPhase2Dataset}
             onConsumePendingDataset={() => setPendingPhase2Dataset(null)}
           />
+        ) : phaseTab === 'compare' ? (
+          <section className="space-y-6">
+            <div className="jaipur-card rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4">
+              <div>
+                <div className="inline-flex items-center gap-1.5 rounded-full border border-[#8e2948]/25 bg-[#fdf2f6] px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-[#7a1837]">
+                  <BarChart3 className="h-3.5 w-3.5" />
+                  Dedicated Algorithm Comparison View
+                </div>
+                <h2 className="mt-2 font-royal text-2xl font-bold text-[#7a1837]">
+                  Greedy Baseline vs. Google OR-Tools CP-SAT
+                </h2>
+                <p className="mt-0.5 text-xs text-[#6e525b]">
+                  Comparing both algorithms on <strong className="text-[#431523]">{problem?.name || 'Active Event'}</strong> ({problem?.guests?.length || 0} guests, {problem?.tables?.length || 0} tables) under identical objective weights.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setPhaseTab('event')}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-[#8e2948]/25 bg-white px-3.5 py-2 text-xs font-semibold text-[#5c1630] hover:bg-[#fff5f8] cursor-pointer"
+                >
+                  Back to Event Planning
+                </button>
+                <button
+                  type="button"
+                  disabled={!problem || runningAction !== null}
+                  onClick={handleCompareBoth}
+                  className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#9f1d45] via-[#be315a] to-[#c96228] px-4 py-2 text-xs font-bold text-[#fffaf2] shadow-md hover:brightness-105 disabled:opacity-50 cursor-pointer"
+                >
+                  <Sparkles className="h-4 w-4 text-[#fde68a]" />
+                  {runningAction === 'compare' ? 'Running Greedy & CP-SAT...' : 'Compare Both Solvers'}
+                </button>
+              </div>
+            </div>
+
+            <ComparisonTable greedy={greedyResult} cpsat={cpsatResult} />
+          </section>
         ) : phaseTab === 'lab' ? (
           <DeveloperLabPanel
             scenarios={scenarios}
@@ -884,34 +933,7 @@ export default function App() {
               />
             )}
 
-            {/* 2b. Phase 4A Interactive Social Relationship Graph */}
-            {problem && (
-              <SocialGraphPanel
-                problem={problem}
-                assignments={(activeView === 'cpsat' ? cpsatResult : greedyResult)?.assignments || null}
-                greedyBreakdown={greedyResult?.breakdown || null}
-                cpsatBreakdown={cpsatResult?.breakdown || null}
-                onReplaceProblem={handleProblemChange}
-                onInspectGuest={(gid) => setExplainedGuestId(gid)}
-                disabled={runningAction !== null}
-              />
-            )}
-
-            {/* 3. Validation + Algorithm Comparison */}
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-              <div className="lg:col-span-5">
-                <ValidationPanel
-                  greedy={greedyResult}
-                  cpsat={cpsatResult}
-                  activeView={activeView}
-                />
-              </div>
-              <div className="lg:col-span-7">
-                <ComparisonTable greedy={greedyResult} cpsat={cpsatResult} />
-              </div>
-            </div>
-
-            {/* 4. Interactive Dataset & Input Editor */}
+            {/* 3. Interactive Dataset & Input Editor */}
             {problem && (
               <InputEditor
                 problem={problem}

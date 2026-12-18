@@ -256,9 +256,7 @@ export default function SeatingCanvas({
             The Pink City Courtyard Awaits Your Guests
           </p>
           <p className="mt-1 text-xs text-[#6b4235] max-w-md mx-auto">
-            Click <strong className="text-[#9f1d45]">Compare Both Solvers</strong>,{' '}
-            <strong className="text-[#1f2a68]">Run CP-SAT</strong>, or{' '}
-            <strong className="text-[#6b3a2c]">Run Greedy</strong> above to generate and inspect the interactive table layout.
+            Click <strong className="text-[#9f1d45]">Compare Both Solvers</strong> and generate and inspect the interactive table layout.
           </p>
         </div>
       )}

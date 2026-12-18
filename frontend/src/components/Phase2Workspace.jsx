@@ -1152,55 +1152,8 @@ export default function Phase2Workspace({
             disabled={loading}
           />
 
-          {/* 7-Constraint Independent Validation + Greedy vs CP-SAT Comparison */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-            <section className="lg:col-span-5 jaipur-card rounded-2xl overflow-hidden">
-              <div className="jaipur-card-header px-5 py-4 flex items-center gap-3">
-                <div className="h-9 w-9 rounded-xl overflow-hidden border border-[#e391b0] shadow-xs shrink-0">
-                  <img
-                    src="/jaipur/06-lotus-hands.jpg"
-                    alt="Lotus Harmony"
-                    className="h-full w-full object-cover object-center scale-125"
-                  />
-                </div>
-                <div>
-                  <h2 className="font-royal text-lg font-bold text-[#7a1837]">
-                    Live-Event Validation (Hard Constraints)
-                  </h2>
-                  <p className="text-[11px] text-[#7c5647]">
-                    Commit gate verifying CP-SAT output before updating committed state
-                  </p>
-                </div>
-              </div>
-              <div className="divide-y divide-slate-100">
-                {(cpsat?.validation?.checks || []).map((c) => (
-                  <div key={c.id} className="px-5 py-3 flex items-start justify-between gap-2.5">
-                    <div className="flex items-start gap-2">
-                      {c.passed ? (
-                        <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0 mt-0.5" />
-                      ) : (
-                        <XCircle className="h-4 w-4 text-red-600 shrink-0 mt-0.5" />
-                      )}
-                      <div>
-                        <div className="text-xs font-semibold text-slate-900">{c.label}</div>
-                        <div className="text-[11px] text-slate-500">{c.detail}</div>
-                      </div>
-                    </div>
-                    <span
-                      className={`rounded-md px-2 py-0.5 font-mono text-[10px] font-bold shrink-0 ${
-                        c.passed
-                          ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                          : 'bg-red-50 text-red-700 border border-red-200'
-                      }`}
-                    >
-                      {c.passed ? 'PASS' : 'FAIL'}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </section>
-
-            <section className="lg:col-span-7 jaipur-card rounded-2xl overflow-hidden">
+          {/* Greedy vs CP-SAT Live-Event Algorithm Comparison */}
+          <section className="jaipur-card rounded-2xl overflow-hidden">
               <div className="jaipur-card-header px-5 py-4 flex items-center gap-3">
                 <div className="h-9 w-7 rounded-lg overflow-hidden border border-[#e06a92] shadow-xs shrink-0">
                   <img
@@ -1259,7 +1212,6 @@ export default function Phase2Workspace({
                 </table>
               </div>
             </section>
-          </div>
         </>
       )}
 

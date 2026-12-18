@@ -18,7 +18,6 @@ import {
 import { summarizeDataset } from '../utils/datasetUtils'
 import SeatingCanvas from './SeatingCanvas'
 import ComparisonTable from './ComparisonTable'
-import ValidationPanel from './ValidationPanel'
 
 export default function DeveloperLabPanel({
   scenarios = [],
@@ -258,28 +257,23 @@ export default function DeveloperLabPanel({
       </section>
 
       {problem && (
-        <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
-          <div className="xl:col-span-7">
-            <SeatingCanvas
-              problem={problem}
-              greedy={greedy}
-              cpsat={cpsat}
-              activeView={activeView}
-              onSelectView={setActiveView}
-              onInspectGuest={(gid) =>
-                onSelectGuestExplain &&
-                onSelectGuestExplain(gid, {
-                  problem,
-                  solution: activeView === 'cpsat' ? cpsat : greedy,
-                  solverName: activeView === 'cpsat' ? 'CP-SAT' : 'Greedy',
-                })
-              }
-            />
-          </div>
-          <div className="space-y-6 xl:col-span-5">
-            <ValidationPanel greedy={greedy} cpsat={cpsat} activeView={activeView} />
-            <ComparisonTable greedy={greedy} cpsat={cpsat} />
-          </div>
+        <div className="space-y-6">
+          <SeatingCanvas
+            problem={problem}
+            greedy={greedy}
+            cpsat={cpsat}
+            activeView={activeView}
+            onSelectView={setActiveView}
+            onInspectGuest={(gid) =>
+              onSelectGuestExplain &&
+              onSelectGuestExplain(gid, {
+                problem,
+                solution: activeView === 'cpsat' ? cpsat : greedy,
+                solverName: activeView === 'cpsat' ? 'CP-SAT' : 'Greedy',
+              })
+            }
+          />
+          <ComparisonTable greedy={greedy} cpsat={cpsat} />
         </div>
       )}
 

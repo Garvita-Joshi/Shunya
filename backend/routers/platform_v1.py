@@ -26,13 +26,20 @@ from backend.models import (
     EmployeeProfile,
     GuestProfile,
     Invitation,
+    Notification,
     Organisation,
+    PlatformSetting,
+    SeatingPreference,
+    SupportTicket,
     User,
     Wedding,
+    WeddingAnnouncement,
     WeddingFunction,
     WeddingMembership,
+    WeddingTask,
 )
 from backend.schemas.platform_v1 import (
+    AdminOrganisationUpdateRequest,
     CreateCoupleGuestInviteRequest,
     CreateEmployeeAssignmentRequest,
     CreateEmployeeRequest,
@@ -42,9 +49,16 @@ from backend.schemas.platform_v1 import (
     CreateWeddingRequest,
     GuestRSVPUpdateRequest,
     OrganisationDecisionRequest,
+    PlatformSettingsUpdateRequest,
     UserStatusRequest,
 )
 from backend.services.audit_service import record_audit
+from backend.services.notification_service import (
+    get_org_owner_user_ids,
+    notify_user,
+    notify_users,
+    notify_wedding_audience,
+)
 from backend.services.auth_service import (
     create_employee_account,
     ensure_utc,
@@ -105,23 +119,81 @@ def _serialize_invitation(inv: Invitation) -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 
+DEFAULT_PLATFORM_SETTINGS: list[tuple[str, str, str]] = [
+    ("platform_name", "Shunya Wedding Platform", "Display title across Shunya portals"),
+    ("support_email", "support@shunya.in", "Platform escalation contact email"),
+    ("default_invitation_expiry_hours", "72", "Default expiry window for new wedding invitations"),
+    ("allow_organisation_self_registration", "true", "Allow new organisations to apply for Admin approval"),
+]
+
+
+def _ensure_default_settings(db: Session) -> list[PlatformSetting]:
+    existing = {s.key: s for s in db.scalars(select(PlatformSetting)).all()}
+    changed = False
+    for key, val, desc in DEFAULT_PLATFORM_SETTINGS:
+        if key not in existing:
+            row = PlatformSetting(key=key, value=val, description=desc)
+            db.add(row)
+            existing[key] = row
+            changed = True
+    if changed:
+        db.commit()
+    return sorted(existing.values(), key=lambda x: x.key)
+
+
 @router.get("/admin/overview")
 def admin_overview(
     ctx: AuthContext = Depends(require_permissions("orgs:read_all", "weddings:read_all")),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     orgs = db.scalars(select(Organisation).order_by(Organisation.created_at.desc())).all()
+    org_map = {o.id: o for o in orgs}
     weddings = db.scalars(select(Wedding).order_by(Wedding.created_at.desc())).all()
     users = db.scalars(select(User).options(joinedload(User.role)).order_by(User.created_at.desc())).all()
-    audits = db.scalars(select(AuditLog).order_by(AuditLog.created_at.desc()).limit(25)).all()
+    employees = db.scalars(select(EmployeeProfile)).all()
+    tickets = db.scalars(select(SupportTicket)).all()
+    tasks = db.scalars(select(WeddingTask)).all()
+    audits = db.scalars(select(AuditLog).order_by(AuditLog.created_at.desc()).limit(40)).all()
+    settings_rows = _ensure_default_settings(db)
+
+    role_counts: dict[str, int] = {}
+    for u in users:
+        rc = u.role.code if u.role else "unknown"
+        role_counts[rc] = role_counts.get(rc, 0) + 1
 
     return {
         "metrics": {
             "total_organisations": len(orgs),
             "pending_organisations": sum(1 for o in orgs if o.approval_status == "PENDING_APPROVAL"),
             "approved_organisations": sum(1 for o in orgs if o.approval_status == "APPROVED"),
+            "rejected_organisations": sum(1 for o in orgs if o.approval_status == "REJECTED"),
+            "suspended_organisations": sum(1 for o in orgs if o.approval_status == "SUSPENDED"),
             "total_weddings": len(weddings),
+            "upcoming_weddings": sum(1 for w in weddings if w.status == "upcoming"),
+            "ongoing_weddings": sum(1 for w in weddings if w.status == "ongoing"),
+            "completed_weddings": sum(1 for w in weddings if w.status == "completed"),
             "total_users": len(users),
+            "active_users": sum(1 for u in users if u.is_active),
+            "total_employees": len(employees),
+            "active_employees": sum(1 for e in employees if e.is_active),
+            "total_tickets": len(tickets),
+            "open_tickets": sum(1 for t in tickets if t.status != "resolved"),
+            "resolved_tickets": sum(1 for t in tickets if t.status == "resolved"),
+            "total_tasks": len(tasks),
+            "pending_tasks": sum(1 for tk in tasks if tk.status != "completed"),
+        },
+        "analytics": {
+            "users_by_role": role_counts,
+            "weddings_by_status": {
+                "upcoming": sum(1 for w in weddings if w.status == "upcoming"),
+                "ongoing": sum(1 for w in weddings if w.status == "ongoing"),
+                "completed": sum(1 for w in weddings if w.status == "completed"),
+            },
+            "tickets_by_status": {
+                "open": sum(1 for t in tickets if t.status == "open"),
+                "in_progress": sum(1 for t in tickets if t.status == "in_progress"),
+                "resolved": sum(1 for t in tickets if t.status == "resolved"),
+            },
         },
         "organisations": [
             {
@@ -129,14 +201,24 @@ def admin_overview(
                 "name": o.name,
                 "org_code": o.org_code,
                 "city": o.city,
+                "plan": o.plan,
                 "contact_email": o.contact_email,
+                "contact_phone": o.contact_phone,
                 "approval_status": o.approval_status,
                 "employee_seq": o.employee_seq,
                 "rejection_reason": o.rejection_reason,
+                "created_at": ensure_utc(o.created_at).isoformat() if o.created_at else None,
             }
             for o in orgs
         ],
-        "weddings": [_serialize_wedding(w) for w in weddings],
+        "weddings": [
+            {
+                **_serialize_wedding(w),
+                "organisation_name": org_map[w.organisation_id].name if w.organisation_id in org_map else "",
+                "org_code": org_map[w.organisation_id].org_code if w.organisation_id in org_map else "",
+            }
+            for w in weddings
+        ],
         "users": [
             {
                 "id": u.id,
@@ -145,8 +227,18 @@ def admin_overview(
                 "phone": u.phone,
                 "role": u.role.code,
                 "is_active": u.is_active,
+                "last_login_at": ensure_utc(u.last_login_at).isoformat() if u.last_login_at else None,
             }
             for u in users
+        ],
+        "settings": [
+            {
+                "key": s.key,
+                "value": s.value,
+                "description": s.description,
+                "updated_at": ensure_utc(s.updated_at).isoformat() if s.updated_at else None,
+            }
+            for s in settings_rows
         ],
         "recent_audit_logs": [
             {
@@ -163,6 +255,189 @@ def admin_overview(
             for a in audits
         ],
     }
+
+
+@router.get("/admin/weddings")
+def admin_list_weddings(
+    status: str | None = Query(default=None),
+    organisation_id: int | None = Query(default=None),
+    search: str | None = Query(default=None),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=25, ge=1, le=100),
+    ctx: AuthContext = Depends(require_permissions("weddings:read_all")),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    stmt = select(Wedding).options(joinedload(Wedding.organisation)).order_by(Wedding.start_date.desc())
+    if status:
+        stmt = stmt.where(Wedding.status == status.lower())
+    if organisation_id:
+        stmt = stmt.where(Wedding.organisation_id == organisation_id)
+    rows = db.scalars(stmt).all()
+    if search:
+        q = search.strip().lower()
+        rows = [
+            w
+            for w in rows
+            if q in w.title.lower() or q in w.couple_names.lower() or q in w.city.lower()
+        ]
+    total = len(rows)
+    start = (page - 1) * page_size
+    sliced = rows[start : start + page_size]
+    return {
+        "total": total,
+        "page": page,
+        "page_size": page_size,
+        "weddings": [
+            {
+                **_serialize_wedding(w),
+                "organisation_name": w.organisation.name if w.organisation else "",
+                "org_code": w.organisation.org_code if w.organisation else "",
+            }
+            for w in sliced
+        ],
+    }
+
+
+@router.get("/admin/users")
+def admin_list_users(
+    role: str | None = Query(default=None),
+    is_active: bool | None = Query(default=None),
+    search: str | None = Query(default=None),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=25, ge=1, le=100),
+    ctx: AuthContext = Depends(require_permissions("users:manage")),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    users = db.scalars(select(User).options(joinedload(User.role)).order_by(User.created_at.desc())).all()
+    if role:
+        users = [u for u in users if u.role.code == role.lower()]
+    if is_active is not None:
+        users = [u for u in users if u.is_active == is_active]
+    if search:
+        q = search.strip().lower()
+        users = [
+            u
+            for u in users
+            if q in u.full_name.lower()
+            or (u.email and q in u.email.lower())
+            or (u.phone and q in u.phone.lower())
+        ]
+    total = len(users)
+    start = (page - 1) * page_size
+    sliced = users[start : start + page_size]
+    return {
+        "total": total,
+        "page": page,
+        "page_size": page_size,
+        "users": [
+            {
+                "id": u.id,
+                "full_name": u.full_name,
+                "email": u.email,
+                "phone": u.phone,
+                "role": u.role.code,
+                "is_active": u.is_active,
+                "last_login_at": ensure_utc(u.last_login_at).isoformat() if u.last_login_at else None,
+            }
+            for u in sliced
+        ],
+    }
+
+
+@router.patch("/admin/organisations/{org_id}")
+def admin_update_organisation(
+    org_id: int,
+    payload: AdminOrganisationUpdateRequest,
+    request: Request,
+    ctx: AuthContext = Depends(require_permissions("orgs:approve")),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    org = db.get(Organisation, org_id)
+    if org is None:
+        raise HTTPException(status_code=404, detail="Organisation not found.")
+    if payload.name is not None:
+        org.name = payload.name.strip()
+    if payload.city is not None:
+        org.city = payload.city.strip()
+    if payload.plan is not None:
+        org.plan = payload.plan.strip()
+    record_audit(
+        db,
+        event_type="organisation.updated_by_admin",
+        actor_user=ctx.user,
+        organisation_id=org.id,
+        target_type="organisation",
+        target_id=org.id,
+        ip_address=_ip(request),
+    )
+    db.commit()
+    db.refresh(org)
+    return {
+        "organisation": {
+            "id": org.id,
+            "name": org.name,
+            "org_code": org.org_code,
+            "city": org.city,
+            "plan": org.plan,
+            "approval_status": org.approval_status,
+        }
+    }
+
+
+@router.get("/admin/settings")
+def admin_get_settings(
+    ctx: AuthContext = Depends(require_permissions("platform:all")),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    rows = _ensure_default_settings(db)
+    return {
+        "settings": [
+            {
+                "key": s.key,
+                "value": s.value,
+                "description": s.description,
+                "updated_at": ensure_utc(s.updated_at).isoformat() if s.updated_at else None,
+            }
+            for s in rows
+        ]
+    }
+
+
+@router.put("/admin/settings")
+def admin_update_settings(
+    payload: PlatformSettingsUpdateRequest,
+    request: Request,
+    ctx: AuthContext = Depends(require_permissions("platform:all")),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    _ensure_default_settings(db)
+    for item in payload.settings:
+        key = item.key.strip().lower()
+        row = db.scalar(select(PlatformSetting).where(PlatformSetting.key == key))
+        if row is None:
+            row = PlatformSetting(
+                key=key,
+                value=item.value.strip(),
+                description=(item.description or "").strip(),
+                updated_by_user_id=ctx.user.id,
+            )
+            db.add(row)
+        else:
+            row.value = item.value.strip()
+            if item.description is not None:
+                row.description = item.description.strip()
+            row.updated_by_user_id = ctx.user.id
+    record_audit(
+        db,
+        event_type="platform.settings_updated",
+        actor_user=ctx.user,
+        target_type="platform_settings",
+        target_id="global",
+        ip_address=_ip(request),
+        metadata={"keys": [i.key for i in payload.settings]},
+    )
+    db.commit()
+    return admin_get_settings(ctx=ctx, db=db)
 
 
 @router.get("/admin/organisations")
@@ -207,6 +482,19 @@ def admin_decide_organisation(
         reason=payload.reason,
         ip_address=_ip(request),
     )
+    owner_ids = get_org_owner_user_ids(db, org.id)
+    notify_users(
+        db,
+        user_ids=owner_ids,
+        title=f"Organisation {org.org_code} status: {org.approval_status}",
+        message=(
+            f"Your organisation '{org.name}' has been marked {org.approval_status} by Shunya Admin."
+            + (f" Note: {org.rejection_reason}" if org.rejection_reason else "")
+        ),
+        category="organisation",
+        organisation_id=org.id,
+    )
+    db.commit()
     return {
         "message": f"Organisation '{org.org_code}' status updated to {org.approval_status}.",
         "organisation": {

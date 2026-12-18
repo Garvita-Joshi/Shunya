@@ -16,6 +16,22 @@ class UserStatusRequest(BaseModel):
     is_active: bool
 
 
+class AdminOrganisationUpdateRequest(BaseModel):
+    name: Optional[str] = Field(default=None, min_length=2, max_length=160)
+    city: Optional[str] = Field(default=None, min_length=2, max_length=100)
+    plan: Optional[str] = Field(default=None, min_length=2, max_length=60)
+
+
+class PlatformSettingItem(BaseModel):
+    key: str = Field(..., min_length=2, max_length=80)
+    value: str = Field(..., max_length=500)
+    description: Optional[str] = Field(default=None, max_length=255)
+
+
+class PlatformSettingsUpdateRequest(BaseModel):
+    settings: list[PlatformSettingItem] = Field(..., min_length=1)
+
+
 class CreateWeddingRequest(BaseModel):
     title: str = Field(..., min_length=2, max_length=180)
     couple_names: str = Field(..., min_length=2, max_length=180)

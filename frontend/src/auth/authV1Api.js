@@ -221,6 +221,10 @@ export async function logoutV1(revokeAll = false) {
 // --- Role Dashboard v1 Endpoints ---
 
 export const fetchAdminOverviewV1 = () => apiV1Fetch('/api/v1/admin/overview')
+export const updateAdminOrgV1 = (orgId, payload) =>
+  apiV1Fetch(`/api/v1/admin/organisations/${orgId}`, { method: 'PATCH', body: JSON.stringify(payload) })
+export const updateAdminSettingsV1 = (settings) =>
+  apiV1Fetch('/api/v1/admin/settings', { method: 'PUT', body: JSON.stringify({ settings }) })
 export const decideOrganisationV1 = (orgId, decision, reason = '') =>
   apiV1Fetch(`/api/v1/admin/organisations/${orgId}/decision`, {
     method: 'POST',

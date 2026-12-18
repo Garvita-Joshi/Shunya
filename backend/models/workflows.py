@@ -35,7 +35,7 @@ TICKET_CATEGORIES = (
 )
 TICKET_PRIORITIES = ("low", "medium", "high", "urgent")
 TICKET_STATUSES = ("open", "in_progress", "resolved")
-TASK_STATUSES = ("pending", "in_progress", "completed")
+TASK_STATUSES = ("not_started", "pending", "in_progress", "blocked", "completed", "cancelled")
 
 
 class WeddingTask(Base):
@@ -44,7 +44,10 @@ class WeddingTask(Base):
     __tablename__ = "wedding_tasks"
     __table_args__ = (
         CheckConstraint("priority IN ('low', 'medium', 'high', 'urgent')", name="valid_task_priority"),
-        CheckConstraint("status IN ('pending', 'in_progress', 'completed')", name="valid_task_status"),
+        CheckConstraint(
+            "status IN ('not_started', 'pending', 'in_progress', 'blocked', 'completed', 'cancelled')",
+            name="valid_task_status",
+        ),
         Index("ix_wedding_tasks_org_wedding", "organisation_id", "wedding_id"),
         Index("ix_wedding_tasks_assignee_status", "assigned_to_user_id", "status"),
     )
@@ -66,7 +69,10 @@ class WeddingTask(Base):
     description: Mapped[str] = mapped_column(Text, nullable=False, default="")
     priority: Mapped[str] = mapped_column(String(16), nullable=False, default="medium")
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="pending")
+    start_date: Mapped[Optional[str]] = mapped_column(String(24), nullable=True)
     due_date: Mapped[Optional[str]] = mapped_column(String(24), nullable=True)
+    progress_notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    blocker_note: Mapped[str] = mapped_column(String(500), nullable=False, default="")
     completed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     created_by_user_id: Mapped[Optional[int]] = mapped_column(
         Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True

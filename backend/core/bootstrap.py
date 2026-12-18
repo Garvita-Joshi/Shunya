@@ -19,11 +19,9 @@ def bootstrap_saas_auth(settings: Settings | None = None) -> None:
 
     engine = get_engine()
     existing_tables = set(inspect(engine).get_table_names())
-    # Create tables automatically only on fresh/unmigrated DBs; Alembic-managed DBs use alembic upgrade head.
+    # Create tables automatically ONLY on unmigrated/fresh dev DBs; Alembic-managed DBs use migrations.
     if "alembic_version" not in existing_tables:
         Base.metadata.create_all(bind=engine)
-    else:
-        Base.metadata.create_all(bind=engine, checkfirst=True)
 
     with get_session_factory()() as db:
         seed_roles_and_permissions(db)

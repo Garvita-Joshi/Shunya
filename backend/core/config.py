@@ -1,4 +1,4 @@
-"""Environment-driven application configuration for Shunya SaaS (Phase C2.1)."""
+"""Environment-driven application configuration for Shunya SaaS (Phase C)."""
 
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ from pathlib import Path
 ROOT_DIR = Path(__file__).resolve().parent.parent.parent
 DATA_DIR = ROOT_DIR / "data"
 DEFAULT_SAAS_DB_PATH = DATA_DIR / "shunya_saas.db"
+_DEV_FALLBACK_JWT_SECRET = "shunya-dev-only-jwt-secret-change-me-in-production-64bytes-min"
 
 
 def load_dotenv_file(env_path: Path | None = None) -> None:
@@ -30,6 +31,12 @@ def load_dotenv_file(env_path: Path | None = None) -> None:
 load_dotenv_file()
 
 
+def _parse_bool(raw: str | None, default: bool) -> bool:
+    if raw is None:
+        return default
+    return raw.strip().lower() in {"1", "true", "yes", "on"}
+
+
 @dataclass(frozen=True)
 class Settings:
     """Typed runtime settings loaded strictly from environment variables."""
@@ -43,12 +50,31 @@ class Settings:
     refresh_token_days: int
     invitation_expiry_hours: int
     password_reset_minutes: int
+    jwt_secret_key: str = _DEV_FALLBACK_JWT_SECRET
+    refresh_cookie_name: str = "shunya_refresh_token"
+    cookie_secure: bool = False
+    otp_resend_cooldown_seconds: int = 30
+    otp_max_requests_per_hour: int = 5
+    max_failed_logins: int = 5
+    lockout_minutes: int = 15
+    password_reset_max_per_hour: int = 5
+    initial_admin_email: str | None = None
+    initial_admin_password: str | None = None
+    initial_admin_name: str = "Shunya Platform Admin"
 
     def validate_startup_safety(self) -> None:
         """Fail fast if unsafe development settings are enabled outside development."""
         if self.app_env != "development" and self.otp_provider.lower() == "console":
             raise RuntimeError(
                 "Refusing to start: console OTP delivery is strictly forbidden when APP_ENV != 'development'."
+            )
+        if self.app_env != "development" and (
+            not self.jwt_secret_key
+            or self.jwt_secret_key == _DEV_FALLBACK_JWT_SECRET
+            or len(self.jwt_secret_key) < 32
+        ):
+            raise RuntimeError(
+                "Refusing to start: JWT_SECRET_KEY must be explicitly set (>= 32 chars) outside development."
             )
 
 
@@ -60,6 +86,16 @@ def get_settings() -> Settings:
     otp_provider = os.environ.get(
         "OTP_PROVIDER", "console" if app_env == "development" else "email"
     ).strip().lower()
+    jwt_secret_key = os.environ.get("JWT_SECRET_KEY", "").strip()
+    if not jwt_secret_key and app_env == "development":
+        jwt_secret_key = _DEV_FALLBACK_JWT_SECRET
+
+    initial_admin_email = os.environ.get("INITIAL_ADMIN_EMAIL", "").strip() or None
+    initial_admin_password = os.environ.get("INITIAL_ADMIN_PASSWORD", "").strip() or None
+    initial_admin_name = (
+        os.environ.get("INITIAL_ADMIN_NAME", "Shunya Platform Admin").strip()
+        or "Shunya Platform Admin"
+    )
 
     return Settings(
         app_env=app_env,
@@ -71,4 +107,16 @@ def get_settings() -> Settings:
         refresh_token_days=max(1, int(os.environ.get("REFRESH_TOKEN_DAYS", "7"))),
         invitation_expiry_hours=max(1, int(os.environ.get("INVITATION_EXPIRY_HOURS", "72"))),
         password_reset_minutes=max(5, int(os.environ.get("PASSWORD_RESET_MINUTES", "30"))),
+        jwt_secret_key=jwt_secret_key,
+        refresh_cookie_name=os.environ.get("REFRESH_COOKIE_NAME", "shunya_refresh_token").strip()
+        or "shunya_refresh_token",
+        cookie_secure=_parse_bool(os.environ.get("COOKIE_SECURE"), default=(app_env != "development")),
+        otp_resend_cooldown_seconds=max(0, int(os.environ.get("OTP_RESEND_COOLDOWN_SECONDS", "30"))),
+        otp_max_requests_per_hour=max(1, int(os.environ.get("OTP_MAX_REQUESTS_PER_HOUR", "5"))),
+        max_failed_logins=max(1, int(os.environ.get("MAX_FAILED_LOGINS", "5"))),
+        lockout_minutes=max(1, int(os.environ.get("LOCKOUT_MINUTES", "15"))),
+        password_reset_max_per_hour=max(1, int(os.environ.get("PASSWORD_RESET_MAX_PER_HOUR", "5"))),
+        initial_admin_email=initial_admin_email,
+        initial_admin_password=initial_admin_password,
+        initial_admin_name=initial_admin_name,
     )

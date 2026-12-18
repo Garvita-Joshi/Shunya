@@ -27,6 +27,8 @@ import {
   validateInvitationCode,
 } from './authV1Api'
 
+const IS_DEV = Boolean(import.meta.env?.DEV)
+
 const ROLE_TABS = [
   {
     id: 'organisation',
@@ -594,11 +596,17 @@ export default function AuthExperience({ onAuthenticated, initialTab = 'organisa
                         <input
                           type="email"
                           required
+                          list={IS_DEV && orgMode === 'login' ? 'dev-org-emails' : undefined}
                           value={email}
                           onChange={(e) => setEmail(e.target.value)}
-                          placeholder="owner@royalbandhan.in"
+                          placeholder={orgMode === 'login' ? 'org@shunya.test' : 'owner@royalbandhan.in'}
                           className="mt-1 w-full rounded-xl border border-[#dfbda7] bg-white px-3 py-2 text-xs"
                         />
+                        {IS_DEV && orgMode === 'login' && (
+                          <datalist id="dev-org-emails">
+                            <option value="org@shunya.test">Royal Bandhan Events (Test Org · pw: 12345)</option>
+                          </datalist>
+                        )}
                       </label>
                       <label className="block text-xs">
                         <span className="font-semibold text-[#5a2b20]">Password</span>
@@ -607,11 +615,30 @@ export default function AuthExperience({ onAuthenticated, initialTab = 'organisa
                           required
                           value={password}
                           onChange={(e) => setPassword(e.target.value)}
-                          placeholder="Min 8 chars, upper, lower & digit"
+                          placeholder={orgMode === 'login' ? '12345' : 'Min 8 chars, upper, lower & digit'}
                           className="mt-1 w-full rounded-xl border border-[#dfbda7] bg-white px-3 py-2 text-xs"
                         />
                       </label>
                     </div>
+
+                    {IS_DEV && orgMode === 'login' && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#e6cab6] bg-[#fffaf4] px-3 py-2 text-[11px] text-[#7c5647]">
+                        <span>
+                          Test ID: <code className="font-mono font-bold text-[#7a1837]">org@shunya.test</code> · Password:{' '}
+                          <code className="font-mono font-bold text-[#7a1837]">12345</code>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEmail('org@shunya.test')
+                            setPassword('12345')
+                          }}
+                          className="font-bold text-[#9f1d45] hover:underline cursor-pointer"
+                        >
+                          Use Test ID
+                        </button>
+                      </div>
+                    )}
 
                     {orgMode === 'register' && (
                       <p className="text-[11px] text-[#7c5647]">
@@ -657,11 +684,17 @@ export default function AuthExperience({ onAuthenticated, initialTab = 'organisa
                       <span className="font-semibold text-[#5a2b20]">Employee ID</span>
                       <input
                         required
+                        list={IS_DEV ? 'dev-emp-ids' : undefined}
                         value={employeeCode}
                         onChange={(e) => setEmployeeCode(e.target.value.toUpperCase())}
                         placeholder="RBE-0001"
                         className="mt-1 w-full rounded-xl border border-[#dfbda7] bg-white px-3 py-2 text-xs font-mono uppercase"
                       />
+                      {IS_DEV && (
+                        <datalist id="dev-emp-ids">
+                          <option value="RBE-0001">Aarav Sharma (Test Employee · pw: 12345)</option>
+                        </datalist>
+                      )}
                     </label>
                     <label className="block text-xs">
                       <span className="font-semibold text-[#5a2b20]">Password</span>
@@ -670,11 +703,29 @@ export default function AuthExperience({ onAuthenticated, initialTab = 'organisa
                         required
                         value={employeePassword}
                         onChange={(e) => setEmployeePassword(e.target.value)}
-                        placeholder="Enter employee password"
+                        placeholder="12345"
                         className="mt-1 w-full rounded-xl border border-[#dfbda7] bg-white px-3 py-2 text-xs"
                       />
                     </label>
                   </div>
+                  {IS_DEV && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#e6cab6] bg-[#fffaf4] px-3 py-2 text-[11px] text-[#7c5647]">
+                      <span>
+                        Test Employee ID: <code className="font-mono font-bold text-[#7a1837]">RBE-0001</code> · Password:{' '}
+                        <code className="font-mono font-bold text-[#7a1837]">12345</code>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEmployeeCode('RBE-0001')
+                          setEmployeePassword('12345')
+                        }}
+                        className="font-bold text-[#0f766e] hover:underline cursor-pointer"
+                      >
+                        Use Test ID
+                      </button>
+                    </div>
+                  )}
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <button
                       type="submit"
@@ -740,11 +791,31 @@ export default function AuthExperience({ onAuthenticated, initialTab = 'organisa
                               : 'Individual Guest Wedding Access Code'}
                           </span>
                           <input
+                            list={
+                              IS_DEV
+                                ? activeTab === 'couple'
+                                  ? 'dev-couple-codes'
+                                  : 'dev-guest-codes'
+                                : undefined
+                            }
                             value={accessCode}
                             onChange={(e) => setAccessCode(e.target.value.toUpperCase())}
-                            placeholder="e.g. RBEBR-ABCD-1234"
+                            placeholder={
+                              activeTab === 'couple' ? 'RBEBR-TEST-0001' : 'RBEGU-TEST-0001'
+                            }
                             className="mt-1 w-full rounded-xl border border-[#dfbda7] bg-white px-3 py-2 text-xs font-mono uppercase"
                           />
+                          {IS_DEV && activeTab === 'couple' && (
+                            <datalist id="dev-couple-codes">
+                              <option value="RBEBR-TEST-0001">Diya Kapoor (Bride · +919800004444)</option>
+                              <option value="RBEGR-TEST-0001">Kabir Malhotra (Groom · +919800005555)</option>
+                            </datalist>
+                          )}
+                          {IS_DEV && activeTab === 'guest' && (
+                            <datalist id="dev-guest-codes">
+                              <option value="RBEGU-TEST-0001">Rajesh Uncle (Guest · +919800003333)</option>
+                            </datalist>
+                          )}
                         </label>
                         <button
                           type="button"
@@ -787,11 +858,54 @@ export default function AuthExperience({ onAuthenticated, initialTab = 'organisa
                         <div className="mt-1 flex gap-2">
                           <input
                             required
+                            list={
+                              IS_DEV
+                                ? activeTab === 'couple'
+                                  ? 'dev-couple-contacts'
+                                  : 'dev-guest-contacts'
+                                : undefined
+                            }
                             value={destination}
                             onChange={(e) => setDestination(e.target.value)}
-                            placeholder={channel === 'sms' ? '+919800001111' : 'guest@example.com'}
+                            placeholder={
+                              channel === 'sms'
+                                ? activeTab === 'couple'
+                                  ? '+919800001111'
+                                  : '+919800003333'
+                                : activeTab === 'couple'
+                                  ? 'bride@shunya.test'
+                                  : 'guest@shunya.test'
+                            }
                             className="flex-1 rounded-xl border border-[#dfbda7] bg-white px-3 py-2 text-xs"
                           />
+                          {IS_DEV && activeTab === 'couple' && (
+                            <datalist id="dev-couple-contacts">
+                              {channel === 'sms' ? (
+                                <>
+                                  <option value="+919800001111">Ananya (Returning Bride)</option>
+                                  <option value="+919800002222">Vikram (Returning Groom)</option>
+                                  <option value="+919800004444">Diya (Invite RBEBR-TEST-0001)</option>
+                                  <option value="+919800005555">Kabir (Invite RBEGR-TEST-0001)</option>
+                                </>
+                              ) : (
+                                <>
+                                  <option value="bride@shunya.test">Ananya (Returning Bride)</option>
+                                  <option value="groom@shunya.test">Vikram (Returning Groom)</option>
+                                  <option value="diya@shunya.test">Diya (Invite RBEBR-TEST-0001)</option>
+                                  <option value="kabir@shunya.test">Kabir (Invite RBEGR-TEST-0001)</option>
+                                </>
+                              )}
+                            </datalist>
+                          )}
+                          {IS_DEV && activeTab === 'guest' && (
+                            <datalist id="dev-guest-contacts">
+                              {channel === 'sms' ? (
+                                <option value="+919800003333">Rajesh Uncle (Guest · Invite RBEGU-TEST-0001)</option>
+                              ) : (
+                                <option value="guest@shunya.test">Rajesh Uncle (Guest · Invite RBEGU-TEST-0001)</option>
+                              )}
+                            </datalist>
+                          )}
                           <button
                             type="button"
                             disabled={
@@ -846,6 +960,72 @@ export default function AuthExperience({ onAuthenticated, initialTab = 'organisa
                         </button>
                       </div>
                     )}
+                    {IS_DEV && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#e6cab6] bg-[#fffaf4] px-3 py-2 text-[11px] text-[#7c5647]">
+                        {activeTab === 'couple' ? (
+                          <>
+                            <span>
+                              {otpFlowMode === 'returning' ? (
+                                <>
+                                  Test Bride: <code className="font-mono font-bold text-[#7a1837]">+919800001111</code> · Groom:{' '}
+                                  <code className="font-mono font-bold text-[#7a1837]">+919800002222</code> (OTP prints in backend console)
+                                </>
+                              ) : (
+                                <>
+                                  Test Invite: <code className="font-mono font-bold text-[#7a1837]">RBEBR-TEST-0001</code> · Phone:{' '}
+                                  <code className="font-mono font-bold text-[#7a1837]">+919800004444</code>
+                                </>
+                              )}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setChannel('sms')
+                                if (otpFlowMode === 'returning') {
+                                  setDestination('+919800001111')
+                                } else {
+                                  setAccessCode('RBEBR-TEST-0001')
+                                  setDestination('+919800004444')
+                                }
+                              }}
+                              className="font-bold text-[#9f1d45] hover:underline cursor-pointer"
+                            >
+                              Use Test ID
+                            </button>
+                          </>
+                        ) : (
+                          <>
+                            <span>
+                              {otpFlowMode === 'returning' ? (
+                                <>
+                                  Test Guest: <code className="font-mono font-bold text-[#7a1837]">+919800003333</code> (OTP prints in backend console)
+                                </>
+                              ) : (
+                                <>
+                                  Test Code: <code className="font-mono font-bold text-[#7a1837]">RBEGU-TEST-0001</code> · Phone:{' '}
+                                  <code className="font-mono font-bold text-[#7a1837]">+919800003333</code>
+                                </>
+                              )}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setChannel('sms')
+                                if (otpFlowMode === 'returning') {
+                                  setDestination('+919800003333')
+                                } else {
+                                  setAccessCode('RBEGU-TEST-0001')
+                                  setDestination('+919800003333')
+                                }
+                              }}
+                              className="font-bold text-[#9f1d45] hover:underline cursor-pointer"
+                            >
+                              Use Test ID
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    )}
                   </form>
                 </div>
               )}
@@ -863,11 +1043,17 @@ export default function AuthExperience({ onAuthenticated, initialTab = 'organisa
                       <input
                         type="email"
                         required
+                        list={IS_DEV ? 'dev-admin-emails' : undefined}
                         value={email}
                         onChange={(e) => setEmail(e.target.value)}
-                        placeholder="admin@shunya.in"
+                        placeholder="admin@shunya.test"
                         className="mt-1 w-full rounded-xl border border-[#dfbda7] bg-white px-3 py-2 text-xs"
                       />
+                      {IS_DEV && (
+                        <datalist id="dev-admin-emails">
+                          <option value="admin@shunya.test">Shunya Test Admin (pw: 12345)</option>
+                        </datalist>
+                      )}
                     </label>
                     <label className="block text-xs">
                       <span className="font-semibold text-[#5a2b20]">Password</span>
@@ -876,11 +1062,29 @@ export default function AuthExperience({ onAuthenticated, initialTab = 'organisa
                         required
                         value={password}
                         onChange={(e) => setPassword(e.target.value)}
-                        placeholder="Enter admin password"
+                        placeholder="12345"
                         className="mt-1 w-full rounded-xl border border-[#dfbda7] bg-white px-3 py-2 text-xs"
                       />
                     </label>
                   </div>
+                  {IS_DEV && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#e6cab6] bg-[#fffaf4] px-3 py-2 text-[11px] text-[#7c5647]">
+                      <span>
+                        Test Admin ID: <code className="font-mono font-bold text-[#7a1837]">admin@shunya.test</code> · Password:{' '}
+                        <code className="font-mono font-bold text-[#7a1837]">12345</code>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEmail('admin@shunya.test')
+                          setPassword('12345')
+                        }}
+                        className="font-bold text-[#1f2a68] hover:underline cursor-pointer"
+                      >
+                        Use Test ID
+                      </button>
+                    </div>
+                  )}
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <button
                       type="submit"

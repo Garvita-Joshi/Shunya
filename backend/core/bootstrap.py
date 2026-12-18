@@ -7,6 +7,7 @@ from backend.core.database import Base, get_engine, get_session_factory
 import backend.models  # noqa: F401
 from backend.models import seed_roles_and_permissions
 from backend.services.auth_service import provision_initial_admin
+from backend.services.dev_seed import seed_dev_test_accounts
 
 
 def bootstrap_saas_auth(settings: Settings | None = None) -> None:
@@ -21,3 +22,5 @@ def bootstrap_saas_auth(settings: Settings | None = None) -> None:
         seed_roles_and_permissions(db)
         db.commit()
         provision_initial_admin(db, settings=cfg)
+        if cfg.app_env == "development":
+            seed_dev_test_accounts(db, settings=cfg)

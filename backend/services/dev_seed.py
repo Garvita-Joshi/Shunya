@@ -554,7 +554,7 @@ def seed_dev_test_accounts(db: Session, settings: Settings | None = None) -> Non
             )
         )
 
-    if not w1.assignments_json:
+    if not w1.assignments_json or w1.assignments_json.strip() in ("{}", "null", ""):
         seed_tables = [
             {
                 "id": 1,

@@ -1280,7 +1280,7 @@ def guest_wedding_experience(
 
     raw_tables = [t for t in (problem_data.get("tables") or []) if isinstance(t, dict)]
     table_names = {
-        str(t.get("id")): t.get("name", f"Table {t.get('id')}")
+        str(t.get("id")): (t.get("name") or f"Table {t.get('id')}")
         for t in raw_tables
     }
 
@@ -1345,7 +1345,7 @@ def guest_wedding_experience(
         venue_tables.append(
             {
                 "id": tid,
-                "name": tbl.get("name", f"Table {tid}"),
+                "name": tbl.get("name") or f"Table {tid}",
                 "capacity": int(tbl.get("capacity", 8)),
                 "accessible": bool(tbl.get("accessible", False)),
                 "near_heater": bool(tbl.get("near_heater", False)),

@@ -106,28 +106,21 @@ export default function ConstraintConfigurator({
 
   return (
     <section className="jaipur-card overflow-hidden p-4 sm:p-5">
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-stretch">
-        <div className="hidden shrink-0 lg:block lg:w-36 xl:w-40">
-          <div className="h-full overflow-hidden rounded-xl border border-[#8e2948]/25 bg-[#122645] shadow-md">
-            <img
-              src="/jaipur/11-tabla-lotus.jpg"
-              alt="Shahi Rules — Constraint Configuration"
-              className="h-full max-h-[250px] w-full object-cover object-center"
-            />
-          </div>
+      <div className="flex flex-col gap-4 lg:flex-row lg:items-center">
+        <div className="hidden shrink-0 lg:flex lg:items-center lg:justify-center lg:w-36 xl:w-40">
+          <img
+            src="/jaipur/queen-card.png"
+            alt="Queen of Hearts — Shahi Rules"
+            className="h-auto max-h-[215px] w-full object-contain drop-shadow-[0_10px_18px_rgba(75,16,36,0.22)]"
+          />
         </div>
 
         <div className="min-w-0 flex-1 space-y-3">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <h2 className="font-display text-base font-bold tracking-tight text-[#431523]">
-                  Constraint Rules &amp; Objective Engine
-                </h2>
-                <span className="inline-flex items-center gap-1 rounded-full border border-[#c8922d]/30 bg-[#fbf4e4] px-2.5 py-0.5 text-[11px] font-semibold text-[#6e1f3a]">
-                  Shared by Greedy &amp; CP-SAT
-                </span>
-              </div>
+              <h2 className="font-display text-base font-bold tracking-tight text-[#431523]">
+                Constraint Rules &amp; Objective Engine
+              </h2>
               <p className="mt-0.5 text-xs text-[#6e525b]">
                 Typed mandatory hard rules (never silently relaxed) across the unified optimisation engine.
               </p>
@@ -136,22 +129,6 @@ export default function ConstraintConfigurator({
             <div className="flex flex-wrap items-center gap-2">
               <div className="rounded-full border border-[#d64e7a]/25 bg-[#fff8fa] px-3 py-1 font-mono text-[11px] font-semibold text-[#6e1f3a]">
                 {summary.guestCount} guests &middot; {summary.tableCount} tables &middot; {summary.allocatableSeats} open seats
-              </div>
-
-              <div className="flex items-center gap-1.5 rounded-full border border-[#8e2948]/20 bg-[#fffaf6] px-2.5 py-1">
-                <Sliders className="h-3.5 w-3.5 text-[#8e2948]" />
-                <label className="text-[11px] font-semibold text-[#5b3b44]">Mode:</label>
-                <select
-                  value={mode}
-                  onChange={(e) => onChangeMode && onChangeMode(e.target.value)}
-                  className="bg-transparent text-[11px] font-bold text-[#431523] focus:outline-none"
-                >
-                  {OPTIMISATION_MODES.map((m) => (
-                    <option key={m.value} value={m.value}>
-                      {m.label}
-                    </option>
-                  ))}
-                </select>
               </div>
             </div>
           </div>

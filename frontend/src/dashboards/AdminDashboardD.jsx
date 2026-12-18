@@ -28,7 +28,7 @@ import {
   SubTabBar,
 } from './DashboardUI'
 
-export default function AdminDashboardD({ onOpenSolver, supportPanel }) {
+export default function AdminDashboardD({ onOpenSolver }) {
   const [data, setData] = useState(null)
   const [tab, setTab] = useState('organisations')
   const [loading, setLoading] = useState(true)
@@ -179,7 +179,6 @@ export default function AdminDashboardD({ onOpenSolver, supportPanel }) {
     { id: 'weddings', label: 'All Weddings', icon: Calendar },
     { id: 'users', label: 'Users & Staff', icon: Users },
     { id: 'analytics', label: 'Analytics & Activity', icon: BarChart3 },
-    { id: 'support', label: 'Support Monitor', icon: LifeBuoy, badge: m.open_tickets || 0 },
     { id: 'settings', label: 'Platform Settings', icon: Settings },
   ]
 
@@ -573,17 +572,6 @@ export default function AdminDashboardD({ onOpenSolver, supportPanel }) {
                 </div>
               ))}
             </div>
-            <div className="space-y-2 text-xs pt-2 border-t border-[#f0dfd3]">
-              <p className="font-bold text-[#5a2b20]">Support Tickets</p>
-              <div className="grid grid-cols-3 gap-2">
-                {Object.entries(data?.analytics?.tickets_by_status || {}).map(([k, v]) => (
-                  <div key={k} className="rounded-xl bg-[#fffaf4] border border-[#e6cab6] p-3 text-center">
-                    <p className="text-[10px] uppercase font-bold text-[#7c5647]">{k.replace('_', ' ')}</p>
-                    <p className="font-royal text-xl font-bold text-[#7a1837]">{v}</p>
-                  </div>
-                ))}
-              </div>
-            </div>
           </section>
 
           <section className="jaipur-card rounded-2xl p-5 space-y-3">
@@ -608,9 +596,6 @@ export default function AdminDashboardD({ onOpenSolver, supportPanel }) {
           </section>
         </div>
       )}
-
-      {/* TAB 5: SUPPORT MONITOR */}
-      {tab === 'support' && (supportPanel || <EmptyState title="Support monitor ready" />)}
 
       {/* TAB 6: PLATFORM SETTINGS */}
       {tab === 'settings' && (

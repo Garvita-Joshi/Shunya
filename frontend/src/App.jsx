@@ -63,7 +63,6 @@ import CoupleDashboardD from './dashboards/CoupleDashboardD'
 import EmployeeDashboardD from './dashboards/EmployeeDashboardD'
 import GuestDashboardD from './dashboards/GuestDashboardD'
 import OrganisationDashboardD from './dashboards/OrganisationDashboardD'
-import SupportTicketsPanel from './dashboards/SupportTicketsPanel'
 import {
   fetchCurrentUser,
   fetchNotifications,
@@ -966,7 +965,6 @@ export default function App() {
           <ProtectedRoute allowedRoles={['admin']} onUnauthorized={() => navigatePublic('auth', 'admin')}>
             <AdminDashboardD
               onOpenSolver={() => setPhaseTab('event')}
-              supportPanel={<SupportTicketsPanel onActivity={refreshNotifications} />}
             />
           </ProtectedRoute>
         ) : phaseTab === 'org' || phaseTab === 'org_calendar' ? (
@@ -975,7 +973,7 @@ export default function App() {
               key={phaseTab}
               initialTab={phaseTab === 'org_calendar' ? 'calendar' : 'weddings'}
               onOpenWeddingInStudio={handleOpenWeddingInStudio}
-              supportPanel={<SupportTicketsPanel onActivity={refreshNotifications} />}
+              onAnnouncementPublished={refreshNotifications}
             />
           </ProtectedRoute>
         ) : phaseTab === 'employee' ? (
@@ -983,21 +981,18 @@ export default function App() {
             <EmployeeDashboardD
               onOpenWeddingInStudio={handleOpenWeddingInStudio}
               onUserUpdated={(updated) => setAuthUserState(updated)}
-              supportPanel={<SupportTicketsPanel onActivity={refreshNotifications} />}
             />
           </ProtectedRoute>
         ) : phaseTab === 'couple' || phaseTab === 'couple_seating' ? (
           <ProtectedRoute allowedRoles={['bride', 'groom', 'couple', 'admin']} onUnauthorized={() => navigatePublic('auth', 'couple')}>
             <CoupleDashboardD
               user={authUser}
-              supportPanel={<SupportTicketsPanel onActivity={refreshNotifications} />}
             />
           </ProtectedRoute>
         ) : phaseTab === 'guest' ? (
           <ProtectedRoute allowedRoles={['guest', 'admin']} onUnauthorized={() => navigatePublic('auth', 'guest')}>
             <GuestDashboardD
               user={authUser}
-              supportPanel={<SupportTicketsPanel onActivity={refreshNotifications} />}
             />
           </ProtectedRoute>
         ) : phaseTab === 'live' ? (

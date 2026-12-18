@@ -26,7 +26,7 @@ import {
   SubTabBar,
 } from './DashboardUI'
 
-export default function GuestDashboardD({ user, supportPanel }) {
+export default function GuestDashboardD({ user }) {
   const [tab, setTab] = useState('invitation')
   const [memberships, setMemberships] = useState([])
   const [selectedWeddingId, setSelectedWeddingId] = useState(null)
@@ -112,7 +112,6 @@ export default function GuestDashboardD({ user, supportPanel }) {
     { id: 'invitation', label: 'Invitation & Seating', icon: Sparkles },
     { id: 'schedule', label: 'Ceremonies & Venues', icon: Calendar },
     { id: 'announcements', label: 'Announcements', icon: Megaphone, badge: (experience?.announcements || []).length },
-    { id: 'support', label: 'My Support Tickets', icon: LifeBuoy },
   ]
 
   return (
@@ -175,6 +174,24 @@ export default function GuestDashboardD({ user, supportPanel }) {
       ) : (
         <>
           <SubTabBar tabs={tabs} active={tab} onChange={setTab} />
+
+          {(experience?.announcements || []).length > 0 && tab !== 'announcements' && (
+            <div className="jaipur-card rounded-2xl px-4 py-3 border border-[#e5a3ba] bg-[#fdf4f8] flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex items-center gap-2 min-w-0">
+                <Megaphone className="h-4 w-4 text-[#9f1d45] shrink-0" />
+                <span className="font-bold text-[#7a1837] shrink-0">Latest Announcement:</span>
+                <span className="font-semibold text-[#3b1521] truncate">{experience.announcements[0].title}</span>
+                <span className="hidden sm:inline text-[#6e525b] truncate">— {experience.announcements[0].body}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setTab('announcements')}
+                className="text-[11px] font-bold text-[#9f1d45] hover:underline shrink-0 cursor-pointer"
+              >
+                View all ({experience.announcements.length})
+              </button>
+            </div>
+          )}
 
           {/* TAB 1: INVITATION, RSVP & PRIVACY-SAFE FAMILY SEATING */}
           {tab === 'invitation' && w && (
@@ -364,9 +381,6 @@ export default function GuestDashboardD({ user, supportPanel }) {
               )}
             </section>
           )}
-
-          {/* TAB 4: SUPPORT TICKETS */}
-          {tab === 'support' && (supportPanel || <EmptyState title="Support tickets ready" />)}
         </>
       )}
     </div>

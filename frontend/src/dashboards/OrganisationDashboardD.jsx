@@ -48,7 +48,11 @@ import {
 } from './DashboardUI'
 import WeddingOperationsPanel from './WeddingOperationsPanel'
 
-export default function OrganisationDashboardD({ initialTab = 'weddings', onOpenWeddingInStudio, supportPanel }) {
+export default function OrganisationDashboardD({
+  initialTab = 'weddings',
+  onOpenWeddingInStudio,
+  onAnnouncementPublished,
+}) {
   const [tab, setTab] = useState(initialTab)
   const [statusInfo, setStatusInfo] = useState(null)
   const [dash, setDash] = useState(null)
@@ -162,7 +166,6 @@ export default function OrganisationDashboardD({ initialTab = 'weddings', onOpen
     { id: 'employees', label: 'Employees & Workload', icon: UserCheck },
     { id: 'guests_seating', label: 'Guests, Invites & Seating', icon: Users },
     { id: 'announcements', label: 'Announcements', icon: Megaphone },
-    { id: 'support', label: 'Support Tickets', icon: LifeBuoy },
   ]
 
   const executeConfirm = async () => {
@@ -1018,9 +1021,10 @@ export default function OrganisationDashboardD({ initialTab = 'weddings', onOpen
                 setError(null)
                 try {
                   await postWeddingAnnouncementV1(selectedWeddingId, annForm)
-                  setMessage('Announcement published and notifications dispatched.')
+                  setMessage('Announcement published and notifications dispatched to all members.')
                   setAnnForm({ title: '', body: '', audience: 'all' })
                   await loadSelectedWedding(selectedWeddingId)
+                  if (onAnnouncementPublished) onAnnouncementPublished()
                 } catch (err) {
                   setError(err.message)
                 }
@@ -1031,9 +1035,9 @@ export default function OrganisationDashboardD({ initialTab = 'weddings', onOpen
               <textarea required rows={3} placeholder="Message for couple, guests, or staff..." value={annForm.body} onChange={(e) => setAnnForm({ ...annForm, body: e.target.value })} className="w-full rounded-xl border border-[#dfbda7] bg-white px-3 py-2" />
               <div className="flex gap-2">
                 <select value={annForm.audience} onChange={(e) => setAnnForm({ ...annForm, audience: e.target.value })} className="rounded-xl border border-[#dfbda7] bg-white px-3 py-2">
-                  <option value="all">All Stakeholders</option>
+                  <option value="all">All Members (Bride, Groom, Relatives &amp; Staff)</option>
                   <option value="couple">Bride &amp; Groom Only</option>
-                  <option value="guests">Guests Only</option>
+                  <option value="guests">Relatives / Guests Only</option>
                   <option value="staff">Staff Only</option>
                 </select>
                 <button type="submit" className="flex-1 rounded-xl bg-gradient-to-r from-[#9f1d45] to-[#c23b5a] py-2 font-bold text-white cursor-pointer">
@@ -1062,9 +1066,6 @@ export default function OrganisationDashboardD({ initialTab = 'weddings', onOpen
           </section>
         </div>
       )}
-
-      {/* TAB 7: SUPPORT */}
-      {tab === 'support' && (supportPanel || <EmptyState title="Support tickets ready" />)}
 
       <ConfirmModal
         open={Boolean(confirmState)}

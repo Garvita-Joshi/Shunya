@@ -30,7 +30,7 @@ import {
 } from './DashboardUI'
 import WeddingOperationsPanel from './WeddingOperationsPanel'
 
-export default function CoupleDashboardD({ user, supportPanel }) {
+export default function CoupleDashboardD({ user }) {
   const [tab, setTab] = useState('overview')
   const [weddingId, setWeddingId] = useState(null)
   const [ws, setWs] = useState(null)
@@ -86,8 +86,7 @@ export default function CoupleDashboardD({ user, supportPanel }) {
     { id: 'guests', label: 'Guests & Invitations', icon: Users },
     { id: 'wedding_ops', label: 'Budget, Vendors, CSV & Progress', icon: Sparkles },
     { id: 'seating', label: 'Seating & Preferences', icon: Sparkles },
-    { id: 'announcements', label: 'Announcements', icon: Megaphone },
-    { id: 'support', label: 'Support Requests', icon: LifeBuoy },
+    { id: 'announcements', label: 'Announcements', icon: Megaphone, badge: (ws?.announcements || []).length },
   ]
 
   return (
@@ -153,6 +152,24 @@ export default function CoupleDashboardD({ user, supportPanel }) {
           </div>
 
           <SubTabBar tabs={tabs} active={tab} onChange={setTab} />
+
+          {(ws?.announcements || []).length > 0 && tab !== 'announcements' && (
+            <div className="jaipur-card rounded-2xl px-4 py-3 border border-[#e5a3ba] bg-[#fdf4f8] flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex items-center gap-2 min-w-0">
+                <Megaphone className="h-4 w-4 text-[#9f1d45] shrink-0" />
+                <span className="font-bold text-[#7a1837] shrink-0">Latest Announcement:</span>
+                <span className="font-semibold text-[#3b1521] truncate">{ws.announcements[0].title}</span>
+                <span className="hidden sm:inline text-[#6e525b] truncate">— {ws.announcements[0].body}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setTab('announcements')}
+                className="text-[11px] font-bold text-[#9f1d45] hover:underline shrink-0 cursor-pointer"
+              >
+                View all ({ws.announcements.length})
+              </button>
+            </div>
+          )}
 
           {/* TAB 1: OVERVIEW & SCHEDULE */}
           {tab === 'overview' && (
@@ -466,9 +483,6 @@ export default function CoupleDashboardD({ user, supportPanel }) {
               )}
             </section>
           )}
-
-          {/* TAB 5: SUPPORT */}
-          {tab === 'support' && (supportPanel || <EmptyState title="Support ready" />)}
         </>
       )}
 

@@ -995,6 +995,34 @@ def employee_dashboard(
         if a.wedding is not None:
             weddings_map[a.wedding.id] = a.wedding
 
+    # Also surface announcements for weddings where the employee has an assigned task
+    task_wedding_ids = set(
+        db.scalars(
+            select(WeddingTask.wedding_id).where(
+                WeddingTask.assigned_to_user_id == ctx.user.id,
+                WeddingTask.organisation_id == ctx.organisation.id,
+            )
+        ).all()
+    )
+    ann_weddings_map = dict(weddings_map)
+    missing_wids = task_wedding_ids - set(ann_weddings_map.keys())
+    if missing_wids:
+        for extra_w in db.scalars(select(Wedding).where(Wedding.id.in_(missing_wids))).all():
+            ann_weddings_map[extra_w.id] = extra_w
+
+    announcements = (
+        db.scalars(
+            select(WeddingAnnouncement)
+            .where(
+                WeddingAnnouncement.wedding_id.in_(ann_weddings_map.keys()),
+                WeddingAnnouncement.audience.in_(("all", "staff")),
+            )
+            .order_by(WeddingAnnouncement.created_at.desc())
+        ).all()
+        if ann_weddings_map
+        else []
+    )
+
     return {
         "employee": {
             "employee_code": ctx.employee_profile.employee_code,
@@ -1005,6 +1033,20 @@ def employee_dashboard(
         },
         "weddings_handled_count": len(weddings_map),
         "assigned_weddings": [_serialize_wedding(w) for w in weddings_map.values()],
+        "announcements": [
+            {
+                "id": ann.id,
+                "wedding_id": ann.wedding_id,
+                "wedding_title": ann_weddings_map[ann.wedding_id].title if ann.wedding_id in ann_weddings_map else "",
+                "title": ann.title,
+                "body": ann.body,
+                "audience": ann.audience,
+                "author_name": ann.author_name,
+                "author_role": ann.author_role,
+                "created_at": ann.created_at.isoformat() if ann.created_at else None,
+            }
+            for ann in announcements
+        ],
         "assignments": [
             {
                 "id": a.id,
@@ -1031,6 +1073,14 @@ def employee_get_assigned_wedding(
     functions = db.scalars(
         select(WeddingFunction).where(WeddingFunction.wedding_id == wedding.id)
     ).all()
+    announcements = db.scalars(
+        select(WeddingAnnouncement)
+        .where(
+            WeddingAnnouncement.wedding_id == wedding.id,
+            WeddingAnnouncement.audience.in_(("all", "staff")),
+        )
+        .order_by(WeddingAnnouncement.created_at.desc())
+    ).all()
     return {
         "wedding": _serialize_wedding(wedding),
         "functions": [
@@ -1044,6 +1094,20 @@ def employee_get_assigned_wedding(
                 "status": f.status,
             }
             for f in functions
+        ],
+        "announcements": [
+            {
+                "id": ann.id,
+                "wedding_id": ann.wedding_id,
+                "wedding_title": wedding.title,
+                "title": ann.title,
+                "body": ann.body,
+                "audience": ann.audience,
+                "author_name": ann.author_name,
+                "author_role": ann.author_role,
+                "created_at": ann.created_at.isoformat() if ann.created_at else None,
+            }
+            for ann in announcements
         ],
     }
 

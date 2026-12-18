@@ -13,6 +13,7 @@ from backend.models import (
     OrganisationMembership,
     Wedding,
     WeddingMembership,
+    WeddingTask,
 )
 
 
@@ -102,12 +103,19 @@ def notify_wedding_audience(
             )
         ).all()
         recipients.update(assigned_emp_ids)
+        task_emp_ids = db.scalars(
+            select(WeddingTask.assigned_to_user_id).where(
+                WeddingTask.wedding_id == wedding.id,
+                WeddingTask.assigned_to_user_id.is_not(None),
+            )
+        ).all()
+        recipients.update(uid for uid in task_emp_ids if uid is not None)
 
     if audience in {"all", "couple"}:
         couple_ids = db.scalars(
             select(WeddingMembership.user_id).where(
                 WeddingMembership.wedding_id == wedding.id,
-                WeddingMembership.member_role.in_(("bride", "groom")),
+                WeddingMembership.member_role.in_(("bride", "groom", "couple")),
                 WeddingMembership.is_active.is_(True),
             )
         ).all()
@@ -117,7 +125,7 @@ def notify_wedding_audience(
         guest_ids = db.scalars(
             select(WeddingMembership.user_id).where(
                 WeddingMembership.wedding_id == wedding.id,
-                WeddingMembership.member_role == "guest",
+                WeddingMembership.member_role.in_(("guest", "relative", "family")),
                 WeddingMembership.is_active.is_(True),
             )
         ).all()

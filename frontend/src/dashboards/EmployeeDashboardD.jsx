@@ -7,7 +7,7 @@ import {
   Cpu,
   History,
   KeyRound,
-  LifeBuoy,
+  Megaphone,
   RefreshCw,
   UserCheck,
 } from 'lucide-react'
@@ -29,7 +29,7 @@ import {
 } from './DashboardUI'
 import WeddingOperationsPanel from './WeddingOperationsPanel'
 
-export default function EmployeeDashboardD({ onOpenWeddingInStudio, onUserUpdated, supportPanel }) {
+export default function EmployeeDashboardD({ onOpenWeddingInStudio, onUserUpdated }) {
   const [tab, setTab] = useState('weddings')
   const [dash, setDash] = useState(null)
   const [tasksData, setTasksData] = useState({ tasks: [], summary: {} })
@@ -104,12 +104,16 @@ export default function EmployeeDashboardD({ onOpenWeddingInStudio, onUserUpdate
   const emp = dash?.employee || {}
   const activeTasks = (tasksData.tasks || []).filter((t) => !['completed', 'cancelled'].includes(t.status))
   const completedTasks = (tasksData.tasks || []).filter((t) => t.status === 'completed')
+  const employeeAnnouncements =
+    weddingSchedule?.announcements?.length > 0
+      ? weddingSchedule.announcements
+      : dash?.announcements || []
 
   const tabs = [
     { id: 'weddings', label: 'Assigned Weddings & Schedule', icon: Calendar },
     { id: 'ops', label: 'Operations & Progress', icon: Briefcase },
     { id: 'tasks', label: 'My Tasks', icon: CheckSquare, badge: activeTasks.length },
-    { id: 'support', label: 'Assigned Tickets', icon: LifeBuoy },
+    { id: 'announcements', label: 'Announcements', icon: Megaphone, badge: employeeAnnouncements.length },
     { id: 'history', label: 'Work History', icon: History },
   ]
 
@@ -205,6 +209,24 @@ export default function EmployeeDashboardD({ onOpenWeddingInStudio, onUserUpdate
       </div>
 
       <SubTabBar tabs={tabs} active={tab} onChange={setTab} />
+
+      {employeeAnnouncements.length > 0 && tab !== 'announcements' && (
+        <div className="jaipur-card rounded-2xl px-4 py-3 border border-[#e5a3ba] bg-[#fdf4f8] flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="flex items-center gap-2 min-w-0">
+            <Megaphone className="h-4 w-4 text-[#9f1d45] shrink-0" />
+            <span className="font-bold text-[#7a1837] shrink-0">Latest Announcement:</span>
+            <span className="font-semibold text-[#3b1521] truncate">{employeeAnnouncements[0].title}</span>
+            <span className="hidden sm:inline text-[#6e525b] truncate">— {employeeAnnouncements[0].body}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setTab('announcements')}
+            className="text-[11px] font-bold text-[#9f1d45] hover:underline shrink-0 cursor-pointer"
+          >
+            View all ({employeeAnnouncements.length})
+          </button>
+        </div>
+      )}
 
       {/* TAB 1: ASSIGNED WEDDINGS & SCHEDULE */}
       {tab === 'weddings' && (
@@ -384,8 +406,36 @@ export default function EmployeeDashboardD({ onOpenWeddingInStudio, onUserUpdate
         )
       )}
 
-      {/* TAB 3: ASSIGNED SUPPORT TICKETS */}
-      {tab === 'support' && (supportPanel || <EmptyState title="Assigned support tickets ready" />)}
+      {/* TAB 3: WEDDING ANNOUNCEMENTS */}
+      {tab === 'announcements' && (
+        <section className="jaipur-card rounded-2xl p-5 space-y-2.5">
+          <h3 className="font-royal text-lg font-bold text-[#7a1837]">Wedding Announcements</h3>
+          {employeeAnnouncements.length === 0 ? (
+            <EmptyState
+              title="No announcements yet"
+              description="Broadcasts from the wedding organiser for all members or staff will appear here automatically."
+            />
+          ) : (
+            employeeAnnouncements.map((a) => (
+              <div key={a.id} className="rounded-xl border border-[#e6cab6] bg-white p-4 text-xs space-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold text-sm text-[#3b1521]">{a.title}</span>
+                  <div className="flex items-center gap-1.5">
+                    {a.wedding_title && (
+                      <span className="rounded-full bg-[#fff6ed] border border-[#e6cbb8] px-2 py-0.5 text-[10px] font-semibold text-[#7c5647]">
+                        {a.wedding_title}
+                      </span>
+                    )}
+                    <StatusPill value={a.audience} />
+                  </div>
+                </div>
+                <p className="text-[#5a2b20]">{a.body}</p>
+                <p className="text-[10px] text-[#7c5647]">Posted by {a.author_name}</p>
+              </div>
+            ))
+          )}
+        </section>
+      )}
 
       {/* TAB 4: WORK HISTORY */}
       {tab === 'history' && (

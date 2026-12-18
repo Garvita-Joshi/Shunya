@@ -855,13 +855,12 @@ class ChatbotCommandRequest(BaseModel):
 @app.get("/api/chatbot/status")
 def get_chatbot_status() -> dict[str, Any]:
     """Report whether a server-side Gemini/OpenAI API key is configured for the Auto Copilot."""
-    import os
+    from shaadi_solver.chatbot_interpreter import resolve_server_api_key
 
-    has_gemini = bool(os.environ.get("GEMINI_API_KEY", "").strip())
-    has_openai = bool(os.environ.get("OPENAI_API_KEY", "").strip())
+    key, provider = resolve_server_api_key()
     return {
-        "server_api_key_configured": has_gemini or has_openai,
-        "provider": "gemini" if has_gemini else ("openai" if has_openai else "deterministic_fallback"),
+        "server_api_key_configured": bool(key),
+        "provider": provider,
         "supported_intents": [
             "cancel_guest",
             "update_table_facilities",

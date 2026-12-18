@@ -406,6 +406,35 @@ def parse_command_deterministic(
     }
 
 
+def _read_dotenv_var(var_name: str) -> str:
+    env_path = os.path.join(os.path.dirname(__file__), "..", "..", ".env")
+    if not os.path.exists(env_path):
+        return ""
+    try:
+        with open(env_path, "r", encoding="utf-8") as fh:
+            for line in fh:
+                stripped = line.strip()
+                if not stripped or stripped.startswith("#") or "=" not in stripped:
+                    continue
+                k, v = stripped.split("=", 1)
+                if k.strip() == var_name:
+                    return v.strip().strip('"').strip("'")
+    except OSError:
+        return ""
+    return ""
+
+
+def resolve_server_api_key() -> tuple[str, str]:
+    """Return (api_key, provider_hint) from process env or project .env file."""
+    gemini = os.environ.get("GEMINI_API_KEY", "").strip() or _read_dotenv_var("GEMINI_API_KEY")
+    if gemini:
+        return gemini, "gemini"
+    openai = os.environ.get("OPENAI_API_KEY", "").strip() or _read_dotenv_var("OPENAI_API_KEY")
+    if openai:
+        return openai, "openai"
+    return "", "deterministic_fallback"
+
+
 def interpret_chatbot_command(
     message: str,
     problem: SeatingProblem,
@@ -413,11 +442,11 @@ def interpret_chatbot_command(
     api_key: Optional[str] = None,
 ) -> dict[str, Any]:
     """Use configured Gemini/OpenAI LLM if an API key exists, else deterministic Hinglish/English fallback."""
-    resolved_key = (
-        (api_key or "").strip()
-        or os.environ.get("GEMINI_API_KEY", "").strip()
-        or os.environ.get("OPENAI_API_KEY", "").strip()
-    )
+    explicit_key = (api_key or "").strip()
+    if explicit_key:
+        resolved_key = explicit_key
+    else:
+        resolved_key, _ = resolve_server_api_key()
 
     if not resolved_key:
         parsed = parse_command_deterministic(message, problem)
@@ -440,10 +469,11 @@ def interpret_chatbot_command(
     )
 
     try:
-        if resolved_key.startswith("AIza"):
+        is_google_key = resolved_key.startswith("AIza") or resolved_key.startswith("AQ.")
+        if is_google_key:
             url = (
                 "https://generativelanguage.googleapis.com/v1beta/models/"
-                f"gemini-2.0-flash:generateContent?key={resolved_key}"
+                f"gemini-2.5-flash:generateContent?key={resolved_key}"
             )
             payload = {
                 "contents": [{"role": "user", "parts": [{"text": f"{SYSTEM_PROMPT}\n\n{user_ctx}"}]}],

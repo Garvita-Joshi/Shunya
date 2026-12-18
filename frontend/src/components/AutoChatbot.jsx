@@ -331,7 +331,7 @@ export default function AutoChatbot({
             <div className="border-b border-[#efdccb] bg-[#fdf3eb] px-3.5 py-2.5 text-[11px] space-y-1.5">
               <div className="flex items-center justify-between">
                 <span className="font-bold text-[#7a1837]">
-                  Optional Gemini (AIza...) or OpenAI (sk-...) API Key
+                  Optional Gemini (AIza... / AQ....) or OpenAI (sk-...) API Key
                 </span>
                 {customApiKey.trim() && (
                   <button

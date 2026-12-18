@@ -513,22 +513,6 @@ export default function App() {
             </div>
           </div>
 
-          {/* Right Action Controls: Prominent Upload / Load Dataset button */}
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setIsDatasetModalOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#9f1d45] via-[#b8324c] to-[#c96228] px-4 py-2 text-xs font-semibold text-[#fff9f2] shadow-sm hover:brightness-105 transition cursor-pointer border border-[#e39c64]/40"
-            >
-              <Upload className="h-3.5 w-3.5" />
-              Import CSV / JSON
-              {customDatasets.length > 0 && (
-                <span className="ml-0.5 rounded-full bg-white/20 px-1.5 py-0.2 text-[10px] font-mono">
-                  {customDatasets.length}
-                </span>
-              )}
-            </button>
-          </div>
         </div>
       </header>
 

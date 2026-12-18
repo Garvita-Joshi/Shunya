@@ -339,3 +339,25 @@ export const updateGuestRsvpV1 = (weddingId, rsvpStatus) =>
     method: 'PATCH',
     body: JSON.stringify({ rsvp_status: rsvpStatus }),
   })
+
+// --- Support Tickets v1 ---
+export const fetchSupportMetaV1 = () => apiV1Fetch('/api/v1/support/meta')
+export const fetchSupportTicketsV1 = (params = {}) => {
+  const qs = new URLSearchParams()
+  Object.entries(params).forEach(([k, v]) => {
+    if (v !== undefined && v !== null && v !== '') qs.set(k, String(v))
+  })
+  const suffix = qs.toString() ? `?${qs.toString()}` : ''
+  return apiV1Fetch(`/api/v1/support/tickets${suffix}`)
+}
+export const fetchSupportTicketDetailV1 = (ticketId) =>
+  apiV1Fetch(`/api/v1/support/tickets/${ticketId}`)
+export const createSupportTicketV1 = (payload) =>
+  apiV1Fetch('/api/v1/support/tickets', { method: 'POST', body: JSON.stringify(payload) })
+export const updateSupportTicketV1 = (ticketId, payload) =>
+  apiV1Fetch(`/api/v1/support/tickets/${ticketId}`, { method: 'PATCH', body: JSON.stringify(payload) })
+export const addSupportTicketMessageV1 = (ticketId, message) =>
+  apiV1Fetch(`/api/v1/support/tickets/${ticketId}/messages`, {
+    method: 'POST',
+    body: JSON.stringify({ message }),
+  })

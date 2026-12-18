@@ -963,6 +963,7 @@ from .core.bootstrap import bootstrap_saas_auth  # noqa: E402
 from .routers.auth_v1 import router as auth_v1_router  # noqa: E402
 from .routers.platform_v1 import router as platform_v1_router  # noqa: E402
 from .routers.org_workflows_v1 import router as workflows_v1_router  # noqa: E402
+from .routers.support_v1 import router as support_v1_router  # noqa: E402
 
 init_and_seed_db()
 bootstrap_saas_auth()
@@ -970,6 +971,7 @@ app.include_router(platform_rbac_router)
 app.include_router(auth_v1_router)
 app.include_router(platform_v1_router)
 app.include_router(workflows_v1_router)
+app.include_router(support_v1_router)
 
 # Optional: serve production frontend build if present
 FRONTEND_DIST = ROOT_DIR / "frontend" / "dist"

@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session, joinedload
 
@@ -67,6 +67,13 @@ from backend.services.notification_service import (
     notify_user,
     notify_users,
     notify_wedding_audience,
+)
+from backend.services.redis_runtime import (
+    IdempotencyConflictError,
+    idempotency_guard,
+    redis_backend,
+    result_cache,
+    ws_hub,
 )
 
 router = APIRouter(prefix="/api/v1", tags=["Workflows v1"])
@@ -707,15 +714,17 @@ def org_or_employee_get_wedding_seating(
     """Load a wedding's SeatingProblem & saved assignments for Phase 1 / Phase 2 Seating Studio."""
     wedding = assert_wedding_access(db, ctx, wedding_id, allow_employee=True, allow_couple=False)
     problem = _build_or_load_wedding_problem(db, wedding)
+    summary = _safe_json(wedding.last_solver_summary_json, {})
     return {
         "wedding": {
             "id": wedding.id,
             "title": wedding.title,
             "couple_names": wedding.couple_names,
         },
+        "version": int(summary.get("version") or 1),
         "problem": problem.to_dict(),
         "assignments": _safe_json(wedding.assignments_json, {}),
-        "last_solver_summary": _safe_json(wedding.last_solver_summary_json, {}),
+        "last_solver_summary": summary,
     }
 
 
@@ -724,31 +733,79 @@ def org_or_employee_solve_wedding_seating(
     wedding_id: int,
     payload: SolveWeddingSeatingRequest,
     request: Request,
+    response: Response,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     ctx: AuthContext = Depends(require_approved_organisation),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    """Invoke existing CP-SAT/Greedy solver via SOLVER_STRATEGIES (without altering solver files) and persist results."""
+    """Invoke CP-SAT/Greedy solver with Redis-style result caching, optimistic concurrency, idempotency, and WebSocket push."""
     wedding = assert_wedding_access(db, ctx, wedding_id, allow_employee=True, allow_couple=False)
+    idem_scope = f"wedding_solve:{wedding_id}"
+    try:
+        replayed, payload_hash = idempotency_guard.acquire(
+            idem_scope,
+            idempotency_key,
+            payload.model_dump(),
+        )
+    except IdempotencyConflictError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+    if replayed is not None:
+        response.headers["X-Idempotency-Replayed"] = "true"
+        return replayed
+
+    summary_prev = _safe_json(wedding.last_solver_summary_json, {})
+    current_version = int(summary_prev.get("version") or 1)
+    if payload.expected_version is not None and payload.expected_version != current_version:
+        idempotency_guard.release(idem_scope, idempotency_key)
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "message": f"Version conflict on wedding {wedding_id}: expected v{payload.expected_version}, current state is v{current_version}.",
+                "code": "VERSION_CONFLICT",
+                "expected_version": payload.expected_version,
+                "current_version": current_version,
+            },
+        )
+
     problem = _build_or_load_wedding_problem(db, wedding)
     strategy = SOLVER_STRATEGIES.get(payload.solver)
     if strategy is None:
+        idempotency_guard.release(idem_scope, idempotency_key)
         raise HTTPException(status_code=400, detail=f"Unsupported solver '{payload.solver}'.")
-    result = strategy.solve(
-        problem,
-        time_limit_seconds=payload.time_limit_seconds,
+
+    norm_problem = problem.to_dict()
+    cache_key = result_cache.build_key(
+        f"wedding_solve:{wedding_id}",
+        norm_problem,
+        {"solver": payload.solver, "time_limit_seconds": payload.time_limit_seconds},
     )
-    assignments = {str(gid): tid for gid, tid in result.assignments.items()}
-    summary = {
-        "solver": result.solver_name,
-        "feasible": result.feasible,
-        "status": result.status,
-        "total_penalty": result.breakdown.total_penalty if result.breakdown else 0,
-        "solve_time_ms": round(result.solve_time_ms, 3),
-        "guest_count": len(problem.guests),
-        "table_count": len(problem.tables),
-        "solved_at": utc_now().isoformat(),
-    }
-    wedding.problem_json = json.dumps(problem.to_dict())
+    cached_solve = result_cache.get(cache_key)
+    cache_hit = cached_solve is not None
+    if cached_solve is not None:
+        assignments = dict(cached_solve["assignments"])
+        summary = dict(cached_solve["summary"])
+    else:
+        result = strategy.solve(
+            problem,
+            time_limit_seconds=payload.time_limit_seconds,
+        )
+        assignments = {str(gid): tid for gid, tid in result.assignments.items()}
+        summary = {
+            "solver": result.solver_name,
+            "feasible": result.feasible,
+            "status": result.status,
+            "total_penalty": result.breakdown.total_penalty if result.breakdown else 0,
+            "solve_time_ms": round(result.solve_time_ms, 3),
+            "guest_count": len(problem.guests),
+            "table_count": len(problem.tables),
+            "solved_at": utc_now().isoformat(),
+        }
+        result_cache.put(cache_key, {"assignments": assignments, "summary": summary})
+
+    next_version = current_version + 1
+    summary["version"] = next_version
+    summary["cache_hit"] = cache_hit
+    wedding.problem_json = json.dumps(norm_problem)
     wedding.assignments_json = json.dumps(assignments)
     wedding.last_solver_summary_json = json.dumps(summary)
 
@@ -757,7 +814,7 @@ def org_or_employee_solve_wedding_seating(
         wedding=wedding,
         audience="all",
         title=f"Seating updated for {wedding.title}",
-        message=f"Seating arrangement was optimised using {result.solver_name} ({len(assignments)} guests seated).",
+        message=f"Seating arrangement v{next_version} was optimised using {summary['solver']} ({len(assignments)} guests seated).",
         category="seating",
         exclude_user_id=ctx.user.id,
     )
@@ -770,10 +827,30 @@ def org_or_employee_solve_wedding_seating(
         target_type="wedding",
         target_id=wedding.id,
         ip_address=_ip(request),
-        metadata={"solver": result.solver_name, "feasible": result.feasible},
+        metadata={"solver": summary["solver"], "feasible": summary["feasible"], "version": next_version},
     )
     db.commit()
-    return {"summary": summary, "assignments": assignments}
+
+    out = {
+        "version": next_version,
+        "summary": summary,
+        "assignments": assignments,
+        "cache": {"hit": cache_hit, "key": cache_key, "backend_mode": redis_backend.mode},
+    }
+    idempotency_guard.complete(idem_scope, idempotency_key, payload_hash, out)
+    ws_hub.broadcast(
+        [f"wedding:{wedding_id}", "global"],
+        {
+            "type": "seating.updated",
+            "channel": f"wedding:{wedding_id}",
+            "wedding_id": wedding_id,
+            "version": next_version,
+            "solver": summary["solver"],
+            "assignments": assignments,
+            "message": f"Seating updated to v{next_version} ({summary['solver']}).",
+        },
+    )
+    return out
 
 
 @router.patch("/org/seating-preferences/{pref_id}")
@@ -1196,10 +1273,15 @@ def guest_wedding_experience(
 
     assignments_map = _safe_json(wedding.assignments_json, {})
     problem_data = _safe_json(wedding.problem_json, {})
+    if not (isinstance(problem_data, dict) and problem_data.get("tables")):
+        problem_data = _build_or_load_wedding_problem(db, wedding).to_dict()
+    summary_data = _safe_json(wedding.last_solver_summary_json, {})
+    seating_version = int(summary_data.get("version") or 1)
+
+    raw_tables = [t for t in (problem_data.get("tables") or []) if isinstance(t, dict)]
     table_names = {
         str(t.get("id")): t.get("name", f"Table {t.get('id')}")
-        for t in (problem_data.get("tables") or [])
-        if isinstance(t, dict)
+        for t in raw_tables
     }
 
     my_table_id = (
@@ -1240,6 +1322,54 @@ def guest_wedding_experience(
                 }
             )
 
+    # Privacy-safe table floor plan for pre-event & live seating arrangement viewing
+    occupant_counts: dict[str, int] = {}
+    for _, assigned_tid in assignments_map.items():
+        if assigned_tid is not None:
+            key = str(assigned_tid)
+            occupant_counts[key] = occupant_counts.get(key, 0) + 1
+
+    family_by_table: dict[str, list[dict[str, Any]]] = {}
+    for fm in family_members:
+        if fm.get("assigned_table_id") is not None:
+            family_by_table.setdefault(str(fm["assigned_table_id"]), []).append(
+                {"full_name": fm["full_name"], "is_self": fm["is_self"]}
+            )
+
+    venue_tables = []
+    for tbl in raw_tables:
+        tid = tbl.get("id")
+        tid_str = str(tid)
+        fam_occ = family_by_table.get(tid_str, [])
+        occ_count = occupant_counts.get(tid_str, 0)
+        venue_tables.append(
+            {
+                "id": tid,
+                "name": tbl.get("name", f"Table {tid}"),
+                "capacity": int(tbl.get("capacity", 8)),
+                "accessible": bool(tbl.get("accessible", False)),
+                "near_heater": bool(tbl.get("near_heater", False)),
+                "draught_free": bool(tbl.get("draught_free", False)),
+                "zone": tbl.get("zone") or "General",
+                "distance_from_stage": int(tbl.get("distance_from_stage", 1)),
+                "available": bool(tbl.get("available", True)),
+                "occupied_count": occ_count,
+                "contains_self": (my_table_id is not None and str(my_table_id) == tid_str),
+                "contains_family": len(fam_occ) > 0,
+                "family_occupants": fam_occ,
+                "other_guest_count": max(0, occ_count - len(fam_occ)),
+            }
+        )
+
+    my_prefs = db.scalars(
+        select(SeatingPreference)
+        .where(
+            SeatingPreference.wedding_id == wedding.id,
+            SeatingPreference.submitted_by_user_id == ctx.user.id,
+        )
+        .order_by(SeatingPreference.created_at.desc())
+    ).all()
+
     return {
         "wedding": {
             "id": wedding.id,
@@ -1253,6 +1383,9 @@ def guest_wedding_experience(
         },
         "rsvp_status": membership.rsvp_status,
         "seating": {
+            "version": seating_version,
+            "last_solver": summary_data.get("solver"),
+            "last_solved_at": summary_data.get("solved_at"),
             "solver_guest_id": membership.solver_guest_id,
             "assigned_table_id": my_table_id,
             "assigned_table_name": my_table_name,
@@ -1260,7 +1393,21 @@ def guest_wedding_experience(
             "family_members": family_members,
             "all_family_together": bool(family_members)
             and all(m["seated_together"] for m in family_members if m["assigned_table_id"] is not None),
+            "tables": venue_tables,
         },
+        "seating_preferences": [
+            {
+                "id": p.id,
+                "guest_name": p.guest_name,
+                "family_grouping_note": p.family_grouping_note,
+                "elderly_comfort": p.elderly_comfort,
+                "wheelchair_accessible": p.wheelchair_accessible,
+                "conflict_note": p.conflict_note,
+                "status": p.status,
+                "created_at": ensure_utc(p.created_at).isoformat() if p.created_at else None,
+            }
+            for p in my_prefs
+        ],
         "functions": [
             {
                 "id": f.id,
@@ -1275,4 +1422,82 @@ def guest_wedding_experience(
             for f in functions
         ],
         "announcements": [_serialize_announcement(a) for a in announcements],
+    }
+
+
+@router.post("/guest/weddings/{wedding_id}/seating-preference", status_code=201)
+def guest_submit_seating_preference(
+    wedding_id: int,
+    payload: CreateSeatingPreferenceRequest,
+    ctx: AuthContext = Depends(require_roles("guest")),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Allow a verified Relative/Guest to submit a pre-event seating comfort or family request."""
+    wedding = assert_wedding_access(
+        db, ctx, wedding_id, allow_employee=False, allow_couple=False, allow_guest=True
+    )
+    membership = db.scalar(
+        select(WeddingMembership).where(
+            WeddingMembership.wedding_id == wedding.id,
+            WeddingMembership.user_id == ctx.user.id,
+            WeddingMembership.member_role == "guest",
+            WeddingMembership.is_active.is_(True),
+        )
+    )
+    gp = (
+        db.scalar(
+            select(GuestProfile).where(
+                GuestProfile.wedding_id == wedding.id,
+                GuestProfile.solver_guest_id == membership.solver_guest_id,
+            )
+        )
+        if membership and membership.solver_guest_id is not None
+        else None
+    )
+    pref = SeatingPreference(
+        wedding_id=wedding.id,
+        guest_profile_id=gp.id if gp else payload.guest_profile_id,
+        submitted_by_user_id=ctx.user.id,
+        guest_name=payload.guest_name.strip() or (ctx.user.full_name or "Relative"),
+        family_grouping_note=payload.family_grouping_note.strip(),
+        elderly_comfort=payload.elderly_comfort,
+        wheelchair_accessible=payload.wheelchair_accessible,
+        conflict_note=payload.conflict_note.strip(),
+        status="pending",
+    )
+    db.add(pref)
+    db.flush()
+
+    notify_wedding_audience(
+        db,
+        wedding=wedding,
+        audience="staff",
+        title=f"Pre-event seating request · {pref.guest_name}",
+        message=pref.family_grouping_note or "Comfort / accessibility seating request submitted by a relative.",
+        category="seating",
+        exclude_user_id=ctx.user.id,
+    )
+    db.commit()
+    db.refresh(pref)
+
+    ws_hub.broadcast(
+        [f"wedding:{wedding_id}", "global"],
+        {
+            "type": "preference.submitted",
+            "channel": f"wedding:{wedding_id}",
+            "wedding_id": wedding_id,
+            "guest_name": pref.guest_name,
+            "message": f"Pre-event seating preference submitted by {pref.guest_name}.",
+        },
+    )
+    return {
+        "preference": {
+            "id": pref.id,
+            "guest_name": pref.guest_name,
+            "family_grouping_note": pref.family_grouping_note,
+            "elderly_comfort": pref.elderly_comfort,
+            "wheelchair_accessible": pref.wheelchair_accessible,
+            "conflict_note": pref.conflict_note,
+            "status": pref.status,
+        }
     }

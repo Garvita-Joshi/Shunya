@@ -4,12 +4,18 @@ import {
   BarChart3,
   Building2,
   Calendar,
+  Cpu,
+  Database,
   LifeBuoy,
   Search,
   Settings,
   ShieldCheck,
   Users,
 } from 'lucide-react'
+import {
+  clearRuntimeCache,
+  fetchRuntimeStatus,
+} from '../api'
 import {
   decideOrganisationV1,
   fetchAdminOverviewV1,
@@ -29,6 +35,7 @@ import {
 
 export default function AdminDashboardD({ onOpenSolver, onOpenComparison }) {
   const [data, setData] = useState(null)
+  const [runtime, setRuntime] = useState(null)
   const [tab, setTab] = useState('organisations')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
@@ -47,8 +54,12 @@ export default function AdminDashboardD({ onOpenSolver, onOpenComparison }) {
     setLoading(true)
     setError(null)
     try {
-      const res = await fetchAdminOverviewV1()
+      const [res, rt] = await Promise.all([
+        fetchAdminOverviewV1(),
+        fetchRuntimeStatus().catch(() => null),
+      ])
       setData(res)
+      if (rt) setRuntime(rt)
       const map = {}
       ;(res.settings || []).forEach((s) => {
         map[s.key] = s.value
@@ -553,7 +564,74 @@ export default function AdminDashboardD({ onOpenSolver, onOpenComparison }) {
 
       {/* TAB 4: ANALYTICS & AUDIT ACTIVITY */}
       {tab === 'analytics' && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <div className="space-y-5">
+          {runtime && (
+            <section className="jaipur-card rounded-2xl p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h3 className="font-royal text-lg font-bold text-[#7a1837] flex items-center gap-2">
+                    <Database className="h-4 w-4 text-[#9f1d45]" />
+                    Redis Caching, Optimistic Concurrency, Idempotency &amp; Job Queue
+                  </h3>
+                  <p className="text-[11px] text-[#7c5647]">
+                    Store Mode: <strong className="font-mono text-[#7a1837]">{runtime.cache?.backend_mode}</strong> · Solver:{' '}
+                    <span className="font-mono">{runtime.cache?.solver_version}</span>
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await clearRuntimeCache()
+                    const rt = await fetchRuntimeStatus().catch(() => null)
+                    if (rt) setRuntime(rt)
+                    setMessage('Cleared distributed solver result cache.')
+                  }}
+                  className="rounded-xl border border-[#dfbda7] bg-white px-3 py-1.5 text-xs font-semibold text-[#9f1d45] hover:bg-[#fdf0f5] cursor-pointer"
+                >
+                  Clear Result Cache
+                </button>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                <div className="rounded-xl border border-[#e6cab6] bg-[#fffaf4] p-3">
+                  <div className="text-[10px] font-bold uppercase text-[#7c5647]">Distributed Cache</div>
+                  <div className="mt-1 font-mono text-lg font-bold text-[#7a1837]">
+                    {runtime.cache?.hit_rate_pct ?? 0}% hit
+                  </div>
+                  <div className="text-[11px] text-[#7c5647]">
+                    Hits: {runtime.cache?.hits ?? 0} · Misses: {runtime.cache?.misses ?? 0} · Keys: {runtime.cache?.cached_entries ?? 0}
+                  </div>
+                </div>
+                <div className="rounded-xl border border-[#e6cab6] bg-[#fffaf4] p-3">
+                  <div className="text-[10px] font-bold uppercase text-[#7c5647]">Idempotent APIs</div>
+                  <div className="mt-1 font-mono text-lg font-bold text-indigo-800">
+                    {runtime.idempotency?.tracked_keys ?? 0} keys
+                  </div>
+                  <div className="text-[11px] text-[#7c5647]">
+                    Replays: {runtime.idempotency?.replays_served ?? 0} · Mismatches: {runtime.idempotency?.payload_mismatch_rejections ?? 0}
+                  </div>
+                </div>
+                <div className="rounded-xl border border-[#e6cab6] bg-[#fffaf4] p-3">
+                  <div className="text-[10px] font-bold uppercase text-[#7c5647]">Fault-Tolerant Jobs</div>
+                  <div className="mt-1 font-mono text-lg font-bold text-teal-800">
+                    {runtime.jobs?.total_jobs ?? 0} jobs
+                  </div>
+                  <div className="text-[11px] text-[#7c5647]">
+                    Completed: {runtime.jobs?.by_status?.COMPLETED ?? 0} · DLQ: {runtime.jobs?.dead_letter_count ?? 0}
+                  </div>
+                </div>
+                <div className="rounded-xl border border-[#e6cab6] bg-[#fffaf4] p-3">
+                  <div className="text-[10px] font-bold uppercase text-[#7c5647]">Real-Time WebSocket</div>
+                  <div className="mt-1 font-mono text-lg font-bold text-emerald-800">
+                    {runtime.websocket?.active_connections ?? 0} live
+                  </div>
+                  <div className="text-[11px] text-[#7c5647]">
+                    Channels: {runtime.websocket?.active_channels ?? 0} · Pushed: {runtime.websocket?.messages_broadcast ?? 0}
+                  </div>
+                </div>
+              </div>
+            </section>
+          )}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
           <section className="jaipur-card rounded-2xl p-5 space-y-4">
             <h3 className="font-royal text-lg font-bold text-[#7a1837] flex items-center gap-2">
               <BarChart3 className="h-4 w-4 text-[#9f1d45]" /> System Breakdown
@@ -595,6 +673,7 @@ export default function AdminDashboardD({ onOpenSolver, onOpenComparison }) {
               ))}
             </div>
           </section>
+          </div>
         </div>
       )}
 

@@ -267,11 +267,14 @@ export const updateOrgTaskV1 = (taskId, payload) =>
   apiV1Fetch(`/api/v1/org/tasks/${taskId}`, { method: 'PATCH', body: JSON.stringify(payload) })
 export const fetchOrgEmployeesWorkloadV1 = () => apiV1Fetch('/api/v1/org/employees/workload')
 export const fetchOrgWeddingSeatingV1 = (weddingId) => apiV1Fetch(`/api/v1/org/weddings/${weddingId}/seating`)
-export const solveOrgWeddingSeatingV1 = (weddingId, solver = 'cpsat') =>
-  apiV1Fetch(`/api/v1/org/weddings/${weddingId}/seating/solve`, {
+export const solveOrgWeddingSeatingV1 = (weddingId, solver = 'cpsat', expectedVersion = null, idempotencyKey = null) => {
+  const headers = idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}
+  return apiV1Fetch(`/api/v1/org/weddings/${weddingId}/seating/solve`, {
     method: 'POST',
-    body: JSON.stringify({ solver, time_limit_seconds: 6.0 }),
+    headers,
+    body: JSON.stringify({ solver, time_limit_seconds: 6.0, expected_version: expectedVersion }),
   })
+}
 export const updateSeatingPreferenceStatusV1 = (prefId, status) =>
   apiV1Fetch(`/api/v1/org/seating-preferences/${prefId}`, {
     method: 'PATCH',
@@ -349,6 +352,11 @@ export const updateGuestRsvpV1 = (weddingId, rsvpStatus) =>
   apiV1Fetch(`/api/v1/guest/weddings/${weddingId}/rsvp`, {
     method: 'PATCH',
     body: JSON.stringify({ rsvp_status: rsvpStatus }),
+  })
+export const submitGuestSeatingPreferenceV1 = (weddingId, payload) =>
+  apiV1Fetch(`/api/v1/guest/weddings/${weddingId}/seating-preference`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
   })
 
 // --- Support Tickets v1 ---

@@ -87,38 +87,66 @@ export async function initPhase2Session({
 
 export async function applyPhase2Event(
   sessionId,
-  { eventId, eventType, payload = {}, mode = 'lexicographic', timeLimitSeconds = 8.0 }
+  {
+    eventId,
+    eventType,
+    payload = {},
+    mode = 'lexicographic',
+    timeLimitSeconds = 8.0,
+    expectedVersion = null,
+    idempotencyKey = null,
+  }
 ) {
+  const effectiveKey = idempotencyKey || eventId || null
+  const headers = { 'Content-Type': 'application/json' }
+  if (effectiveKey) headers['Idempotency-Key'] = effectiveKey
   const res = await fetch(`${PHASE2_BASE}/session/${sessionId}/event`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers,
     body: JSON.stringify({
       event_id: eventId,
       event_type: eventType,
       payload,
       mode,
       time_limit_seconds: timeLimitSeconds,
+      expected_version: expectedVersion,
+      idempotency_key: effectiveKey,
     }),
   })
   if (!res.ok) {
     const err = await res.json().catch(() => ({}))
-    throw new Error(err.detail || `Failed to apply event (${res.status})`)
+    const detailMsg =
+      typeof err.detail === 'object' && err.detail !== null
+        ? err.detail.message || JSON.stringify(err.detail)
+        : err.detail
+    const error = new Error(detailMsg || `Failed to apply event (${res.status})`)
+    error.status = res.status
+    error.detailObj = err.detail
+    throw error
   }
   return res.json()
 }
 
-export async function resetPhase2Session(sessionId, { mode = 'lexicographic', timeLimitSeconds = 8.0 } = {}) {
+export async function resetPhase2Session(
+  sessionId,
+  { mode = 'lexicographic', timeLimitSeconds = 8.0, expectedVersion = null } = {}
+) {
   const res = await fetch(`${PHASE2_BASE}/session/${sessionId}/reset`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       mode,
       time_limit_seconds: timeLimitSeconds,
+      expected_version: expectedVersion,
     }),
   })
   if (!res.ok) {
     const err = await res.json().catch(() => ({}))
-    throw new Error(err.detail || `Failed to reset session (${res.status})`)
+    const detailMsg =
+      typeof err.detail === 'object' && err.detail !== null
+        ? err.detail.message || JSON.stringify(err.detail)
+        : err.detail
+    throw new Error(detailMsg || `Failed to reset session (${res.status})`)
   }
   return res.json()
 }
@@ -350,4 +378,96 @@ export async function sendChatbotCommand({
     throw new Error(err.detail || `Chatbot command failed (${res.status})`)
   }
   return res.json()
+}
+
+// ---------------------------------------------------------------------------
+// Distributed Redis Runtime, Jobs/DLQ & Real-Time WebSocket Sync
+// ---------------------------------------------------------------------------
+
+export async function fetchRuntimeStatus() {
+  const res = await fetch('/api/runtime/status')
+  if (!res.ok) throw new Error(`Failed to fetch runtime status (${res.status})`)
+  return res.json()
+}
+
+export async function clearRuntimeCache() {
+  const res = await fetch('/api/runtime/cache/clear', { method: 'POST' })
+  if (!res.ok) throw new Error(`Failed to clear runtime cache (${res.status})`)
+  return res.json()
+}
+
+export async function submitOptimisationJob(payload, idempotencyKey = null) {
+  const headers = { 'Content-Type': 'application/json' }
+  if (idempotencyKey) headers['Idempotency-Key'] = idempotencyKey
+  const res = await fetch('/api/jobs/optimise', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(payload),
+  })
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}))
+    throw new Error(err.detail || `Failed to submit optimisation job (${res.status})`)
+  }
+  return res.json()
+}
+
+export function connectSeatingWebSocket(channel, { onMessage, onStatusChange } = {}) {
+  if (typeof window === 'undefined' || !channel) return () => {}
+  let closed = false
+  let ws = null
+  let pingTimer = null
+  let reconnectTimer = null
+
+  const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
+  const url = `${proto}//${window.location.host}/ws/seating/${encodeURIComponent(channel)}`
+
+  const connect = () => {
+    if (closed) return
+    try {
+      ws = new WebSocket(url)
+      ws.onopen = () => {
+        if (onStatusChange) onStatusChange('connected')
+        pingTimer = window.setInterval(() => {
+          if (ws && ws.readyState === WebSocket.OPEN) {
+            ws.send('ping')
+          }
+        }, 25000)
+      }
+      ws.onmessage = (evt) => {
+        try {
+          const data = JSON.parse(evt.data)
+          if (data?.type !== 'pong' && onMessage) onMessage(data)
+        } catch {
+          // Ignore malformed frame
+        }
+      }
+      ws.onclose = () => {
+        if (pingTimer) window.clearInterval(pingTimer)
+        if (!closed) {
+          if (onStatusChange) onStatusChange('reconnecting')
+          reconnectTimer = window.setTimeout(connect, 2500)
+        }
+      }
+      ws.onerror = () => {
+        if (onStatusChange) onStatusChange('disconnected')
+      }
+    } catch {
+      if (onStatusChange) onStatusChange('disconnected')
+    }
+  }
+
+  connect()
+
+  return () => {
+    closed = true
+    if (pingTimer) window.clearInterval(pingTimer)
+    if (reconnectTimer) window.clearTimeout(reconnectTimer)
+    if (ws) {
+      try {
+        ws.close()
+      } catch {
+        // ignore close error
+      }
+    }
+  }
 }

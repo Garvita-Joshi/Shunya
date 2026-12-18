@@ -8,10 +8,20 @@ import sys
 from pathlib import Path
 from typing import Any, Optional
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, Header, HTTPException, Response, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
+
+from .services.redis_runtime import (
+    IdempotencyConflictError,
+    VersionConflictError,
+    idempotency_guard,
+    job_manager,
+    redis_backend,
+    result_cache,
+    ws_hub,
+)
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT_DIR / "src"))
@@ -31,6 +41,7 @@ from shaadi_solver import (  # noqa: E402
     ReallocationService,
     SeatingProblem,
     SeatingSolution,
+    SessionVersionConflictError,
     SolverWeights,
     Table,
     build_relationship_graph_payload,
@@ -161,14 +172,22 @@ def compare_solvers(req: CompareRequest) -> dict[str, Any]:
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Invalid problem payload: {exc}") from exc
 
+    norm_problem = problem.to_dict()
+    cache_key = result_cache.build_key("compare", norm_problem, {"time_limit_seconds": req.time_limit_seconds})
+    cached = result_cache.get(cache_key)
+    if cached is not None:
+        return {**cached, "cache": {"hit": True, "key": cache_key, "backend_mode": redis_backend.mode}}
+
     greedy_sol = solve_greedy(problem)
     cpsat_sol = solve_cpsat(problem, time_limit_seconds=req.time_limit_seconds)
 
-    return {
-        "problem": problem.to_dict(),
+    payload = {
+        "problem": norm_problem,
         "greedy": greedy_sol.to_dict(),
         "cpsat": cpsat_sol.to_dict(),
     }
+    result_cache.put(cache_key, payload)
+    return {**payload, "cache": {"hit": False, "key": cache_key, "backend_mode": redis_backend.mode}}
 
 
 @app.post("/api/unexpected")
@@ -266,13 +285,21 @@ def phase1_compare(req: CompareRequest) -> dict[str, Any]:
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Invalid problem payload: {exc}") from exc
 
+    norm_problem = problem.to_dict()
+    cache_key = result_cache.build_key("phase1_compare", norm_problem, {"time_limit_seconds": req.time_limit_seconds})
+    cached = result_cache.get(cache_key)
+    if cached is not None:
+        return {**cached, "cache": {"hit": True, "key": cache_key, "backend_mode": redis_backend.mode}}
+
     greedy_sol = solve_greedy(problem)
     cpsat_sol = solve_cpsat(problem, time_limit_seconds=req.time_limit_seconds)
-    return {
-        "problem": problem.to_dict(),
+    payload = {
+        "problem": norm_problem,
         "greedy": _serialize_phase1_result(problem, greedy_sol),
         "cpsat": _serialize_phase1_result(problem, cpsat_sol),
     }
+    result_cache.put(cache_key, payload)
+    return {**payload, "cache": {"hit": False, "key": cache_key, "backend_mode": redis_backend.mode}}
 
 
 # ---------------------------------------------------------------------------
@@ -295,11 +322,14 @@ class Phase2EventRequest(BaseModel):
     payload: dict[str, Any] = Field(default_factory=dict)
     mode: str = Field(default="lexicographic", pattern="^(weighted|lexicographic)$")
     time_limit_seconds: float = Field(default=10.0, ge=0.5, le=120.0)
+    expected_version: Optional[int] = Field(default=None, ge=1)
+    idempotency_key: Optional[str] = Field(default=None, max_length=128)
 
 
 class Phase2ResetRequest(BaseModel):
     mode: str = Field(default="lexicographic", pattern="^(weighted|lexicographic)$")
     time_limit_seconds: float = Field(default=10.0, ge=0.5, le=120.0)
+    expected_version: Optional[int] = Field(default=None, ge=1)
 
 
 class GenerateDatasetRequest(BaseModel):
@@ -501,7 +531,31 @@ def init_phase2_session(req: Phase2InitRequest) -> dict[str, Any]:
 
 
 @app.post("/api/phase2/session/{session_id}/event")
-def apply_phase2_event(session_id: str, req: Phase2EventRequest) -> dict[str, Any]:
+def apply_phase2_event(
+    session_id: str,
+    req: Phase2EventRequest,
+    response: Response,
+    idempotency_key_header: Optional[str] = Header(default=None, alias="Idempotency-Key"),
+) -> dict[str, Any]:
+    effective_idem_key = (idempotency_key_header or req.idempotency_key or "").strip() or None
+    idem_scope = f"phase2_event:{session_id}"
+    req_fingerprint = {
+        "event_type": req.event_type,
+        "payload": req.payload,
+        "mode": req.mode,
+        "time_limit_seconds": req.time_limit_seconds,
+        "expected_version": req.expected_version,
+    }
+
+    try:
+        replayed, payload_hash = idempotency_guard.acquire(idem_scope, effective_idem_key, req_fingerprint)
+    except IdempotencyConflictError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+
+    if replayed is not None:
+        response.headers["X-Idempotency-Replayed"] = "true"
+        return replayed
+
     event = (
         ReallocationEvent(
             event_id=req.event_id,
@@ -520,22 +574,84 @@ def apply_phase2_event(session_id: str, req: Phase2EventRequest) -> dict[str, An
             event=event,
             mode=req.mode,
             time_limit_seconds=req.time_limit_seconds,
+            expected_version=req.expected_version,
         )
+    except SessionVersionConflictError as exc:
+        idempotency_guard.release(idem_scope, effective_idem_key)
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "message": str(exc),
+                "code": "VERSION_CONFLICT",
+                "expected_version": exc.expected_version,
+                "current_version": exc.current_version,
+            },
+        ) from exc
     except KeyError as exc:
+        idempotency_guard.release(idem_scope, effective_idem_key)
         raise HTTPException(status_code=404, detail=str(exc)) from exc
-    return result.to_dict()
+    except Exception:
+        idempotency_guard.release(idem_scope, effective_idem_key)
+        raise
+
+    out = result.to_dict()
+    idempotency_guard.complete(idem_scope, effective_idem_key, payload_hash, out)
+
+    if out.get("committed") and not out.get("idempotent_replay"):
+        ws_hub.broadcast(
+            [f"session:{session_id}", "global"],
+            {
+                "type": "seating.updated",
+                "channel": f"session:{session_id}",
+                "session_id": session_id,
+                "version": out.get("version"),
+                "event_type": out.get("event_type"),
+                "message": out.get("message"),
+                "assignments": out.get("after_assignments"),
+                "relocated_guest_ids": out.get("relocated_guest_ids"),
+                "added_guest_ids": out.get("added_guest_ids"),
+                "problem": out.get("problem"),
+                "cpsat": out.get("cpsat"),
+            },
+        )
+    return out
 
 
 @app.post("/api/phase2/session/{session_id}/reset")
 def reset_phase2_session(session_id: str, req: Phase2ResetRequest) -> dict[str, Any]:
     try:
-        return reallocation_service.reset_session(
+        out = reallocation_service.reset_session(
             session_id=session_id,
             mode=req.mode,
             time_limit_seconds=req.time_limit_seconds,
+            expected_version=req.expected_version,
         )
+    except SessionVersionConflictError as exc:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "message": str(exc),
+                "code": "VERSION_CONFLICT",
+                "expected_version": exc.expected_version,
+                "current_version": exc.current_version,
+            },
+        ) from exc
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    ws_hub.broadcast(
+        [f"session:{session_id}", "global"],
+        {
+            "type": "seating.reset",
+            "channel": f"session:{session_id}",
+            "session_id": session_id,
+            "version": out.get("version"),
+            "assignments": out.get("assignments"),
+            "problem": out.get("problem"),
+            "cpsat": out.get("cpsat"),
+        },
+    )
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -803,12 +919,42 @@ def create_generalised_event(req: EventCreateRequest) -> dict[str, Any]:
 
 
 @app.post("/api/events/solve")
-def solve_generalised_event(req: EventSolveRequest) -> dict[str, Any]:
-    """Run the unified constraint optimisation engine across any event configuration."""
+def solve_generalised_event(
+    req: EventSolveRequest,
+    response: Response,
+    idempotency_key: Optional[str] = Header(default=None, alias="Idempotency-Key"),
+) -> dict[str, Any]:
+    """Run the unified constraint optimisation engine with Redis-style result caching and optional idempotency."""
     try:
         problem = SeatingProblem.from_dict(req.problem)
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Invalid event problem payload: {exc}") from exc
+
+    norm_problem = problem.to_dict()
+    solve_params = {
+        "strategy": req.strategy,
+        "mode": req.mode,
+        "time_limit_seconds": req.time_limit_seconds,
+    }
+    try:
+        replayed, payload_hash = idempotency_guard.acquire(
+            "events_solve",
+            idempotency_key,
+            {"problem": norm_problem, **solve_params},
+        )
+    except IdempotencyConflictError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+
+    if replayed is not None:
+        response.headers["X-Idempotency-Replayed"] = "true"
+        return replayed
+
+    cache_key = result_cache.build_key("events_solve", norm_problem, solve_params)
+    cached = result_cache.get(cache_key)
+    if cached is not None:
+        out = {**cached, "cache": {"hit": True, "key": cache_key, "backend_mode": redis_backend.mode}}
+        idempotency_guard.complete("events_solve", idempotency_key, payload_hash, out)
+        return out
 
     try:
         results = run_optimisation(
@@ -818,13 +964,18 @@ def solve_generalised_event(req: EventSolveRequest) -> dict[str, Any]:
             mode=req.mode,
         )
     except ValueError as exc:
+        idempotency_guard.release("events_solve", idempotency_key)
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    return {
-        "problem": problem.to_dict(),
+    base_payload = {
+        "problem": norm_problem,
         "summary": _summarize_problem(problem),
         **results,
     }
+    result_cache.put(cache_key, base_payload)
+    out = {**base_payload, "cache": {"hit": False, "key": cache_key, "backend_mode": redis_backend.mode}}
+    idempotency_guard.complete("events_solve", idempotency_key, payload_hash, out)
+    return out
 
 
 @app.get("/api/benchmarks/report")
@@ -954,6 +1105,142 @@ def execute_chatbot_command(req: ChatbotCommandRequest) -> dict[str, Any]:
         "action_results": action_results,
         "latest_event_result": latest_result_dict,
     }
+
+
+class OptimiseJobRequest(BaseModel):
+    problem: Optional[dict[str, Any]] = None
+    session_id: Optional[str] = None
+    strategy: str = Field(default="compare", pattern="^(compare|cpsat|greedy)$")
+    mode: Optional[str] = Field(default=None, pattern="^(weighted|lexicographic)$")
+    time_limit_seconds: float = Field(default=8.0, ge=0.5, le=120.0)
+    expected_version: Optional[int] = Field(default=None, ge=1)
+    max_retries: int = Field(default=3, ge=1, le=5)
+    simulate_transient_failures: int = Field(default=0, ge=0, le=5)
+
+
+@app.post("/api/jobs/optimise")
+def submit_optimisation_job(
+    req: OptimiseJobRequest,
+    response: Response,
+    idempotency_key: Optional[str] = Header(default=None, alias="Idempotency-Key"),
+) -> dict[str, Any]:
+    """Queue a fault-tolerant optimisation job with exponential-backoff retry, version check, and DLQ."""
+    try:
+        replayed, payload_hash = idempotency_guard.acquire("jobs_optimise", idempotency_key, req.model_dump())
+    except IdempotencyConflictError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+    if replayed is not None:
+        response.headers["X-Idempotency-Replayed"] = "true"
+        return replayed
+
+    if req.problem is None and not req.session_id:
+        idempotency_guard.release("jobs_optimise", idempotency_key)
+        raise HTTPException(status_code=400, detail="Provide either problem or session_id.")
+
+    remaining_failures = {"count": req.simulate_transient_failures}
+
+    def _run_job(job_rec: Any) -> dict[str, Any]:
+        if remaining_failures["count"] > 0:
+            remaining_failures["count"] -= 1
+            raise RuntimeError("Simulated transient worker interruption")
+
+        if req.session_id:
+            sess = reallocation_service.get_session(req.session_id)
+            if req.expected_version is not None and sess.version != req.expected_version:
+                raise VersionConflictError(req.expected_version, sess.version, resource=f"session:{req.session_id}")
+            prob = copy.deepcopy(sess.problem)
+        else:
+            assert req.problem is not None
+            prob = SeatingProblem.from_dict(req.problem)
+
+        res = run_optimisation(
+            prob,
+            strategy=req.strategy,
+            time_limit_seconds=req.time_limit_seconds,
+            mode=req.mode,
+        )
+        # Re-check stale version before committing/publishing result
+        if req.session_id:
+            sess = reallocation_service.get_session(req.session_id)
+            if req.expected_version is not None and sess.version != req.expected_version:
+                raise VersionConflictError(req.expected_version, sess.version, resource=f"session:{req.session_id}")
+            job_rec.committed_version = sess.version
+        return {
+            "problem": prob.to_dict(),
+            "summary": _summarize_problem(prob),
+            **res,
+        }
+
+    def _broadcast_job(j: Any) -> None:
+        targets = ["global"] + ([f"session:{req.session_id}"] if req.session_id else [])
+        ws_hub.broadcast(
+            targets,
+            {
+                "type": "job.status",
+                "job_id": j.job_id,
+                "status": j.status,
+                "attempts": j.attempts,
+                "error": j.error,
+            },
+        )
+
+    job = job_manager.submit(
+        job_type="optimisation",
+        fn=_run_job,
+        max_retries=req.max_retries,
+        expected_version=req.expected_version,
+        on_update=_broadcast_job,
+    )
+    out = {"job": job.to_dict()}
+    idempotency_guard.complete("jobs_optimise", idempotency_key, payload_hash, out)
+    return out
+
+
+@app.get("/api/jobs/{job_id}")
+def get_optimisation_job(job_id: str) -> dict[str, Any]:
+    job = job_manager.get(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail=f"Job '{job_id}' not found.")
+    return {"job": job.to_dict()}
+
+
+@app.get("/api/runtime/status")
+def get_runtime_status() -> dict[str, Any]:
+    """Expose real-time Redis cache, idempotency guard, fault-tolerant job/DLQ, and WebSocket metrics."""
+    return {
+        "cache": result_cache.stats(),
+        "idempotency": idempotency_guard.stats(),
+        "jobs": job_manager.snapshot(),
+        "websocket": ws_hub.stats(),
+    }
+
+
+@app.post("/api/runtime/cache/clear")
+def clear_runtime_cache() -> dict[str, Any]:
+    cleared = result_cache.clear()
+    return {"cleared_entries": cleared, "cache": result_cache.stats()}
+
+
+@app.websocket("/ws/seating/{channel}")
+async def seating_realtime_ws(websocket: WebSocket, channel: str) -> None:
+    """Real-time WebSocket stream pushing seating allocations, check-ins, and job updates."""
+    await ws_hub.connect(channel, websocket)
+    try:
+        await websocket.send_json(
+            {
+                "type": "connected",
+                "channel": channel,
+                "websocket": ws_hub.stats(),
+            }
+        )
+        while True:
+            msg = await websocket.receive_text()
+            if msg == "ping":
+                await websocket.send_json({"type": "pong", "channel": channel})
+    except WebSocketDisconnect:
+        ws_hub.disconnect(channel, websocket)
+    except Exception:
+        ws_hub.disconnect(channel, websocket)
 
 
 # Mount Role-Based Wedding Management Platform & Customer Support routes

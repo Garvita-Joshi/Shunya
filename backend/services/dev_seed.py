@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from datetime import timedelta
 
 from sqlalchemy import select
@@ -551,6 +552,77 @@ def seed_dev_test_accounts(db: Session, settings: Settings | None = None) -> Non
                 payment_status="advance_paid",
                 payment_date="2026-11-18",
             )
+        )
+
+    if not w1.assignments_json:
+        seed_tables = [
+            {
+                "id": 1,
+                "name": "Table 1 · Surya VIP",
+                "capacity": 8,
+                "near_heater": True,
+                "accessible": True,
+                "draught_free": True,
+                "distance_from_stage": 1,
+                "available": True,
+                "zone": "VIP Stage Front",
+            },
+            {
+                "id": 2,
+                "name": "Table 2 · Heritage Courtyard",
+                "capacity": 8,
+                "near_heater": True,
+                "accessible": False,
+                "draught_free": True,
+                "distance_from_stage": 2,
+                "available": True,
+                "zone": "Central Lawn",
+            },
+            {
+                "id": 3,
+                "name": "Table 3 · Peacock Pavilion",
+                "capacity": 8,
+                "near_heater": False,
+                "accessible": True,
+                "draught_free": False,
+                "distance_from_stage": 3,
+                "available": True,
+                "zone": "Garden Pavilion",
+            },
+            {
+                "id": 4,
+                "name": "Table 4 · Jharokha Terrace",
+                "capacity": 8,
+                "near_heater": False,
+                "accessible": False,
+                "draught_free": True,
+                "distance_from_stage": 4,
+                "available": True,
+                "zone": "Upper Terrace",
+            },
+        ]
+        seed_guests = [
+            {"id": 101, "name": "Rajesh Uncle", "family_id": "FAM-01", "elderly": True, "wheelchair": False},
+            {"id": 102, "name": "Sunita Auntie", "family_id": "FAM-01", "elderly": True, "wheelchair": False},
+            {"id": 103, "name": "Meera Bua", "family_id": "FAM-02", "elderly": False, "wheelchair": True},
+            {"id": 104, "name": "Arjun Verma", "family_id": "FAM-02", "elderly": False, "wheelchair": False},
+            {"id": 105, "name": "Naina Kapoor", "family_id": "FAM-03", "elderly": False, "wheelchair": False},
+            {"id": 106, "name": "Rohan Malhotra", "family_id": "FAM-03", "elderly": False, "wheelchair": False},
+        ]
+        w1.problem_json = json.dumps({"name": w1.title, "guests": seed_guests, "tables": seed_tables})
+        w1.assignments_json = json.dumps({"101": 1, "102": 1, "103": 1, "104": 2, "105": 3, "106": 3})
+        w1.last_solver_summary_json = json.dumps(
+            {
+                "version": 1,
+                "solver": "CP-SAT",
+                "feasible": True,
+                "status": "OPTIMAL",
+                "total_penalty": 0,
+                "solve_time_ms": 4.2,
+                "guest_count": 6,
+                "table_count": 4,
+                "solved_at": utc_now().isoformat(),
+            }
         )
 
     db.commit()

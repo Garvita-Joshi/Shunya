@@ -37,6 +37,7 @@ from .reallocation import (
     ReallocationResult,
     ReallocationService,
     SeatingSession,
+    SessionVersionConflictError,
     serialize_phase2_solution,
 )
 from .relationships import (
@@ -89,6 +90,7 @@ __all__ = [
     "SeatingProblem",
     "SeatingSession",
     "SeatingSolution",
+    "SessionVersionConflictError",
     "SolverStrategy",
     "SolverWeights",
     "Table",

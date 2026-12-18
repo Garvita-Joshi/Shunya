@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import threading
 import uuid
 from dataclasses import asdict, dataclass, field
 from typing import Any, Optional
@@ -49,6 +50,17 @@ class ReallocationEvent:
     event_id: str = field(default_factory=lambda: f"evt-{uuid.uuid4().hex[:10]}")
 
 
+class SessionVersionConflictError(Exception):
+    """Raised when optimistic concurrency check fails on a dynamic seating session."""
+
+    def __init__(self, expected_version: int, current_version: int) -> None:
+        self.expected_version = expected_version
+        self.current_version = current_version
+        super().__init__(
+            f"Optimistic concurrency conflict: expected v{expected_version}, current state is v{current_version}."
+        )
+
+
 @dataclass
 class ReallocationResult:
     """Outcome of attempting to apply a dynamic event to a seating session."""
@@ -64,6 +76,7 @@ class ReallocationResult:
     before_assignments: dict[int, int]
     after_assignments: dict[int, int]
     committed_problem: SeatingProblem
+    version: int = 1
     greedy: Optional[dict[str, Any]] = None
     cpsat: Optional[dict[str, Any]] = None
     added_guest_ids: list[int] = field(default_factory=list)
@@ -77,6 +90,7 @@ class ReallocationResult:
     def to_dict(self) -> dict[str, Any]:
         return {
             "session_id": self.session_id,
+            "version": self.version,
             "event_id": self.event_id,
             "event_type": self.event_type,
             "committed": self.committed,
@@ -112,6 +126,7 @@ class SeatingSession:
     initial_assignments: dict[int, int]
     problem: SeatingProblem
     assignments: dict[int, int]
+    version: int = 1
     applied_events: dict[str, dict[str, Any]] = field(default_factory=dict)
     event_history: list[dict[str, Any]] = field(default_factory=list)
     unresolved_events: list[dict[str, Any]] = field(default_factory=list)
@@ -119,10 +134,11 @@ class SeatingSession:
 
 
 class ReallocationService:
-    """Manages Phase 2 seating sessions, idempotent event processing, and atomic commits."""
+    """Manages Phase 2 seating sessions, idempotent event processing, optimistic concurrency, and atomic commits."""
 
     def __init__(self) -> None:
         self._sessions: dict[str, SeatingSession] = {}
+        self._lock = threading.RLock()
 
     def get_session(self, session_id: str) -> SeatingSession:
         if session_id not in self._sessions:
@@ -175,6 +191,7 @@ class ReallocationService:
 
         return session, {
             "session_id": session_id,
+            "version": session.version,
             "problem": committed_problem.to_dict(),
             "assignments": {str(k): v for k, v in sorted(session.assignments.items())},
             "greedy": greedy_payload,
@@ -187,15 +204,20 @@ class ReallocationService:
         session_id: str,
         mode: str = "lexicographic",
         time_limit_seconds: float = 10.0,
+        expected_version: Optional[int] = None,
     ) -> dict[str, Any]:
         """Restore a session cleanly to its initial valid committed arrangement."""
-        session = self.get_session(session_id)
-        session.problem = copy.deepcopy(session.initial_problem)
-        session.assignments = dict(session.initial_assignments)
-        session.applied_events.clear()
-        session.event_history.clear()
-        session.unresolved_events.clear()
-        session.arrival_counter = 0
+        with self._lock:
+            session = self.get_session(session_id)
+            if expected_version is not None and session.version != expected_version:
+                raise SessionVersionConflictError(expected_version, session.version)
+            session.problem = copy.deepcopy(session.initial_problem)
+            session.assignments = dict(session.initial_assignments)
+            session.applied_events.clear()
+            session.event_history.clear()
+            session.unresolved_events.clear()
+            session.arrival_counter = 0
+            session.version += 1
 
         # Recompute fresh baseline comparison metrics on initial state
         eval_problem = copy.deepcopy(session.problem)
@@ -207,6 +229,7 @@ class ReallocationService:
         )
         return {
             "session_id": session.session_id,
+            "version": session.version,
             "problem": session.problem.to_dict(),
             "assignments": {str(k): v for k, v in sorted(session.assignments.items())},
             "greedy": serialize_phase2_solution(eval_problem, greedy_sol),
@@ -220,8 +243,27 @@ class ReallocationService:
         event: ReallocationEvent,
         mode: str = "lexicographic",
         time_limit_seconds: float = 10.0,
+        expected_version: Optional[int] = None,
     ) -> ReallocationResult:
-        """Apply a dynamic event atomically with idempotency and rollback on validation failure."""
+        """Apply a dynamic event atomically with idempotency, optimistic concurrency, and rollback on validation failure."""
+        with self._lock:
+            return self._apply_event_locked(
+                session_id=session_id,
+                event=event,
+                mode=mode,
+                time_limit_seconds=time_limit_seconds,
+                expected_version=expected_version,
+            )
+
+    def _apply_event_locked(
+        self,
+        *,
+        session_id: str,
+        event: ReallocationEvent,
+        mode: str,
+        time_limit_seconds: float,
+        expected_version: Optional[int],
+    ) -> ReallocationResult:
         session = self.get_session(session_id)
 
         # 1. Idempotency check: never apply the same committed event_id twice
@@ -229,6 +271,7 @@ class ReallocationService:
             cached = session.applied_events[event.event_id]
             return ReallocationResult(
                 session_id=session.session_id,
+                version=int(cached.get("version", session.version)),
                 event_id=event.event_id,
                 event_type=event.event_type,
                 committed=True,
@@ -248,6 +291,10 @@ class ReallocationService:
                 after_relationship_score=int(cached.get("after_relationship_score", 0)),
                 unresolved_events=list(session.unresolved_events),
             )
+
+        # 1b. Optimistic concurrency control check
+        if expected_version is not None and session.version != expected_version:
+            raise SessionVersionConflictError(expected_version, session.version)
 
         before_assignments = dict(session.assignments)
         _, before_breakdown = evaluate_solution(session.problem, before_assignments)
@@ -566,6 +613,7 @@ class ReallocationService:
             session.unresolved_events.append(unresolved_entry)
             return ReallocationResult(
                 session_id=session.session_id,
+                version=session.version,
                 event_id=event.event_id,
                 event_type=etype,
                 committed=False,
@@ -620,6 +668,7 @@ class ReallocationService:
             )
             return ReallocationResult(
                 session_id=session.session_id,
+                version=session.version,
                 event_id=event.event_id,
                 event_type=etype,
                 committed=False,
@@ -642,7 +691,7 @@ class ReallocationService:
                 unresolved_events=list(session.unresolved_events),
             )
 
-        # Validation succeeded -> Atomic swap!
+        # Validation succeeded -> Atomic swap & version increment!
         after_assignments = dict(cpsat_sol.assignments)
         relocated_ids: list[int] = []
         retained_ids: list[int] = []
@@ -655,10 +704,12 @@ class ReallocationService:
 
         session.problem = candidate
         session.assignments = after_assignments
+        session.version += 1
         session.event_history.append(
             {
                 "event_id": event.event_id,
                 "event_type": etype,
+                "version": session.version,
                 "committed": True,
                 "cpsat_status": cpsat_sol.status,
                 "moved": len(relocated_ids),
@@ -669,6 +720,7 @@ class ReallocationService:
         after_rel_score = cpsat_sol.breakdown.relationship_score
         # Cache committed result for idempotent replay
         session.applied_events[event.event_id] = {
+            "version": session.version,
             "before_assignments": before_assignments,
             "after_assignments": after_assignments,
             "greedy": greedy_payload,
@@ -682,6 +734,7 @@ class ReallocationService:
 
         return ReallocationResult(
             session_id=session.session_id,
+            version=session.version,
             event_id=event.event_id,
             event_type=etype,
             committed=True,
@@ -689,7 +742,7 @@ class ReallocationService:
             rolled_back=False,
             preserved_plan_valid_for_requested_change=True,
             message=(
-                f"Event '{etype}' committed (CP-SAT: {cpsat_sol.status}). "
+                f"Event '{etype}' committed v{session.version} (CP-SAT: {cpsat_sol.status}). "
                 f"Relocated: {len(relocated_ids)}, Retained: {len(retained_ids)}."
             ),
             before_assignments=before_assignments,

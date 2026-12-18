@@ -18,6 +18,7 @@ import {
 } from 'lucide-react'
 import {
   applyPhase2Event,
+  connectSeatingWebSocket,
   fetchPhase2Scenarios,
   initPhase2Session,
   resetPhase2Session,
@@ -276,6 +277,9 @@ export default function Phase2Workspace({
   const [timeLimit, setTimeLimit] = useState(8.0)
 
   const [sessionId, setSessionId] = useState(null)
+  const [sessionVersion, setSessionVersion] = useState(1)
+  const [wsStatus, setWsStatus] = useState('disconnected')
+  const [lastLiveBroadcast, setLastLiveBroadcast] = useState('')
   const [problem, setProblem] = useState(null)
   const [beforeAssignments, setBeforeAssignments] = useState({})
   const [afterAssignments, setAfterAssignments] = useState({})
@@ -333,6 +337,8 @@ export default function Phase2Workspace({
 
   const applyInitResponse = useCallback((data) => {
     setSessionId(data.session_id)
+    setSessionVersion(data.version || 1)
+    setLastLiveBroadcast('')
     setProblem(data.problem)
     setWeights({
       family_split: data.problem.weights.family_split,
@@ -396,6 +402,28 @@ export default function Phase2Workspace({
     }
   }, [sessionId, problem, mode, timeLimit, onSessionSync])
 
+  // Live WebSocket subscription so concurrent organiser / entrance updates sync automatically
+  useEffect(() => {
+    if (!sessionId) {
+      setWsStatus('disconnected')
+      return undefined
+    }
+    return connectSeatingWebSocket(`session:${sessionId}`, {
+      onStatusChange: setWsStatus,
+      onMessage: (evt) => {
+        if (evt.type === 'seating.updated' || evt.type === 'seating.reset') {
+          if (evt.version) setSessionVersion(evt.version)
+          if (evt.problem) setProblem(evt.problem)
+          if (evt.assignments) setAfterAssignments(evt.assignments)
+          if (evt.cpsat) setCpsat(evt.cpsat)
+          if (evt.message) {
+            setLastLiveBroadcast(`Live WS v${evt.version || '?'}: ${evt.message}`)
+          }
+        }
+      },
+    })
+  }, [sessionId])
+
   // Apply updates triggered from the Auto-Rickshaw Chatbot directly into the live view
   useEffect(() => {
     if (!externalBotUpdate) return
@@ -405,6 +433,7 @@ export default function Phase2Workspace({
     const res = externalBotUpdate.latest_event_result
     if (res) {
       setSessionId(res.session_id || externalBotUpdate.session_id)
+      if (res.version) setSessionVersion(res.version)
       setProblem(res.problem)
       setBeforeAssignments(res.before_assignments)
       setAfterAssignments(res.after_assignments)
@@ -427,13 +456,18 @@ export default function Phase2Workspace({
     if (!sessionId) return
     setLoading(true)
     setError(null)
+    const eventId = `evt-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
     try {
       const res = await applyPhase2Event(sessionId, {
+        eventId,
         eventType,
         payload,
         mode,
         timeLimitSeconds: Number(timeLimit) || 8.0,
+        expectedVersion: sessionVersion,
+        idempotencyKey: eventId,
       })
+      if (res.version) setSessionVersion(res.version)
       setProblem(res.problem)
       setBeforeAssignments(res.before_assignments)
       setAfterAssignments(res.after_assignments)
@@ -449,6 +483,9 @@ export default function Phase2Workspace({
       setLastRolledBack(Boolean(res.rolled_back))
       setLastStatusMessage(res.message)
     } catch (err) {
+      if (err.status === 409 && err.detailObj?.current_version) {
+        setSessionVersion(err.detailObj.current_version)
+      }
       setError(err.message)
     } finally {
       setLoading(false)
@@ -463,7 +500,9 @@ export default function Phase2Workspace({
       const data = await resetPhase2Session(sessionId, {
         mode,
         timeLimitSeconds: Number(timeLimit) || 8.0,
+        expectedVersion: sessionVersion,
       })
+      if (data.version) setSessionVersion(data.version)
       setProblem(data.problem)
       setBeforeAssignments(data.assignments)
       setAfterAssignments(data.assignments)
@@ -838,9 +877,26 @@ export default function Phase2Workspace({
             <div className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs text-slate-700 flex flex-wrap items-center justify-between gap-2 shadow-2xs">
               <span className="inline-flex items-center gap-2 font-medium">
                 <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
-                {lastStatusMessage}
+                {lastLiveBroadcast || lastStatusMessage}
               </span>
-              <span className="font-mono text-[11px] text-slate-400">Session: {sessionId}</span>
+              <div className="flex flex-wrap items-center gap-2 font-mono text-[11px]">
+                <span className="rounded-full bg-[#fdf0f5] border border-[#e5a3ba] px-2.5 py-0.5 font-bold text-[#9f1d45]">
+                  v{sessionVersion} (OCC)
+                </span>
+                <span className="rounded-full bg-indigo-50 border border-indigo-200 px-2.5 py-0.5 font-semibold text-indigo-800">
+                  Idempotent
+                </span>
+                <span
+                  className={`rounded-full border px-2.5 py-0.5 font-semibold ${
+                    wsStatus === 'connected'
+                      ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                      : 'bg-amber-50 border-amber-200 text-amber-800'
+                  }`}
+                >
+                  WS: {wsStatus}
+                </span>
+                <span className="text-slate-400">Session: {sessionId}</span>
+              </div>
             </div>
           )}
 

@@ -1,101 +1,70 @@
 # Team Handover Guide — Shaadi Seating Solver (Shunya)
 
-Hey teammate! This file explains **everything built so far**, **how to run and test it**, and **what comes next** — written in super simple, plain English so anyone can jump right in.
+Concise guide to everything built in **Shunya** (Multi-Tenant Indian Wedding Planning & Smart Seating SaaS), how to run it locally, and what is verified.
 
 ---
 
-## 1. Git Branch Rules (Read First!)
+## 1. Branch & Repository Status
 
-- **Current branch:** `feat/phase4a-social-graph-why-engine`
-- **`main` branch is untouched!** Do **NOT** push directly to `main`.
-- When you are ready to merge, push this feature branch and open a Pull Request (PR) on GitHub into `main`.
-
----
-
-## 2. What Does Shunya Do Now? (In Simple Words)
-
-Think of Shunya as three tabs in one web app:
-1. **Event Planning (Main App):** Create any real event (*wedding, reception, conference, corporate gala, or custom*), choose how many guests and tables you have, reserve host/VIP buffer seats (`reserved_seats`), mark people who **must** sit together (`must_sit_with`), add social circles (`social_groups`), and run both **Greedy** and **Google OR-Tools CP-SAT** through one unified engine.
-   - **Social Relationship Graph:** Add friendships (`Close Friends +8`, `Colleagues +4`), dislikes (`Prefer to Avoid -5`), or strict conflicts.
-   - **"Why this seat?" & "Why not Table T?" (WHY Engine):** Click any seated guest to see in plain English why they were placed there, why they moved during live changes, or what would happen if you shifted them to another table without changing your saved plan.
-2. **Live-Event Reallocation (Dynamic Wedding Day Changes):** When unexpected guests walk in, someone cancels, a VIP seat is locked, or a table goes offline, Shunya updates the plan while **moving as few existing guests as possible** (and rolls back automatically if a rule becomes impossible).
-3. **Developer Mode · Lab:** Keeps all 7 original deterministic test scenarios, custom test cases, validation checks, and real measured scalability benchmarks neatly separated from the main organiser workflow.
+- **Primary branch:** `main` (includes Phase 1–4A seating engine, Phase B public homepage, Phase C multi-tenant auth & RBAC, Phase D 5-role dashboards/support/notifications, and Phase E full wedding operations).
+- **Protected Solver Core (Untouched by SaaS layer):** `src/shaadi_solver/cpsat_solver.py`, `src/shaadi_solver/greedy_solver.py`, and `src/shaadi_solver/reallocation.py`.
 
 ---
 
-## 3. How to Run Everything Locally (Copy-Paste Commands)
+## 2. What Has Been Built (Short Summary)
 
-Run these inside the project folder (`/Users/garvita16/Desktop/Shunyan`):
+1. **Seating Optimisation Engine (Phases 1–4A):**
+   - Unified **Greedy Baseline** and **Google OR-Tools CP-SAT** engine with hard/soft constraints (table capacities, `reserved_seats` buffers, wheelchair bays, elderly/grandparent draught-free seating, `must_sit_with`, social graphs, and conflicts).
+   - **Live-Event Reallocation (Phase 2)** with minimal guest movement, locks, and atomic rollback, plus **WHY Engine / Counterfactual Explainer (Phase 4A)** and **Auto-Rickshaw Seating Chatbot**.
+   - Supports **50**, **400**, and **2,000+ guest** datasets, custom CSV/JSON dataset upload, and Developer Benchmark Lab.
+2. **Jaipur-Themed Public Homepage (Phase B):**
+   - Responsive public landing page (`/`) preserving Shunya's cream, burgundy, pink, and gold visual identity, routing into `/auth` without exposing internal workspaces or solver studios before login.
+3. **Database, Authentication & RBAC (Phase C):**
+   - **SQLAlchemy 2.x + Alembic** (`0001`, `0002`, `0003`) backed by SQLite (`data/shunya_saas.db` in dev, configurable via `DATABASE_URL`).
+   - **Argon2id** password hashing, **HS256 JWT** access tokens + rotated **HttpOnly refresh cookies**, account lockouts, rate-limited HMAC-SHA256 **OTP** (`ConsoleOTPProvider` strictly gated to `APP_ENV=development`), password recovery, and strict backend tenant/wedding isolation (`403` cross-org/cross-wedding checks).
+   - **5 Roles & Dedicated Login Methods:**
+     - **Admin**: Email + Password (no public registration)
+     - **Organisation**: Email + Password (public signup starts in `PENDING_APPROVAL` until Admin approves)
+     - **Employee**: Globally unique `ORGCODE-0001` ID + Password (org-created)
+     - **Bride / Groom**: Separate accounts via single-use invitation + Phone/Email OTP
+     - **Relative / Guest**: Multi-wedding membership via individual wedding access code + Phone/Email OTP
+4. **Role Dashboards, Support Tickets & Notifications (Phase D):**
+   - Dedicated Jaipur-themed workspaces for **Admin**, **Organisation**, **Employee**, **Bride/Groom**, and privacy-safe multi-wedding **Guest** (`/dashboard/*`).
+   - **Unified Support Ticket System** (`/api/v1/support/*`) across seating, catering, vendors, schedule, venue, invitation, and general categories with employee assignment and message history.
+   - **Persisted Notifications** (`/api/v1/notifications/*`) surfaced in the header bell across roles.
+5. **Complete Wedding Operations Management (Phase E):**
+   - `/api/v1/ops/*` APIs & shared UI panel (`WeddingOperationsPanel.jsx`): wedding lifecycle state transitions & archival, venue management with capacity warnings, central calendar with overlap conflict detection, family groups, **400+ guest CSV bulk import** (preview + commit) & paginated filtering, per-function guest invitations & independent per-function RSVPs, extended task blocker tracking, vendor contracts, master/category **INR budgets & expenses** (strictly `403`/redacted for Employees & Guests), real DB-backed progress metrics, function-scoped CP-SAT/Greedy seating solves, and authorised CSV report exports.
 
-### Start the Live Website (Backend + Jaipur UI together)
-```bash
-.venv/bin/uvicorn backend.app:app --port 8000
-```
-Open **[http://127.0.0.1:8000](http://127.0.0.1:8000)** in your browser!
+---
 
-### Rebuild Frontend If You Edit React Files
-```bash
+## 3. How to Run Locally
+
+Run from the repository root (`Shunya/`):
+
+```powershell
+# 1. Apply migrations & start FastAPI backend (port 8000)
+.\venv\Scripts\python.exe -m alembic upgrade head
+.\venv\Scripts\uvicorn backend.app:app --reload --port 8000
+
+# 2. Start React + Vite frontend (port 5173, proxies /api -> 8000)
+npm --prefix frontend run dev
+
+# 3. Rebuild frontend production bundle
 npm --prefix frontend run build
+
+# 4. Run full automated test suite (93 tests)
+.\venv\Scripts\pytest -v
 ```
 
-### Run All 57 Automated Tests
-```bash
-.venv/bin/pytest -v
-```
-*(All 57 tests — Phase 1, Phase 2, 2000-guest scale, Phase 4A, and the Generalised Platform suite — pass!)*
-
-### Run the 20–400 Guest Social Graph Benchmarks
-```bash
-.venv/bin/python benchmarks/run_phase4a_benchmarks.py
-```
-*(Saves measured results to `benchmarks/phase4a_results.json`.)*
+Open **[http://localhost:5173](http://localhost:5173)** for dev mode (or `http://127.0.0.1:8000` when serving built `frontend/dist/`).
 
 ---
 
-## 4. Simple Map of New & Updated Files in Phase 4A
+## 4. Development Test Accounts (`APP_ENV=development` Only)
 
-### Python Backend (`src/shaadi_solver/` & `backend/`)
-- `src/shaadi_solver/constraints.py` *(NEW)* — Holds all event types (`wedding`, `conference`, etc.), typed hard/soft constraint switches (`ConstraintConfig`), and event profiles.
-- `src/shaadi_solver/strategies.py` *(NEW)* — Provides one clean `run_optimisation()` wrapper (`GreedyStrategy` & `CpsatStrategy`) so both solvers always receive the exact same rules and scoring.
-- `src/shaadi_solver/models.py` — Supports `reserved_seats` buffers, mandatory companions (`must_sit_with`), overlapping `social_groups`, comfort requests (`fan`, `shade`), table `facilities`/`zone`, and tiered `vip_priority`.
-- `src/shaadi_solver/relationships.py` — Stores friendships, dislikes, and social groups cleanly without duplicate links or double-counting people who are already in the same `family_id`.
-- `src/shaadi_solver/explainer.py` — The independent "WHY Engine" and "What-if Guest Moved to Table T" Counterfactual Simulator. Never touches or breaks your saved seating plan.
-- `src/shaadi_solver/cpsat_solver.py`, `greedy_solver.py`, `validator.py` — Enforces reserved seat buffers, mandatory `must_sit_with` companions, overlapping groups, facilities, and sparse relationship graph weights identically.
-- `src/shaadi_solver/reallocation.py` — Phase 2 live sessions can add/edit/remove relationships on the fly and keep dynamic updates atomic and reversible.
-- `backend/app.py` — Serves the platform schema (`/api/platform/schema`), parametric event creator (`/api/events/create`), unified solver (`/api/events/solve`), benchmark telemetry (`/api/benchmarks/report`), plus all Phase 1, Phase 2, and WHY Engine API routes.
-
-### Jaipur-Themed Frontend (`frontend/src/`)
-- `App.jsx` — Top switcher between **Event Planning**, **Live-Event Reallocation**, and **Developer Mode · Lab**, plus parametric event setup.
-- `components/ConstraintConfigurator.jsx` *(NEW)* — Lets organisers toggle configurable hard rules, adjust preference weights, and pick weighted vs lexicographic mode.
-- `components/DeveloperLabPanel.jsx` *(NEW)* — Keeps the 7 deterministic scenarios, custom test cases, validation panel, and measured scalability benchmark tables cleanly separated for engineering testing.
-- `components/SocialGraphPanel.jsx` — Interactive circular social network, search/family filter, and relationship editor.
-- `components/GuestExplainDrawer.jsx` — Slide-out panel on the right when you click any seated guest (**Why this seat?**, **Why was I moved?**, **Why not another table?**).
-- `components/SeatingCanvas.jsx`, `ComparisonTable.jsx`, `InputEditor.jsx`, `Phase2Workspace.jsx` — Updated for reserved seat counts, table zones/facilities, social circles, `must_sit_with` pairs, and Jaipur styling.
-
-### New Docs (`docs/`)
-- `docs/SOCIAL_GRAPH_DESIGN.md` — How the sparse relationship graph & CP-SAT math work.
-- `docs/EXPLAINABLE_OPTIMISATION.md` — How the WHY Engine gives honest, verified explanations.
-- `docs/COUNTERFACTUAL_ENGINE.md` — How "Why not Table T?" tests alternative seats safely.
-- `docs/WHAT_IF_SIMULATION.md` — Ready-to-build blueprint for Phase 4B (multi-mode What-If Simulator & Infeasibility Fix Suggestions).
-- `docs/EXTENDED_SYSTEM_ARCHITECTURE.md` — Full architecture diagram, benchmark table (20–400 guests), and AWS Lambda Docker notes.
-
----
-
-## 5. Generalised Platform & Phase 4A API Cheat Sheet
-
-- `GET /api/platform/schema` — Returns supported event types, 17 typed constraint definitions, default weights, and social relationship tiers.
-- `POST /api/events/create` — Creates either a mixed multi-constraint event or a blank editable event for any guest/table count.
-- `POST /api/events/solve` — Solves any `SeatingProblem` via `GreedyStrategy`, `CpsatStrategy`, or both (`compare`) using the unified constraint engine.
-- `GET /api/benchmarks/report` — Returns measured JSON benchmark data from `benchmarks/` for **Developer Mode · Lab**.
-- `POST /api/relationships/graph` & `POST /api/relationships/demo-seed` — Inspect or seed sparse social ties on any event.
-- `POST /api/explain/guest` & `POST /api/explain/alternative` — Run **"Why this seat?"**, **"Why was I moved?"**, and safe counterfactual **"Why not Table T?"** simulations.
-
----
-
-## 6. What the Next Teammate Should Build Next (Phase 4B)
-
-1. Checkout `feat/phase4a-social-graph-why-engine` and run `.venv/bin/pytest -v` (57 passing tests).
-2. Read `docs/WHAT_IF_SIMULATION.md`.
-3. Build **Phase 4B**:
-   - **What-If Scenario Simulator UI & endpoint:** Run *Minimum Disruption*, *Social Compatibility*, and *Balanced* modes side-by-side on a temporary copy, compare trade-offs, and let the organiser click **Apply Scenario** when happy.
-   - **Verified Infeasibility Recommendations:** When CP-SAT says `INFEASIBLE`, test candidate fixes automatically (like *"Add 1 accessible table"* or *"Unlock Guest #104"*) before recommending them.
+When running locally in development, `dev_seed.py` seeds sample accounts (`Use Test ID` button available on `/auth`):
+- **Admin:** `admin@shunya.test` / password `12345`
+- **Organisation:** `org@shunya.test` (code `RBE`) / password `12345`
+- **Employee:** `RBE-0001` / password `12345`
+- **Bride / Groom:** Returning `+919800001111` (Bride) / `+919800002222` (Groom), or test invites `RBEBR-TEST-0001` (`+919800004444`) & `RBEGR-TEST-0001` (`+919800005555`) -> live 6-digit OTP prints in the backend (`uvicorn`) terminal under `[SHUNYA DEV OTP]`.
+- **Relative / Guest:** Returning `+919800003333` or test invite `RBEGU-TEST-0001` (`+919800003333`) -> live 6-digit OTP prints in the backend (`uvicorn`) terminal under `[SHUNYA DEV OTP]`.

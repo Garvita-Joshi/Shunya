@@ -48,6 +48,16 @@ def test_chatbot_status_endpoint():
     assert "update_table_facilities" in body["supported_intents"]
     assert "set_must_sit_with" in body["supported_intents"]
 
+    # Calling /api/chatbot/command without session_id or problem auto-initialises default scenario
+    auto_res = client.post(
+        "/api/chatbot/command",
+        json={"message": "Table 1 heater is broken"},
+    )
+    assert auto_res.status_code == 200
+    auto_body = auto_res.json()
+    assert auto_body["session_id"].startswith("sess-")
+    assert auto_body["initialised_session"] is not None
+
 
 def test_chatbot_cancel_heater_broken_and_diplomacy_pipeline():
     problem = _diplomacy_problem()

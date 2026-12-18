@@ -892,8 +892,8 @@ def execute_chatbot_command(req: ChatbotCommandRequest) -> dict[str, Any]:
             except Exception as exc:
                 raise HTTPException(status_code=400, detail=f"Invalid problem payload: {exc}") from exc
         else:
-            scenarios = list_phase2_scenarios()
-            base_problem = copy.deepcopy(scenarios[0].problem)
+            scenarios = _load_phase2_scenarios()
+            base_problem = SeatingProblem.from_dict(scenarios[0]["problem"])
         session, init_payload = reallocation_service.create_session(
             base_problem,
             mode=req.mode,

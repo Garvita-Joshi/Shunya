@@ -94,3 +94,72 @@ class CreateGuestProfileRequest(BaseModel):
 
 class GuestRSVPUpdateRequest(BaseModel):
     rsvp_status: Literal["pending", "confirmed", "declined"]
+
+
+class UpdateWeddingRequest(BaseModel):
+    title: Optional[str] = Field(default=None, min_length=2, max_length=180)
+    couple_names: Optional[str] = Field(default=None, min_length=2, max_length=180)
+    city: Optional[str] = Field(default=None, max_length=100)
+    venue: Optional[str] = Field(default=None, max_length=200)
+    start_date: Optional[str] = Field(default=None, min_length=4, max_length=20)
+    end_date: Optional[str] = Field(default=None, min_length=4, max_length=20)
+    status: Optional[Literal["upcoming", "ongoing", "completed"]] = None
+    progress_pct: Optional[int] = Field(default=None, ge=0, le=100)
+
+
+class UpdateFunctionRequest(BaseModel):
+    name: Optional[str] = Field(default=None, min_length=2, max_length=120)
+    event_date: Optional[str] = Field(default=None, min_length=4, max_length=20)
+    start_time: Optional[str] = Field(default=None, max_length=16)
+    end_time: Optional[str] = Field(default=None, max_length=16)
+    venue: Optional[str] = Field(default=None, min_length=2, max_length=200)
+    status: Optional[Literal["scheduled", "in_progress", "completed", "cancelled"]] = None
+    notes: Optional[str] = Field(default=None, max_length=500)
+
+
+class CreateTaskRequest(BaseModel):
+    title: str = Field(..., min_length=2, max_length=180)
+    description: str = Field(default="", max_length=2000)
+    function_id: Optional[int] = None
+    assigned_to_user_id: Optional[int] = None
+    priority: Literal["low", "medium", "high", "urgent"] = "medium"
+    due_date: Optional[str] = Field(default=None, max_length=24)
+
+
+class UpdateTaskRequest(BaseModel):
+    title: Optional[str] = Field(default=None, min_length=2, max_length=180)
+    description: Optional[str] = Field(default=None, max_length=2000)
+    assigned_to_user_id: Optional[int] = None
+    priority: Optional[Literal["low", "medium", "high", "urgent"]] = None
+    status: Optional[Literal["pending", "in_progress", "completed"]] = None
+    due_date: Optional[str] = Field(default=None, max_length=24)
+
+
+class CreateAnnouncementRequest(BaseModel):
+    title: str = Field(..., min_length=2, max_length=180)
+    body: str = Field(..., min_length=2, max_length=3000)
+    audience: Literal["all", "couple", "guests", "staff"] = "all"
+
+
+class SolveWeddingSeatingRequest(BaseModel):
+    solver: Literal["cpsat", "greedy"] = "cpsat"
+    time_limit_seconds: float = Field(default=6.0, ge=0.5, le=30.0)
+
+
+class CoupleUpdateWeddingRequest(BaseModel):
+    title: Optional[str] = Field(default=None, min_length=2, max_length=180)
+    couple_names: Optional[str] = Field(default=None, min_length=2, max_length=180)
+    venue: Optional[str] = Field(default=None, min_length=2, max_length=200)
+
+
+class CreateSeatingPreferenceRequest(BaseModel):
+    guest_profile_id: Optional[int] = None
+    guest_name: str = Field(..., min_length=2, max_length=160)
+    family_grouping_note: str = Field(default="", max_length=255)
+    elderly_comfort: bool = False
+    wheelchair_accessible: bool = False
+    conflict_note: str = Field(default="", max_length=255)
+
+
+class UpdateSeatingPreferenceRequest(BaseModel):
+    status: Literal["pending", "reviewed", "applied"]

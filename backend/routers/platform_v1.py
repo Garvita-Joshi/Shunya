@@ -851,6 +851,15 @@ def org_assign_employee(
     )
     db.add(assignment)
     db.flush()
+    notify_user(
+        db,
+        user_id=emp.user_id,
+        title=f"Assigned to {wedding.title}",
+        message=f"You were assigned as '{assignment.assignment_role}' for {wedding.title}: {assignment.responsibility}.",
+        category="assignment",
+        organisation_id=ctx.organisation.id,
+        wedding_id=wedding.id,
+    )
     record_audit(
         db,
         event_type="employee.assigned",
@@ -1291,5 +1300,14 @@ def guest_update_rsvp(
     )
     assert membership is not None
     membership.rsvp_status = payload.rsvp_status
+    notify_wedding_audience(
+        db,
+        wedding=wedding,
+        audience="couple",
+        title=f"RSVP Update: {ctx.user.full_name}",
+        message=f"{ctx.user.full_name} updated their RSVP for {wedding.title} to '{membership.rsvp_status}'.",
+        category="rsvp",
+        exclude_user_id=ctx.user.id,
+    )
     db.commit()
     return {"wedding_id": wedding.id, "rsvp_status": membership.rsvp_status}

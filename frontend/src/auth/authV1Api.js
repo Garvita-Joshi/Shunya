@@ -238,8 +238,39 @@ export const setUserStatusV1 = (userId, isActive) =>
 
 export const fetchOrgStatusV1 = () => apiV1Fetch('/api/v1/org/status')
 export const fetchOrgDashboardV1 = () => apiV1Fetch('/api/v1/org/dashboard')
+export const fetchOrgCalendarV1 = () => apiV1Fetch('/api/v1/org/calendar')
+export const fetchOrgWeddingDetailV1 = (weddingId) => apiV1Fetch(`/api/v1/org/weddings/${weddingId}`)
 export const createOrgWeddingV1 = (payload) =>
   apiV1Fetch('/api/v1/org/weddings', { method: 'POST', body: JSON.stringify(payload) })
+export const updateOrgWeddingV1 = (weddingId, payload) =>
+  apiV1Fetch(`/api/v1/org/weddings/${weddingId}`, { method: 'PATCH', body: JSON.stringify(payload) })
+export const addOrgFunctionV1 = (weddingId, payload) =>
+  apiV1Fetch(`/api/v1/org/weddings/${weddingId}/functions`, { method: 'POST', body: JSON.stringify(payload) })
+export const updateOrgFunctionV1 = (weddingId, fnId, payload) =>
+  apiV1Fetch(`/api/v1/org/weddings/${weddingId}/functions/${fnId}`, { method: 'PATCH', body: JSON.stringify(payload) })
+export const deleteOrgFunctionV1 = (weddingId, fnId) =>
+  apiV1Fetch(`/api/v1/org/weddings/${weddingId}/functions/${fnId}`, { method: 'DELETE' })
+export const createOrgTaskV1 = (weddingId, payload) =>
+  apiV1Fetch(`/api/v1/org/weddings/${weddingId}/tasks`, { method: 'POST', body: JSON.stringify(payload) })
+export const updateOrgTaskV1 = (taskId, payload) =>
+  apiV1Fetch(`/api/v1/org/tasks/${taskId}`, { method: 'PATCH', body: JSON.stringify(payload) })
+export const fetchOrgEmployeesWorkloadV1 = () => apiV1Fetch('/api/v1/org/employees/workload')
+export const fetchOrgWeddingSeatingV1 = (weddingId) => apiV1Fetch(`/api/v1/org/weddings/${weddingId}/seating`)
+export const solveOrgWeddingSeatingV1 = (weddingId, solver = 'cpsat') =>
+  apiV1Fetch(`/api/v1/org/weddings/${weddingId}/seating/solve`, {
+    method: 'POST',
+    body: JSON.stringify({ solver, time_limit_seconds: 6.0 }),
+  })
+export const updateSeatingPreferenceStatusV1 = (prefId, status) =>
+  apiV1Fetch(`/api/v1/org/seating-preferences/${prefId}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ status }),
+  })
+export const postWeddingAnnouncementV1 = (weddingId, payload) =>
+  apiV1Fetch(`/api/v1/org/weddings/${weddingId}/announcements`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
 export const createOrgEmployeeV1 = (payload) =>
   apiV1Fetch('/api/v1/org/employees', { method: 'POST', body: JSON.stringify(payload) })
 export const resetOrgEmployeePasswordV1 = (employeeUserId) =>

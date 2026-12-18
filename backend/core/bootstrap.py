@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from sqlalchemy import inspect
+
 from backend.core.config import Settings, get_settings
 from backend.core.database import Base, get_engine, get_session_factory
 import backend.models  # noqa: F401
@@ -16,7 +18,12 @@ def bootstrap_saas_auth(settings: Settings | None = None) -> None:
     cfg.validate_startup_safety()
 
     engine = get_engine()
-    Base.metadata.create_all(bind=engine)
+    existing_tables = set(inspect(engine).get_table_names())
+    # Create tables automatically only on fresh/unmigrated DBs; Alembic-managed DBs use alembic upgrade head.
+    if "alembic_version" not in existing_tables:
+        Base.metadata.create_all(bind=engine)
+    else:
+        Base.metadata.create_all(bind=engine, checkfirst=True)
 
     with get_session_factory()() as db:
         seed_roles_and_permissions(db)

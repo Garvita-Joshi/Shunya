@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import {
+  ArrowLeft,
   Building2,
   CheckCircle2,
   Heart,
@@ -27,16 +28,42 @@ import {
 } from './authV1Api'
 
 const ROLE_TABS = [
-  { id: 'organisation', label: 'Organisation', icon: Building2, method: 'Email + Password' },
-  { id: 'employee', label: 'Employee', icon: UserCheck, method: 'Employee ID + Password' },
-  { id: 'couple', label: 'Bride / Groom', icon: Heart, method: 'Invitation + OTP' },
-  { id: 'guest', label: 'Relative / Guest', icon: Users, method: 'Access Code + OTP' },
-  { id: 'admin', label: 'Admin', icon: ShieldCheck, method: 'Email + Password' },
-  { id: 'reset', label: 'Reset Password', icon: KeyRound, method: 'Verified Token' },
+  {
+    id: 'organisation',
+    label: 'Organisation',
+    icon: Building2,
+    subtitle: 'Manage weddings, functions, staff, and guest invitations',
+  },
+  {
+    id: 'employee',
+    label: 'Employee',
+    icon: UserCheck,
+    subtitle: 'Access your assigned weddings, schedules, and responsibilities',
+  },
+  {
+    id: 'couple',
+    label: 'Bride / Groom',
+    icon: Heart,
+    subtitle: 'Access your personal wedding dashboard and guest list',
+  },
+  {
+    id: 'guest',
+    label: 'Relative / Guest',
+    icon: Users,
+    subtitle: 'View your wedding invitation, table assignment, and RSVP',
+  },
+  {
+    id: 'admin',
+    label: 'Admin',
+    icon: ShieldCheck,
+    subtitle: 'Platform oversight, organisation approvals, and security controls',
+  },
 ]
 
 export default function AuthExperience({ onAuthenticated, initialTab = 'organisation', sessionNotice }) {
-  const [activeTab, setActiveTab] = useState(initialTab)
+  const startInReset = initialTab === 'reset'
+  const [activeTab, setActiveTab] = useState(startInReset ? 'organisation' : initialTab)
+  const [showReset, setShowReset] = useState(startInReset)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState(null)
   const [info, setInfo] = useState(null)
@@ -67,7 +94,7 @@ export default function AuthExperience({ onAuthenticated, initialTab = 'organisa
   const [otpCode, setOtpCode] = useState('')
   const [fullName, setFullName] = useState('')
 
-  // Password Reset state
+  // Inline Password Reset state
   const [resetMode, setResetMode] = useState('request') // 'request' | 'confirm'
   const [resetEmail, setResetEmail] = useState('')
   const [resetToken, setResetToken] = useState('')
@@ -75,11 +102,25 @@ export default function AuthExperience({ onAuthenticated, initialTab = 'organisa
 
   const switchTab = (tabId) => {
     setActiveTab(tabId)
+    setShowReset(false)
     setError(null)
     setInfo(null)
     setInvitePreview(null)
     setOtpSent(false)
     setOtpCode('')
+  }
+
+  const openInlineReset = (mode = 'request') => {
+    setShowReset(true)
+    setResetMode(mode)
+    setError(null)
+    setInfo(null)
+  }
+
+  const closeInlineReset = () => {
+    setShowReset(false)
+    setError(null)
+    setInfo(null)
   }
 
   const handleAdminSubmit = async (e) => {
@@ -148,10 +189,10 @@ export default function AuthExperience({ onAuthenticated, initialTab = 'organisa
     try {
       const preview = await validateInvitationCode(accessCode)
       if (activeTab === 'couple' && !['bride', 'groom'].includes(preview.invite_type)) {
-        throw new Error('This access code is for a guest. Please use the Relative / Guest tab.')
+        throw new Error('This access code is for a guest. Please use the Relative / Guest portal.')
       }
       if (activeTab === 'guest' && preview.invite_type !== 'guest') {
-        throw new Error('This access code is for a Bride or Groom. Please use the Bride / Groom tab.')
+        throw new Error('This access code is for a Bride or Groom. Please use the Bride / Groom portal.')
       }
       setInvitePreview(preview)
       if (preview.allowed_channels?.length && !preview.allowed_channels.includes(channel)) {
@@ -234,7 +275,7 @@ export default function AuthExperience({ onAuthenticated, initialTab = 'organisa
     setError(null)
     setInfo(null)
     try {
-      if (resetMode === 'request') {
+      if (resetMode === 'request' && activeTab !== 'employee') {
         const res = await requestPasswordReset(resetEmail)
         setInfo(res.message)
       } else {
@@ -251,10 +292,11 @@ export default function AuthExperience({ onAuthenticated, initialTab = 'organisa
   }
 
   const currentTabMeta = ROLE_TABS.find((t) => t.id === activeTab) || ROLE_TABS[0]
+  const isEmployeeReset = activeTab === 'employee'
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-      {/* Left: Role Selector & Auth Method Guide */}
+      {/* Left: Role Portal Selector */}
       <aside className="lg:col-span-4 jaipur-card rounded-2xl overflow-hidden">
         <div className="jaipur-card-header px-5 py-4">
           <div className="flex items-center gap-2.5">
@@ -266,7 +308,7 @@ export default function AuthExperience({ onAuthenticated, initialTab = 'organisa
                 Select Your Portal
               </h2>
               <p className="text-[11px] text-[#7c5647]">
-                Each Shunya role uses a dedicated secure sign-in method
+                Choose your Shunya role to continue
               </p>
             </div>
           </div>
@@ -281,43 +323,52 @@ export default function AuthExperience({ onAuthenticated, initialTab = 'organisa
                 key={tab.id}
                 type="button"
                 onClick={() => switchTab(tab.id)}
-                className={`w-full text-left rounded-xl border px-3.5 py-2.5 transition flex items-center justify-between cursor-pointer ${
+                className={`w-full text-left rounded-xl border px-4 py-3 transition flex items-center gap-3 cursor-pointer ${
                   active
                     ? 'border-[#9f1d45] bg-gradient-to-r from-[#9f1d45] to-[#c23b5a] text-[#fff8f0] shadow-xs'
                     : 'border-[#e6cab6] bg-[#fffaf4] text-[#4b231b] hover:bg-[#fdf0f5]'
                 }`}
               >
-                <span className="inline-flex items-center gap-2.5">
-                  <Icon className="h-4 w-4 shrink-0" />
-                  <span className="text-xs font-bold">{tab.label}</span>
-                </span>
-                <span
-                  className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${
-                    active ? 'bg-white/20 text-[#fff8f0]' : 'bg-[#f7e7da] text-[#7c5647]'
-                  }`}
-                >
-                  {tab.method}
-                </span>
+                <Icon className="h-4 w-4 shrink-0" />
+                <span className="text-xs font-bold">{tab.label}</span>
               </button>
             )
           })}
         </div>
       </aside>
 
-      {/* Right: Active Role Auth Form */}
+      {/* Right: Active Role Auth Form (with inline Forgot / Reset Password) */}
       <section className="lg:col-span-8 jaipur-card rounded-2xl overflow-hidden">
-        <div className="jaipur-card-header px-6 py-4 flex items-center justify-between">
+        <div className="jaipur-card-header px-6 py-4 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <div className="h-9 w-9 rounded-xl bg-[#fdf0f5] border border-[#e5a3ba] text-[#9f1d45] flex items-center justify-center">
-              <Lock className="h-4 w-4" />
+              {showReset ? <KeyRound className="h-4 w-4" /> : <Lock className="h-4 w-4" />}
             </div>
             <div>
               <h2 className="font-royal text-2xl font-bold text-[#7a1837] leading-tight">
-                {currentTabMeta.label} Authentication
+                {showReset
+                  ? `${currentTabMeta.label} Password Reset`
+                  : `${currentTabMeta.label} Sign In`}
               </h2>
-              <p className="text-xs text-[#7c5647]">Method: {currentTabMeta.method}</p>
+              <p className="text-xs text-[#7c5647]">
+                {showReset
+                  ? isEmployeeReset
+                    ? 'Use the one-time reset token issued by your Organisation admin'
+                    : 'Recover access to your account securely'
+                  : currentTabMeta.subtitle}
+              </p>
             </div>
           </div>
+
+          {showReset && (
+            <button
+              type="button"
+              onClick={closeInlineReset}
+              className="inline-flex items-center gap-1 rounded-xl border border-[#dfbfa8] bg-white px-3 py-1.5 text-xs font-semibold text-[#7a1837] hover:bg-[#fdf0f5] transition cursor-pointer shrink-0"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" /> Back to Sign In
+            </button>
+          )}
         </div>
 
         <div className="p-6 space-y-4">
@@ -338,447 +389,48 @@ export default function AuthExperience({ onAuthenticated, initialTab = 'organisa
             </div>
           )}
 
-          {/* 1. ORGANISATION LOGIN / REGISTRATION */}
-          {activeTab === 'organisation' && (
+          {/* INLINE PASSWORD RESET PANEL (inside Organisation, Employee, or Admin login) */}
+          {showReset ? (
             <div className="space-y-4">
-              <div className="inline-flex rounded-xl border border-[#dfbda7] bg-[#f7e7da]/70 p-1 text-xs w-full max-w-sm">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setOrgMode('login')
-                    setError(null)
-                  }}
-                  className={`flex-1 rounded-lg py-1.5 font-semibold cursor-pointer ${
-                    orgMode === 'login'
-                      ? 'bg-gradient-to-r from-[#9f1d45] to-[#c23b5a] text-[#fff8f0]'
-                      : 'text-[#6c4134]'
-                  }`}
-                >
-                  Organisation Sign In
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setOrgMode('register')
-                    setError(null)
-                  }}
-                  className={`flex-1 rounded-lg py-1.5 font-semibold cursor-pointer ${
-                    orgMode === 'register'
-                      ? 'bg-gradient-to-r from-[#9f1d45] to-[#c23b5a] text-[#fff8f0]'
-                      : 'text-[#6c4134]'
-                  }`}
-                >
-                  Register Organisation
-                </button>
-              </div>
-
-              <form onSubmit={handleOrgSubmit} className="space-y-3.5">
-                {orgMode === 'register' && (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <label className="block text-xs">
-                      <span className="font-semibold text-[#5a2b20]">Organisation Name</span>
-                      <input
-                        required
-                        value={orgName}
-                        onChange={(e) => setOrgName(e.target.value)}
-                        placeholder="Royal Bandhan Events"
-                        className="mt-1 w-full rounded-xl border border-[#dfbda7] bg-white px-3 py-2 text-xs"
-                      />
-                    </label>
-                    <label className="block text-xs">
-                      <span className="font-semibold text-[#5a2b20]">
-                        Unique Org Code (2–8 chars, e.g. RBE)
-                      </span>
-                      <input
-                        required
-                        value={orgCode}
-                        onChange={(e) => setOrgCode(e.target.value.toUpperCase())}
-                        placeholder="RBE"
-                        maxLength={8}
-                        className="mt-1 w-full rounded-xl border border-[#dfbda7] bg-white px-3 py-2 text-xs uppercase"
-                      />
-                    </label>
-                    <label className="block text-xs">
-                      <span className="font-semibold text-[#5a2b20]">Owner / Primary Admin Name</span>
-                      <input
-                        required
-                        value={ownerName}
-                        onChange={(e) => setOwnerName(e.target.value)}
-                        placeholder="Meera Rathore"
-                        className="mt-1 w-full rounded-xl border border-[#dfbda7] bg-white px-3 py-2 text-xs"
-                      />
-                    </label>
-                    <label className="block text-xs">
-                      <span className="font-semibold text-[#5a2b20]">City</span>
-                      <input
-                        value={orgCity}
-                        onChange={(e) => setOrgCity(e.target.value)}
-                        placeholder="Jaipur"
-                        className="mt-1 w-full rounded-xl border border-[#dfbda7] bg-white px-3 py-2 text-xs"
-                      />
-                    </label>
-                    <label className="block text-xs sm:col-span-2">
-                      <span className="font-semibold text-[#5a2b20]">Contact Phone (Optional)</span>
-                      <input
-                        value={orgPhone}
-                        onChange={(e) => setOrgPhone(e.target.value)}
-                        placeholder="+919876543210"
-                        className="mt-1 w-full rounded-xl border border-[#dfbda7] bg-white px-3 py-2 text-xs"
-                      />
-                    </label>
-                  </div>
-                )}
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <label className="block text-xs">
-                    <span className="font-semibold text-[#5a2b20]">Organisation Email</span>
-                    <input
-                      type="email"
-                      required
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      placeholder="owner@royalbandhan.in"
-                      className="mt-1 w-full rounded-xl border border-[#dfbda7] bg-white px-3 py-2 text-xs"
-                    />
-                  </label>
-                  <label className="block text-xs">
-                    <span className="font-semibold text-[#5a2b20]">Password</span>
-                    <input
-                      type="password"
-                      required
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      placeholder="Min 8 chars, upper, lower & digit"
-                      className="mt-1 w-full rounded-xl border border-[#dfbda7] bg-white px-3 py-2 text-xs"
-                    />
-                  </label>
-                </div>
-
-                {orgMode === 'register' && (
-                  <p className="text-[11px] text-[#7c5647]">
-                    New organisations begin in <strong>PENDING_APPROVAL</strong> status until approved by a Shunya Admin.
-                  </p>
-                )}
-
-                <div className="flex flex-wrap items-center gap-3 pt-1">
+              {!isEmployeeReset && (
+                <div className="inline-flex rounded-xl border border-[#dfbda7] bg-[#f7e7da]/70 p-1 text-xs w-full max-w-sm">
                   <button
-                    type="submit"
-                    disabled={loading}
-                    className="rounded-xl bg-gradient-to-r from-[#9f1d45] to-[#c23b5a] px-5 py-2.5 text-xs font-bold text-[#fff8f0] shadow-xs disabled:opacity-60 cursor-pointer"
+                    type="button"
+                    onClick={() => {
+                      setResetMode('request')
+                      setError(null)
+                    }}
+                    className={`flex-1 rounded-lg py-1.5 font-semibold cursor-pointer ${
+                      resetMode === 'request'
+                        ? 'bg-gradient-to-r from-[#9f1d45] to-[#c23b5a] text-[#fff8f0]'
+                        : 'text-[#6c4134]'
+                    }`}
                   >
-                    {loading
-                      ? 'Please wait...'
-                      : orgMode === 'login'
-                        ? 'Sign In to Organisation'
-                        : 'Submit Organisation Registration'}
+                    Request Reset Link
                   </button>
-                  {orgMode === 'login' && (
-                    <button
-                      type="button"
-                      onClick={() => switchTab('reset')}
-                      className="text-xs font-semibold text-[#9f1d45] hover:underline cursor-pointer"
-                    >
-                      Forgot password?
-                    </button>
-                  )}
-                </div>
-              </form>
-            </div>
-          )}
-
-          {/* 2. EMPLOYEE LOGIN (ORGCODE-0001 + Password) */}
-          {activeTab === 'employee' && (
-            <form onSubmit={handleEmployeeSubmit} className="space-y-4">
-              <p className="text-xs text-[#7c5647] bg-[#fffaf4] border border-[#e6cab6] rounded-xl p-3">
-                Employees sign in using the globally unique <strong>Employee ID</strong> issued by their
-                organisation (format <code className="font-mono font-bold">ORGCODE-0001</code>).
-                Employees cannot self-register; contact your organisation admin for password resets.
-              </p>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <label className="block text-xs">
-                  <span className="font-semibold text-[#5a2b20]">Employee ID</span>
-                  <input
-                    required
-                    value={employeeCode}
-                    onChange={(e) => setEmployeeCode(e.target.value.toUpperCase())}
-                    placeholder="RBE-0001"
-                    className="mt-1 w-full rounded-xl border border-[#dfbda7] bg-white px-3 py-2 text-xs font-mono uppercase"
-                  />
-                </label>
-                <label className="block text-xs">
-                  <span className="font-semibold text-[#5a2b20]">Password</span>
-                  <input
-                    type="password"
-                    required
-                    value={employeePassword}
-                    onChange={(e) => setEmployeePassword(e.target.value)}
-                    placeholder="Enter employee password"
-                    className="mt-1 w-full rounded-xl border border-[#dfbda7] bg-white px-3 py-2 text-xs"
-                  />
-                </label>
-              </div>
-              <div className="flex flex-wrap items-center gap-3">
-                <button
-                  type="submit"
-                  disabled={loading}
-                  className="rounded-xl bg-gradient-to-r from-[#0d9488] to-[#1f2a68] px-5 py-2.5 text-xs font-bold text-[#fff8f0] shadow-xs disabled:opacity-60 cursor-pointer"
-                >
-                  {loading ? 'Signing in...' : 'Employee Sign In'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    switchTab('reset')
-                    setResetMode('confirm')
-                  }}
-                  className="text-xs font-semibold text-[#0f766e] hover:underline cursor-pointer"
-                >
-                  Have an organisation reset token?
-                </button>
-              </div>
-            </form>
-          )}
-
-          {/* 3 & 4. BRIDE/GROOM AND GUEST INVITATION + OTP */}
-          {(activeTab === 'couple' || activeTab === 'guest') && (
-            <div className="space-y-4">
-              <div className="inline-flex rounded-xl border border-[#dfbda7] bg-[#f7e7da]/70 p-1 text-xs w-full max-w-md">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setOtpFlowMode('onboard')
-                    setOtpSent(false)
-                    setError(null)
-                  }}
-                  className={`flex-1 rounded-lg py-1.5 font-semibold cursor-pointer ${
-                    otpFlowMode === 'onboard'
-                      ? 'bg-gradient-to-r from-[#9f1d45] to-[#c23b5a] text-[#fff8f0]'
-                      : 'text-[#6c4134]'
-                  }`}
-                >
-                  {activeTab === 'couple' ? 'Accept Bride/Groom Invite' : 'Join Wedding with Access Code'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setOtpFlowMode('returning')
-                    setOtpSent(false)
-                    setError(null)
-                  }}
-                  className={`flex-1 rounded-lg py-1.5 font-semibold cursor-pointer ${
-                    otpFlowMode === 'returning'
-                      ? 'bg-gradient-to-r from-[#9f1d45] to-[#c23b5a] text-[#fff8f0]'
-                      : 'text-[#6c4134]'
-                  }`}
-                >
-                  Returning OTP Sign In
-                </button>
-              </div>
-
-              {otpFlowMode === 'onboard' && (
-                <div className="rounded-xl border border-[#e6cab6] bg-[#fffaf4] p-4 space-y-3">
-                  <div className="flex flex-wrap items-end gap-2">
-                    <label className="flex-1 min-w-[200px] block text-xs">
-                      <span className="font-semibold text-[#5a2b20]">
-                        {activeTab === 'couple'
-                          ? 'Individual Bride / Groom Invitation Code'
-                          : 'Individual Guest Wedding Access Code'}
-                      </span>
-                      <input
-                        value={accessCode}
-                        onChange={(e) => setAccessCode(e.target.value.toUpperCase())}
-                        placeholder="e.g. RBEBR-ABCD-1234"
-                        className="mt-1 w-full rounded-xl border border-[#dfbda7] bg-white px-3 py-2 text-xs font-mono uppercase"
-                      />
-                    </label>
-                    <button
-                      type="button"
-                      disabled={loading || !accessCode.trim()}
-                      onClick={handleValidateInvitation}
-                      className="rounded-xl border border-[#9f1d45] bg-[#fdf0f5] px-4 py-2 text-xs font-bold text-[#9f1d45] hover:bg-[#9f1d45] hover:text-white transition disabled:opacity-50 cursor-pointer"
-                    >
-                      Verify Code
-                    </button>
-                  </div>
-
-                  {invitePreview && (
-                    <div className="rounded-lg bg-white border border-emerald-200 px-3 py-2 text-[11px] text-[#4b231b]">
-                      <strong>{invitePreview.wedding_title}</strong> ({invitePreview.couple_names}) · Invited as{' '}
-                      <span className="uppercase font-bold text-[#9f1d45]">{invitePreview.invite_type}</span> ·
-                      Verify contact matching <code>{invitePreview.masked_destination}</code>
-                    </div>
-                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setResetMode('confirm')
+                      setError(null)
+                    }}
+                    className={`flex-1 rounded-lg py-1.5 font-semibold cursor-pointer ${
+                      resetMode === 'confirm'
+                        ? 'bg-gradient-to-r from-[#9f1d45] to-[#c23b5a] text-[#fff8f0]'
+                        : 'text-[#6c4134]'
+                    }`}
+                  >
+                    Confirm Reset Token
+                  </button>
                 </div>
               )}
 
-              <form onSubmit={handleCompleteOtp} className="space-y-3">
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <label className="block text-xs">
-                    <span className="font-semibold text-[#5a2b20]">Channel</span>
-                    <select
-                      value={channel}
-                      onChange={(e) => setChannel(e.target.value)}
-                      className="mt-1 w-full rounded-xl border border-[#dfbda7] bg-white px-3 py-2 text-xs"
-                    >
-                      <option value="sms">Phone (SMS OTP)</option>
-                      <option value="email">Email OTP</option>
-                    </select>
-                  </label>
-                  <label className="block text-xs sm:col-span-2">
-                    <span className="font-semibold text-[#5a2b20] inline-flex items-center gap-1">
-                      {channel === 'sms' ? <Phone className="h-3 w-3" /> : <Mail className="h-3 w-3" />}
-                      {channel === 'sms' ? 'Phone Number' : 'Email Address'}
-                    </span>
-                    <div className="mt-1 flex gap-2">
-                      <input
-                        required
-                        value={destination}
-                        onChange={(e) => setDestination(e.target.value)}
-                        placeholder={channel === 'sms' ? '+919800001111' : 'guest@example.com'}
-                        className="flex-1 rounded-xl border border-[#dfbda7] bg-white px-3 py-2 text-xs"
-                      />
-                      <button
-                        type="button"
-                        disabled={
-                          loading ||
-                          !destination.trim() ||
-                          (otpFlowMode === 'onboard' && !accessCode.trim())
-                        }
-                        onClick={handleSendOtp}
-                        className="rounded-xl border border-[#c96228] bg-[#fff4ec] px-3.5 py-2 text-xs font-bold text-[#9f1d45] hover:bg-[#9f1d45] hover:text-white transition disabled:opacity-50 cursor-pointer shrink-0"
-                      >
-                        Send OTP
-                      </button>
-                    </div>
-                  </label>
-                </div>
-
-                {otpFlowMode === 'onboard' && (
-                  <label className="block text-xs">
-                    <span className="font-semibold text-[#5a2b20]">Your Display Name (Optional)</span>
-                    <input
-                      value={fullName}
-                      onChange={(e) => setFullName(e.target.value)}
-                      placeholder="Leave blank to use invited name"
-                      className="mt-1 w-full rounded-xl border border-[#dfbda7] bg-white px-3 py-2 text-xs"
-                    />
-                  </label>
-                )}
-
-                {otpSent && (
-                  <div className="flex flex-wrap items-end gap-3 pt-1">
-                    <label className="block text-xs w-48">
-                      <span className="font-semibold text-[#5a2b20]">6-Digit OTP Code</span>
-                      <input
-                        required
-                        value={otpCode}
-                        onChange={(e) => setOtpCode(e.target.value)}
-                        placeholder="123456"
-                        maxLength={8}
-                        className="mt-1 w-full rounded-xl border border-[#dfbda7] bg-white px-3 py-2 text-xs font-mono tracking-widest"
-                      />
-                    </label>
-                    <button
-                      type="submit"
-                      disabled={loading || !otpCode.trim()}
-                      className="rounded-xl bg-gradient-to-r from-[#9f1d45] to-[#c23b5a] px-5 py-2.5 text-xs font-bold text-[#fff8f0] shadow-xs disabled:opacity-60 cursor-pointer"
-                    >
-                      {loading
-                        ? 'Verifying...'
-                        : otpFlowMode === 'returning'
-                          ? 'Verify & Sign In'
-                          : 'Verify OTP & Join Wedding'}
-                    </button>
-                  </div>
-                )}
-              </form>
-            </div>
-          )}
-
-          {/* 5. ADMIN LOGIN (Strictly Email + Password; NO public registration) */}
-          {activeTab === 'admin' && (
-            <form onSubmit={handleAdminSubmit} className="space-y-4">
-              <p className="text-xs text-[#7c5647] bg-[#fffaf4] border border-[#e6cab6] rounded-xl p-3">
-                Platform Admin accounts are strictly provisioned via secure server configuration. Public
-                admin registration is disabled.
-              </p>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <label className="block text-xs">
-                  <span className="font-semibold text-[#5a2b20]">Admin Email</span>
-                  <input
-                    type="email"
-                    required
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="admin@shunya.in"
-                    className="mt-1 w-full rounded-xl border border-[#dfbda7] bg-white px-3 py-2 text-xs"
-                  />
-                </label>
-                <label className="block text-xs">
-                  <span className="font-semibold text-[#5a2b20]">Password</span>
-                  <input
-                    type="password"
-                    required
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="Enter admin password"
-                    className="mt-1 w-full rounded-xl border border-[#dfbda7] bg-white px-3 py-2 text-xs"
-                  />
-                </label>
-              </div>
-              <div className="flex items-center gap-3">
-                <button
-                  type="submit"
-                  disabled={loading}
-                  className="rounded-xl bg-gradient-to-r from-[#1f2a68] to-[#5b21b6] px-5 py-2.5 text-xs font-bold text-[#fff8f0] shadow-xs disabled:opacity-60 cursor-pointer"
-                >
-                  {loading ? 'Signing in...' : 'Admin Sign In'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => switchTab('reset')}
-                  className="text-xs font-semibold text-[#1f2a68] hover:underline cursor-pointer"
-                >
-                  Reset Admin password
-                </button>
-              </div>
-            </form>
-          )}
-
-          {/* 6. PASSWORD RESET */}
-          {activeTab === 'reset' && (
-            <div className="space-y-4">
-              <div className="inline-flex rounded-xl border border-[#dfbda7] bg-[#f7e7da]/70 p-1 text-xs w-full max-w-sm">
-                <button
-                  type="button"
-                  onClick={() => setResetMode('request')}
-                  className={`flex-1 rounded-lg py-1.5 font-semibold cursor-pointer ${
-                    resetMode === 'request'
-                      ? 'bg-gradient-to-r from-[#9f1d45] to-[#c23b5a] text-[#fff8f0]'
-                      : 'text-[#6c4134]'
-                  }`}
-                >
-                  Request Reset Link
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setResetMode('confirm')}
-                  className={`flex-1 rounded-lg py-1.5 font-semibold cursor-pointer ${
-                    resetMode === 'confirm'
-                      ? 'bg-gradient-to-r from-[#9f1d45] to-[#c23b5a] text-[#fff8f0]'
-                      : 'text-[#6c4134]'
-                  }`}
-                >
-                  Confirm Reset Token
-                </button>
-              </div>
-
               <form onSubmit={handlePasswordResetSubmit} className="space-y-3">
-                {resetMode === 'request' ? (
+                {!isEmployeeReset && resetMode === 'request' ? (
                   <>
                     <p className="text-xs text-[#7c5647]">
-                      Available for <strong>Admin</strong> and <strong>Organisation</strong> accounts.
-                      Employees must ask their Organisation admin to initiate a password reset.
+                      Enter your registered <strong>{currentTabMeta.label}</strong> email to receive a
+                      single-use password reset token.
                     </p>
                     <label className="block text-xs max-w-md">
                       <span className="font-semibold text-[#5a2b20]">Registered Email</span>
@@ -787,7 +439,9 @@ export default function AuthExperience({ onAuthenticated, initialTab = 'organisa
                         required
                         value={resetEmail}
                         onChange={(e) => setResetEmail(e.target.value)}
-                        placeholder="owner@organisation.in"
+                        placeholder={
+                          activeTab === 'admin' ? 'admin@shunya.in' : 'owner@organisation.in'
+                        }
                         className="mt-1 w-full rounded-xl border border-[#dfbda7] bg-white px-3 py-2 text-xs"
                       />
                     </label>
@@ -801,6 +455,12 @@ export default function AuthExperience({ onAuthenticated, initialTab = 'organisa
                   </>
                 ) : (
                   <>
+                    {isEmployeeReset && (
+                      <p className="text-xs text-[#7c5647] bg-[#fffaf4] border border-[#e6cab6] rounded-xl p-3">
+                        Employee password resets are initiated by your <strong>Organisation Admin</strong>.
+                        Paste the single-use reset token provided by your organisation to set a new password.
+                      </p>
+                    )}
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <label className="block text-xs">
                         <span className="font-semibold text-[#5a2b20]">Single-Use Reset Token</span>
@@ -835,6 +495,411 @@ export default function AuthExperience({ onAuthenticated, initialTab = 'organisa
                 )}
               </form>
             </div>
+          ) : (
+            <>
+              {/* 1. ORGANISATION LOGIN / REGISTRATION */}
+              {activeTab === 'organisation' && (
+                <div className="space-y-4">
+                  <div className="inline-flex rounded-xl border border-[#dfbda7] bg-[#f7e7da]/70 p-1 text-xs w-full max-w-sm">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOrgMode('login')
+                        setError(null)
+                      }}
+                      className={`flex-1 rounded-lg py-1.5 font-semibold cursor-pointer ${
+                        orgMode === 'login'
+                          ? 'bg-gradient-to-r from-[#9f1d45] to-[#c23b5a] text-[#fff8f0]'
+                          : 'text-[#6c4134]'
+                      }`}
+                    >
+                      Organisation Sign In
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOrgMode('register')
+                        setError(null)
+                      }}
+                      className={`flex-1 rounded-lg py-1.5 font-semibold cursor-pointer ${
+                        orgMode === 'register'
+                          ? 'bg-gradient-to-r from-[#9f1d45] to-[#c23b5a] text-[#fff8f0]'
+                          : 'text-[#6c4134]'
+                      }`}
+                    >
+                      Register Organisation
+                    </button>
+                  </div>
+
+                  <form onSubmit={handleOrgSubmit} className="space-y-3.5">
+                    {orgMode === 'register' && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <label className="block text-xs">
+                          <span className="font-semibold text-[#5a2b20]">Organisation Name</span>
+                          <input
+                            required
+                            value={orgName}
+                            onChange={(e) => setOrgName(e.target.value)}
+                            placeholder="Royal Bandhan Events"
+                            className="mt-1 w-full rounded-xl border border-[#dfbda7] bg-white px-3 py-2 text-xs"
+                          />
+                        </label>
+                        <label className="block text-xs">
+                          <span className="font-semibold text-[#5a2b20]">
+                            Unique Org Code (2–8 chars, e.g. RBE)
+                          </span>
+                          <input
+                            required
+                            value={orgCode}
+                            onChange={(e) => setOrgCode(e.target.value.toUpperCase())}
+                            placeholder="RBE"
+                            maxLength={8}
+                            className="mt-1 w-full rounded-xl border border-[#dfbda7] bg-white px-3 py-2 text-xs uppercase"
+                          />
+                        </label>
+                        <label className="block text-xs">
+                          <span className="font-semibold text-[#5a2b20]">Owner / Primary Admin Name</span>
+                          <input
+                            required
+                            value={ownerName}
+                            onChange={(e) => setOwnerName(e.target.value)}
+                            placeholder="Meera Rathore"
+                            className="mt-1 w-full rounded-xl border border-[#dfbda7] bg-white px-3 py-2 text-xs"
+                          />
+                        </label>
+                        <label className="block text-xs">
+                          <span className="font-semibold text-[#5a2b20]">City</span>
+                          <input
+                            value={orgCity}
+                            onChange={(e) => setOrgCity(e.target.value)}
+                            placeholder="Jaipur"
+                            className="mt-1 w-full rounded-xl border border-[#dfbda7] bg-white px-3 py-2 text-xs"
+                          />
+                        </label>
+                        <label className="block text-xs sm:col-span-2">
+                          <span className="font-semibold text-[#5a2b20]">Contact Phone (Optional)</span>
+                          <input
+                            value={orgPhone}
+                            onChange={(e) => setOrgPhone(e.target.value)}
+                            placeholder="+919876543210"
+                            className="mt-1 w-full rounded-xl border border-[#dfbda7] bg-white px-3 py-2 text-xs"
+                          />
+                        </label>
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <label className="block text-xs">
+                        <span className="font-semibold text-[#5a2b20]">Organisation Email</span>
+                        <input
+                          type="email"
+                          required
+                          value={email}
+                          onChange={(e) => setEmail(e.target.value)}
+                          placeholder="owner@royalbandhan.in"
+                          className="mt-1 w-full rounded-xl border border-[#dfbda7] bg-white px-3 py-2 text-xs"
+                        />
+                      </label>
+                      <label className="block text-xs">
+                        <span className="font-semibold text-[#5a2b20]">Password</span>
+                        <input
+                          type="password"
+                          required
+                          value={password}
+                          onChange={(e) => setPassword(e.target.value)}
+                          placeholder="Min 8 chars, upper, lower & digit"
+                          className="mt-1 w-full rounded-xl border border-[#dfbda7] bg-white px-3 py-2 text-xs"
+                        />
+                      </label>
+                    </div>
+
+                    {orgMode === 'register' && (
+                      <p className="text-[11px] text-[#7c5647]">
+                        New organisations begin in <strong>PENDING_APPROVAL</strong> status until approved by a Shunya Admin.
+                      </p>
+                    )}
+
+                    <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                      <button
+                        type="submit"
+                        disabled={loading}
+                        className="rounded-xl bg-gradient-to-r from-[#9f1d45] to-[#c23b5a] px-5 py-2.5 text-xs font-bold text-[#fff8f0] shadow-xs disabled:opacity-60 cursor-pointer"
+                      >
+                        {loading
+                          ? 'Please wait...'
+                          : orgMode === 'login'
+                            ? 'Sign In to Organisation'
+                            : 'Submit Organisation Registration'}
+                      </button>
+                      {orgMode === 'login' && (
+                        <button
+                          type="button"
+                          onClick={() => openInlineReset('request')}
+                          className="text-xs font-semibold text-[#9f1d45] hover:underline cursor-pointer"
+                        >
+                          Forgot / Reset password?
+                        </button>
+                      )}
+                    </div>
+                  </form>
+                </div>
+              )}
+
+              {/* 2. EMPLOYEE LOGIN */}
+              {activeTab === 'employee' && (
+                <form onSubmit={handleEmployeeSubmit} className="space-y-4">
+                  <p className="text-xs text-[#7c5647] bg-[#fffaf4] border border-[#e6cab6] rounded-xl p-3">
+                    Sign in with the unique <strong>Employee ID</strong> issued by your organisation
+                    (format <code className="font-mono font-bold">ORGCODE-0001</code>).
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <label className="block text-xs">
+                      <span className="font-semibold text-[#5a2b20]">Employee ID</span>
+                      <input
+                        required
+                        value={employeeCode}
+                        onChange={(e) => setEmployeeCode(e.target.value.toUpperCase())}
+                        placeholder="RBE-0001"
+                        className="mt-1 w-full rounded-xl border border-[#dfbda7] bg-white px-3 py-2 text-xs font-mono uppercase"
+                      />
+                    </label>
+                    <label className="block text-xs">
+                      <span className="font-semibold text-[#5a2b20]">Password</span>
+                      <input
+                        type="password"
+                        required
+                        value={employeePassword}
+                        onChange={(e) => setEmployeePassword(e.target.value)}
+                        placeholder="Enter employee password"
+                        className="mt-1 w-full rounded-xl border border-[#dfbda7] bg-white px-3 py-2 text-xs"
+                      />
+                    </label>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <button
+                      type="submit"
+                      disabled={loading}
+                      className="rounded-xl bg-gradient-to-r from-[#0d9488] to-[#1f2a68] px-5 py-2.5 text-xs font-bold text-[#fff8f0] shadow-xs disabled:opacity-60 cursor-pointer"
+                    >
+                      {loading ? 'Signing in...' : 'Employee Sign In'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openInlineReset('confirm')}
+                      className="text-xs font-semibold text-[#0f766e] hover:underline cursor-pointer"
+                    >
+                      Forgot / Reset password?
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              {/* 3 & 4. BRIDE/GROOM AND GUEST INVITATION + OTP */}
+              {(activeTab === 'couple' || activeTab === 'guest') && (
+                <div className="space-y-4">
+                  <div className="inline-flex rounded-xl border border-[#dfbda7] bg-[#f7e7da]/70 p-1 text-xs w-full max-w-md">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOtpFlowMode('onboard')
+                        setOtpSent(false)
+                        setError(null)
+                      }}
+                      className={`flex-1 rounded-lg py-1.5 font-semibold cursor-pointer ${
+                        otpFlowMode === 'onboard'
+                          ? 'bg-gradient-to-r from-[#9f1d45] to-[#c23b5a] text-[#fff8f0]'
+                          : 'text-[#6c4134]'
+                      }`}
+                    >
+                      {activeTab === 'couple' ? 'Accept Bride/Groom Invite' : 'Join Wedding with Access Code'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOtpFlowMode('returning')
+                        setOtpSent(false)
+                        setError(null)
+                      }}
+                      className={`flex-1 rounded-lg py-1.5 font-semibold cursor-pointer ${
+                        otpFlowMode === 'returning'
+                          ? 'bg-gradient-to-r from-[#9f1d45] to-[#c23b5a] text-[#fff8f0]'
+                          : 'text-[#6c4134]'
+                      }`}
+                    >
+                      Returning OTP Sign In
+                    </button>
+                  </div>
+
+                  {otpFlowMode === 'onboard' && (
+                    <div className="rounded-xl border border-[#e6cab6] bg-[#fffaf4] p-4 space-y-3">
+                      <div className="flex flex-wrap items-end gap-2">
+                        <label className="flex-1 min-w-[200px] block text-xs">
+                          <span className="font-semibold text-[#5a2b20]">
+                            {activeTab === 'couple'
+                              ? 'Individual Bride / Groom Invitation Code'
+                              : 'Individual Guest Wedding Access Code'}
+                          </span>
+                          <input
+                            value={accessCode}
+                            onChange={(e) => setAccessCode(e.target.value.toUpperCase())}
+                            placeholder="e.g. RBEBR-ABCD-1234"
+                            className="mt-1 w-full rounded-xl border border-[#dfbda7] bg-white px-3 py-2 text-xs font-mono uppercase"
+                          />
+                        </label>
+                        <button
+                          type="button"
+                          disabled={loading || !accessCode.trim()}
+                          onClick={handleValidateInvitation}
+                          className="rounded-xl border border-[#9f1d45] bg-[#fdf0f5] px-4 py-2 text-xs font-bold text-[#9f1d45] hover:bg-[#9f1d45] hover:text-white transition disabled:opacity-50 cursor-pointer"
+                        >
+                          Verify Code
+                        </button>
+                      </div>
+
+                      {invitePreview && (
+                        <div className="rounded-lg bg-white border border-emerald-200 px-3 py-2 text-[11px] text-[#4b231b]">
+                          <strong>{invitePreview.wedding_title}</strong> ({invitePreview.couple_names}) · Invited as{' '}
+                          <span className="uppercase font-bold text-[#9f1d45]">{invitePreview.invite_type}</span> ·
+                          Verify contact matching <code>{invitePreview.masked_destination}</code>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  <form onSubmit={handleCompleteOtp} className="space-y-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <label className="block text-xs">
+                        <span className="font-semibold text-[#5a2b20]">Channel</span>
+                        <select
+                          value={channel}
+                          onChange={(e) => setChannel(e.target.value)}
+                          className="mt-1 w-full rounded-xl border border-[#dfbda7] bg-white px-3 py-2 text-xs"
+                        >
+                          <option value="sms">Phone (SMS OTP)</option>
+                          <option value="email">Email OTP</option>
+                        </select>
+                      </label>
+                      <label className="block text-xs sm:col-span-2">
+                        <span className="font-semibold text-[#5a2b20] inline-flex items-center gap-1">
+                          {channel === 'sms' ? <Phone className="h-3 w-3" /> : <Mail className="h-3 w-3" />}
+                          {channel === 'sms' ? 'Phone Number' : 'Email Address'}
+                        </span>
+                        <div className="mt-1 flex gap-2">
+                          <input
+                            required
+                            value={destination}
+                            onChange={(e) => setDestination(e.target.value)}
+                            placeholder={channel === 'sms' ? '+919800001111' : 'guest@example.com'}
+                            className="flex-1 rounded-xl border border-[#dfbda7] bg-white px-3 py-2 text-xs"
+                          />
+                          <button
+                            type="button"
+                            disabled={
+                              loading ||
+                              !destination.trim() ||
+                              (otpFlowMode === 'onboard' && !accessCode.trim())
+                            }
+                            onClick={handleSendOtp}
+                            className="rounded-xl border border-[#c96228] bg-[#fff4ec] px-3.5 py-2 text-xs font-bold text-[#9f1d45] hover:bg-[#9f1d45] hover:text-white transition disabled:opacity-50 cursor-pointer shrink-0"
+                          >
+                            Send OTP
+                          </button>
+                        </div>
+                      </label>
+                    </div>
+
+                    {otpFlowMode === 'onboard' && (
+                      <label className="block text-xs">
+                        <span className="font-semibold text-[#5a2b20]">Your Display Name (Optional)</span>
+                        <input
+                          value={fullName}
+                          onChange={(e) => setFullName(e.target.value)}
+                          placeholder="Leave blank to use invited name"
+                          className="mt-1 w-full rounded-xl border border-[#dfbda7] bg-white px-3 py-2 text-xs"
+                        />
+                      </label>
+                    )}
+
+                    {otpSent && (
+                      <div className="flex flex-wrap items-end gap-3 pt-1">
+                        <label className="block text-xs w-48">
+                          <span className="font-semibold text-[#5a2b20]">6-Digit OTP Code</span>
+                          <input
+                            required
+                            value={otpCode}
+                            onChange={(e) => setOtpCode(e.target.value)}
+                            placeholder="123456"
+                            maxLength={8}
+                            className="mt-1 w-full rounded-xl border border-[#dfbda7] bg-white px-3 py-2 text-xs font-mono tracking-widest"
+                          />
+                        </label>
+                        <button
+                          type="submit"
+                          disabled={loading || !otpCode.trim()}
+                          className="rounded-xl bg-gradient-to-r from-[#9f1d45] to-[#c23b5a] px-5 py-2.5 text-xs font-bold text-[#fff8f0] shadow-xs disabled:opacity-60 cursor-pointer"
+                        >
+                          {loading
+                            ? 'Verifying...'
+                            : otpFlowMode === 'returning'
+                              ? 'Verify & Sign In'
+                              : 'Verify OTP & Join Wedding'}
+                        </button>
+                      </div>
+                    )}
+                  </form>
+                </div>
+              )}
+
+              {/* 5. ADMIN LOGIN */}
+              {activeTab === 'admin' && (
+                <form onSubmit={handleAdminSubmit} className="space-y-4">
+                  <p className="text-xs text-[#7c5647] bg-[#fffaf4] border border-[#e6cab6] rounded-xl p-3">
+                    Platform Admin accounts are provisioned via secure server configuration. Public
+                    admin registration is disabled.
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <label className="block text-xs">
+                      <span className="font-semibold text-[#5a2b20]">Admin Email</span>
+                      <input
+                        type="email"
+                        required
+                        value={email}
+                        onChange={(e) => setEmail(e.target.value)}
+                        placeholder="admin@shunya.in"
+                        className="mt-1 w-full rounded-xl border border-[#dfbda7] bg-white px-3 py-2 text-xs"
+                      />
+                    </label>
+                    <label className="block text-xs">
+                      <span className="font-semibold text-[#5a2b20]">Password</span>
+                      <input
+                        type="password"
+                        required
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        placeholder="Enter admin password"
+                        className="mt-1 w-full rounded-xl border border-[#dfbda7] bg-white px-3 py-2 text-xs"
+                      />
+                    </label>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <button
+                      type="submit"
+                      disabled={loading}
+                      className="rounded-xl bg-gradient-to-r from-[#1f2a68] to-[#5b21b6] px-5 py-2.5 text-xs font-bold text-[#fff8f0] shadow-xs disabled:opacity-60 cursor-pointer"
+                    >
+                      {loading ? 'Signing in...' : 'Admin Sign In'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openInlineReset('request')}
+                      className="text-xs font-semibold text-[#1f2a68] hover:underline cursor-pointer"
+                    >
+                      Forgot / Reset password?
+                    </button>
+                  </div>
+                </form>
+              )}
+            </>
           )}
         </div>
       </section>

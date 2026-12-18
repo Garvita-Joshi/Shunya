@@ -71,18 +71,20 @@ const SERVICES = [
 
 export default function ServicesSection() {
   return (
-    <section id="services" className="py-12 sm:py-16 scroll-mt-20">
+    <section id="services" className="py-10 sm:py-14 scroll-mt-20">
       <div className="mx-auto max-w-7xl px-4 sm:px-6 space-y-8">
-        <div className="text-center max-w-2xl mx-auto space-y-2.5 jaipur-card rounded-2xl px-6 py-5">
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-[#e5a3ba] bg-[#fdf0f5] px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-[#9f1d45]">
-            <BellRing className="h-3 w-3 text-[#d97706]" /> Our Services
-          </span>
-          <h2 className="font-royal text-3xl sm:text-4xl font-bold text-[#7a1837]">
-            Everything Your Celebration Needs Under One Roof
-          </h2>
-          <p className="text-xs sm:text-sm text-[#6e525b]">
-            Purpose-built capabilities for wedding organisations, planners, couples, and guests.
-          </p>
+        <div className="w-full flex justify-center">
+          <div className="flex flex-col items-center justify-center text-center w-full max-w-3xl space-y-2.5 jaipur-card rounded-2xl px-6 sm:px-10 py-6">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-[#e5a3ba] bg-[#fdf0f5] px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-[#9f1d45]">
+              <BellRing className="h-3 w-3 text-[#d97706]" /> Our Services
+            </span>
+            <h2 className="font-royal text-3xl sm:text-4xl font-bold text-[#7a1837]">
+              Everything Your Celebration Needs Under One Roof
+            </h2>
+            <p className="text-xs sm:text-sm text-[#6e525b]">
+              Purpose-built capabilities for wedding organisations, planners, couples, and guests.
+            </p>
+          </div>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5">

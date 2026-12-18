@@ -120,21 +120,6 @@ export default function HeroSection({ onStartPlanning, onExploreServices }) {
                     </div>
                   </div>
                 </div>
-
-                {/* Bottom Frosted Caption Card */}
-                <div className="rounded-2xl bg-[#fffaf4]/92 backdrop-blur-md border border-[#e6cbb8] p-3.5 shadow-lg flex items-center justify-between gap-3">
-                  <div>
-                    <div className="font-royal text-base font-bold text-[#7a1837] leading-tight">
-                      Seamless Hospitality at Any Scale
-                    </div>
-                    <div className="text-[11px] text-[#6e525b] mt-0.5">
-                      Intimate 50-guest Sangeets to 2,000-guest Royal Receptions
-                    </div>
-                  </div>
-                  <span className="shrink-0 rounded-xl bg-gradient-to-br from-[#9f1d45] to-[#d97706] px-2.5 py-1.5 font-mono text-[11px] font-bold text-white">
-                    0 Splits
-                  </span>
-                </div>
               </div>
             </div>
           </div>

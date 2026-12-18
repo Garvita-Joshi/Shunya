@@ -40,12 +40,11 @@ export default function CtaAndFooter({ onGetStarted, onScrollTo, onOpenInfoModal
       </section>
 
       {/* Contact & Footer */}
-      <footer id="contact" className="pt-4 pb-10 scroll-mt-20">
-        <div className="mx-auto max-w-7xl px-4 sm:px-6">
-          <div className="jaipur-card rounded-3xl overflow-hidden">
-            <div className="jaipur-ribbon h-1 w-full" />
+      <footer id="contact" className="w-full pt-6 scroll-mt-20">
+        <div className="jaipur-card w-full rounded-none border-x-0 border-b-0 overflow-hidden">
+          <div className="jaipur-ribbon h-1 w-full" />
 
-            <div className="p-7 sm:p-10 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-8">
+          <div className="mx-auto max-w-7xl px-6 sm:px-10 py-8 sm:py-10 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-8">
               {/* Brand & About Column */}
               <div className="lg:col-span-4 space-y-3.5">
                 <div className="flex items-center gap-3">
@@ -178,13 +177,14 @@ export default function CtaAndFooter({ onGetStarted, onScrollTo, onOpenInfoModal
               </div>
             </div>
 
-            <div className="border-t border-[#efdccb] bg-[#fffaf4]/80 px-7 sm:px-10 py-4 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#7c5647]">
-              <span>&copy; {new Date().getFullYear()} Shunya — Royal Indian Wedding Management Platform.</span>
-              <span className="font-royal text-sm font-semibold text-[#7a1837]">
-                ✦ Crafted with Tradition &amp; Precision ✦
-              </span>
+            <div className="border-t border-[#efdccb] bg-[#fffaf4]/80">
+              <div className="mx-auto max-w-7xl px-6 sm:px-10 py-4 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#7c5647]">
+                <span>&copy; {new Date().getFullYear()} Shunya — Royal Indian Wedding Management Platform.</span>
+                <span className="font-royal text-sm font-semibold text-[#7a1837]">
+                  ✦ Crafted with Tradition &amp; Precision ✦
+                </span>
+              </div>
             </div>
-          </div>
         </div>
       </footer>
     </>

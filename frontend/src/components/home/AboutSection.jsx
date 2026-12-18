@@ -49,8 +49,8 @@ export default function AboutSection() {
             <div className="lg:col-span-5 space-y-4">
               <div className="relative rounded-2xl overflow-hidden border-2 border-[#e6cbb8] shadow-xl aspect-[4/3] group">
                 <img
-                  src="/jaipur/05-dil-se-desi.jpg"
-                  alt="Dil Se Desi Indian Wedding Spirit"
+                  src="/jaipur/kulfi-heritage.jpg"
+                  alt="Shunya Royal Indian Celebrations"
                   className="h-full w-full object-cover object-center group-hover:scale-105 transition-transform duration-500"
                 />
                 <div className="absolute inset-0 bg-gradient-to-t from-[#4b1024]/75 via-transparent to-transparent" />
@@ -64,22 +64,12 @@ export default function AboutSection() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div className="rounded-2xl overflow-hidden border border-[#e6cbb8] h-28 shadow-sm">
-                  <img
-                    src="/jaipur/08-pink-arches.jpg"
-                    alt="Jaipur Pink City Heritage Arches"
-                    className="h-full w-full object-cover"
-                  />
-                </div>
-                <div className="rounded-2xl border border-[#e6cbb8] bg-gradient-to-br from-[#fdf0f5] to-[#fff8ed] p-4 flex flex-col justify-center">
-                  <div className="font-royal text-3xl font-bold text-[#7a1837] leading-none">
-                    1 Platform
-                  </div>
-                  <p className="text-[11px] text-[#6e525b] mt-1.5 leading-snug">
-                    Connecting Couples, Organisations, Employees &amp; Every Guest
-                  </p>
-                </div>
+              <div className="rounded-2xl overflow-hidden border border-[#e6cbb8] h-32 shadow-sm">
+                <img
+                  src="/jaipur/08-pink-arches.jpg"
+                  alt="Jaipur Pink City Heritage Arches"
+                  className="h-full w-full object-cover"
+                />
               </div>
             </div>
 

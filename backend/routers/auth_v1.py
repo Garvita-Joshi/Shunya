@@ -20,11 +20,19 @@ from backend.schemas.auth import (
     OTPRequestPayload,
     OrganisationLoginRequest,
     OrganisationRegisterRequest,
+    PasswordChangePayload,
+    PasswordResetConfirmPayload,
+    PasswordResetRequestPayload,
 )
 from backend.services.invitation_service import (
     complete_couple_onboarding,
     complete_guest_onboarding,
     validate_invitation_code,
+)
+from backend.services.recovery_service import (
+    change_own_password,
+    confirm_password_reset,
+    request_public_password_reset,
 )
 from backend.services.auth_service import (
     authenticate_admin,
@@ -398,5 +406,78 @@ def guest_onboard(
         "expires_in": expires_in,
         "wedding_id": membership.wedding_id,
         "solver_guest_id": membership.solver_guest_id,
+        "user": serialize_user_profile(db, user),
+    }
+
+
+@router.post("/password-reset/request")
+def password_reset_request(
+    payload: PasswordResetRequestPayload,
+    request: Request,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    request_public_password_reset(
+        db,
+        email=payload.email,
+        requester_ip=_client_ip(request),
+        settings=get_settings(),
+    )
+    # Generic response prevents email/role enumeration
+    return {
+        "message": "If an eligible Admin or Organisation account exists for that email, a reset link has been sent."
+    }
+
+
+@router.post("/password-reset/confirm")
+def password_reset_confirm(
+    payload: PasswordResetConfirmPayload,
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    confirm_password_reset(
+        db,
+        token=payload.token,
+        new_password=payload.new_password,
+        ip_address=_client_ip(request),
+    )
+    clear_refresh_cookie(response, get_settings())
+    return {"message": "Password reset successfully. Please sign in with your new password."}
+
+
+@router.post("/password/change")
+def password_change(
+    payload: PasswordChangePayload,
+    request: Request,
+    response: Response,
+    authorization: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    cfg = get_settings()
+    token = _extract_bearer_token(authorization)
+    if not token:
+        raise HTTPException(status_code=401, detail="Missing bearer access token.")
+    user = get_user_from_access_token(db, token, cfg)
+    user = change_own_password(
+        db,
+        user=user,
+        current_password=payload.current_password,
+        new_password=payload.new_password,
+        ip_address=_client_ip(request),
+    )
+    # Issue a fresh session immediately after password change
+    access_token, expires_in, raw_refresh, _ = create_auth_session(
+        db,
+        user=user,
+        user_agent=request.headers.get("user-agent"),
+        ip_address=_client_ip(request),
+        settings=cfg,
+    )
+    set_refresh_cookie(response, raw_refresh, cfg)
+    return {
+        "message": "Password changed successfully.",
+        "access_token": access_token,
+        "token_type": "bearer",
+        "expires_in": expires_in,
         "user": serialize_user_profile(db, user),
     }

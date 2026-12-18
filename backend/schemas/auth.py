@@ -59,3 +59,17 @@ class InvitationOnboardRequest(BaseModel):
     channel: Literal["email", "sms"] = "sms"
     otp_code: str = Field(..., min_length=4, max_length=12)
     full_name: Optional[str] = Field(default=None, max_length=160)
+
+
+class PasswordResetRequestPayload(BaseModel):
+    email: str = Field(..., min_length=3, max_length=255)
+
+
+class PasswordResetConfirmPayload(BaseModel):
+    token: str = Field(..., min_length=10, max_length=256)
+    new_password: str = Field(..., min_length=8, max_length=128)
+
+
+class PasswordChangePayload(BaseModel):
+    current_password: str = Field(..., min_length=1, max_length=128)
+    new_password: str = Field(..., min_length=8, max_length=128)

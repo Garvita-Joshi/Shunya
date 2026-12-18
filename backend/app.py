@@ -956,6 +956,13 @@ def execute_chatbot_command(req: ChatbotCommandRequest) -> dict[str, Any]:
     }
 
 
+# Mount Role-Based Wedding Management Platform & Customer Support routes
+from .db import init_and_seed_db  # noqa: E402
+from .platform_routes import router as platform_rbac_router  # noqa: E402
+
+init_and_seed_db()
+app.include_router(platform_rbac_router)
+
 # Optional: serve production frontend build if present
 FRONTEND_DIST = ROOT_DIR / "frontend" / "dist"
 if FRONTEND_DIST.exists():

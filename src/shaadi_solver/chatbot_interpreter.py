@@ -471,18 +471,33 @@ def interpret_chatbot_command(
     try:
         is_google_key = resolved_key.startswith("AIza") or resolved_key.startswith("AQ.")
         if is_google_key:
-            url = (
-                "https://generativelanguage.googleapis.com/v1beta/models/"
-                f"gemini-2.5-flash:generateContent?key={resolved_key}"
+            urls = (
+                [
+                    f"https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-2.5-flash:generateContent?key={resolved_key}",
+                    f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={resolved_key}",
+                ]
+                if resolved_key.startswith("AQ.")
+                else [
+                    f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={resolved_key}",
+                ]
             )
             payload = {
                 "contents": [{"role": "user", "parts": [{"text": f"{SYSTEM_PROMPT}\n\n{user_ctx}"}]}],
                 "generationConfig": {"responseMimeType": "application/json", "temperature": 0.1},
             }
+            last_err: Optional[Exception] = None
+            body = None
             with httpx.Client(timeout=12.0) as hc:
-                resp = hc.post(url, json=payload)
-                resp.raise_for_status()
-                body = resp.json()
+                for url in urls:
+                    try:
+                        resp = hc.post(url, json=payload)
+                        resp.raise_for_status()
+                        body = resp.json()
+                        break
+                    except Exception as exc:
+                        last_err = exc
+            if body is None:
+                raise last_err or RuntimeError("Google Gemini endpoint failed")
             raw_text = body["candidates"][0]["content"]["parts"][0]["text"]
             parsed = json.loads(raw_text)
             parsed["provider_used"] = "gemini"

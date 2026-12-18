@@ -1,19 +1,29 @@
 import { useEffect, useMemo, useState } from 'react'
 import {
+  ArrowLeft,
   ArrowRight,
   BarChart3,
   Beaker,
+  Bell,
+  Building2,
+  Calendar,
   CalendarPlus,
   CheckCircle2,
   Cpu,
   Database,
+  Heart,
+  LifeBuoy,
+  LogIn,
+  LogOut,
   Play,
   Plus,
   RotateCcw,
   ShieldAlert,
+  ShieldCheck,
   Sparkles,
   Trash2,
   Upload,
+  UserCheck,
   Users,
   Zap,
 } from 'lucide-react'
@@ -32,6 +42,23 @@ import GuestExplainDrawer from './components/GuestExplainDrawer'
 import InputEditor from './components/InputEditor'
 import Phase2Workspace from './components/Phase2Workspace'
 import SeatingCanvas from './components/SeatingCanvas'
+import AdminDashboard from './platform/AdminDashboard'
+import AuthPortal from './platform/AuthPortal'
+import CoupleDashboard from './platform/CoupleDashboard'
+import EmployeeDashboard from './platform/EmployeeDashboard'
+import GuestDashboard from './platform/GuestDashboard'
+import OrganisationDashboard from './platform/OrganisationDashboard'
+import SupportCenter from './platform/SupportCenter'
+import HomePage from './pages/HomePage'
+import {
+  fetchCurrentUser,
+  fetchNotifications,
+  fetchWeddingSeating,
+  getStoredToken,
+  markAllNotificationsRead,
+  markNotificationRead,
+  setStoredToken,
+} from './platform/platformApi'
 import {
   loadSavedCustomDatasets,
   saveCustomDatasets,
@@ -83,7 +110,119 @@ export default function App() {
   })
   const [pendingBotUpdate, setPendingBotUpdate] = useState(null)
 
+  // RBAC Platform Auth, Public Homepage Route, Notifications & Support state
+  const [authUser, setAuthUser] = useState(null)
+  const [publicView, setPublicView] = useState(() =>
+    typeof window !== 'undefined' && window.location.pathname === '/auth' ? 'auth' : 'home'
+  )
+  const [notifications, setNotifications] = useState([])
+  const [unreadCount, setUnreadCount] = useState(0)
+  const [showNotifMenu, setShowNotifMenu] = useState(false)
+  const [supportWeddings, setSupportWeddings] = useState([])
+  const [defaultSupportWeddingId, setDefaultSupportWeddingId] = useState(null)
+
+  const navigatePublic = (nextView) => {
+    setPublicView(nextView)
+    if (typeof window !== 'undefined') {
+      const targetPath = nextView === 'auth' ? '/auth' : '/'
+      if (window.location.pathname !== targetPath) {
+        window.history.pushState({}, '', targetPath)
+      }
+      window.scrollTo({ top: 0, behavior: 'smooth' })
+    }
+  }
+
   useEffect(() => {
+    const onPopState = () => {
+      setPublicView(window.location.pathname === '/auth' ? 'auth' : 'home')
+    }
+    window.addEventListener('popstate', onPopState)
+    return () => window.removeEventListener('popstate', onPopState)
+  }, [])
+
+  const defaultTabForRole = (role) => {
+    if (role === 'admin') return 'admin'
+    if (role === 'organisation') return 'org'
+    if (role === 'employee') return 'employee'
+    if (role === 'couple') return 'couple'
+    if (role === 'guest') return 'guest'
+    return 'event'
+  }
+
+  const refreshNotifications = async () => {
+    if (!getStoredToken()) return
+    try {
+      const res = await fetchNotifications()
+      setNotifications(res.notifications || [])
+      setUnreadCount(res.unread_count || 0)
+    } catch {
+      // ignore
+    }
+  }
+
+  // Restore existing authenticated session if JWT is saved in localStorage
+  useEffect(() => {
+    if (!getStoredToken()) return
+    fetchCurrentUser()
+      .then((res) => {
+        if (res?.user) {
+          setAuthUser(res.user)
+          setPhaseTab(defaultTabForRole(res.user.role))
+          refreshNotifications()
+        }
+      })
+      .catch(() => {
+        setStoredToken('')
+      })
+  }, [])
+
+  const handleAuthenticated = (user) => {
+    setAuthUser(user)
+    setPhaseTab(defaultTabForRole(user.role))
+    setToast(`Signed in as ${user.full_name} (${user.role}).`)
+    refreshNotifications()
+  }
+
+  const handleSignOut = () => {
+    setStoredToken('')
+    setAuthUser(null)
+    setNotifications([])
+    setUnreadCount(0)
+    setShowNotifMenu(false)
+    navigatePublic('home')
+    setToast('Signed out cleanly.')
+  }
+
+  const handleOpenWeddingInStudio = async (weddingId, targetMode = 'event') => {
+    try {
+      const res = await fetchWeddingSeating(weddingId)
+      if (!res?.problem) return
+      const loadedProb = cloneProblem(res.problem)
+      if (targetMode === 'live') {
+        setPendingPhase2Dataset({
+          id: `wedding_${weddingId}`,
+          title: res.wedding?.title || loadedProb.name,
+          source: 'Platform Wedding',
+          createdAt: new Date().toISOString(),
+          problem: loadedProb,
+        })
+        setPhaseTab('live')
+      } else {
+        setProblem(loadedProb)
+        setInitialEventSnapshot(cloneProblem(loadedProb))
+        setGreedyResult(null)
+        setCpsatResult(null)
+        setPhaseTab('event')
+      }
+      setToast(`Loaded "${res.wedding?.title}" into ${targetMode === 'live' ? 'Live-Event Reallocation' : 'Event Planning Studio'}.`)
+    } catch (err) {
+      setError(err.message)
+    }
+  }
+
+  // Load internal solver schema & starter event ONLY for authorised authenticated roles
+  useEffect(() => {
+    if (!authUser || !['admin', 'organisation', 'employee'].includes(authUser.role)) return
     let cancelled = false
     async function init() {
       try {
@@ -117,7 +256,7 @@ export default function App() {
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [authUser])
 
   useEffect(() => {
     saveCustomDatasets(customDatasets)
@@ -425,6 +564,61 @@ export default function App() {
     }
   }
 
+  // Public Homepage & Auth Entry Point (strictly hides internal dashboards, solver & dev tools until signed in)
+  if (!authUser) {
+    if (publicView === 'auth') {
+      return (
+        <div className="min-h-screen text-[#2c1810] pb-14">
+          <div className="jaipur-ribbon h-1.5 w-full" />
+          <header className="sticky top-0 z-30 border-b border-[#d8b49b]/70 bg-[#fff8f1]/92 backdrop-blur-md shadow-[0_4px_20px_-10px_rgba(122,31,61,0.18)]">
+            <div className="mx-auto max-w-7xl px-4 sm:px-6 py-3 flex items-center justify-between gap-4">
+              <button
+                type="button"
+                onClick={() => navigatePublic('home')}
+                className="flex items-center gap-3 text-left cursor-pointer"
+              >
+                <div className="h-11 w-9 jharokha-frame overflow-hidden border-2 border-[#d97706] shadow-md bg-[#a93b2d] shrink-0 ring-2 ring-[#f6c4d5]/60">
+                  <img
+                    src="/jaipur/09-nimbu-mirchi-logo.jpg"
+                    alt="Shunya Nimbu Mirchi Logo"
+                    className="h-full w-full object-cover object-center scale-105"
+                  />
+                </div>
+                <div>
+                  <span className="font-royal text-2xl font-bold tracking-tight text-[#7a1837] leading-none">
+                    Shunya
+                  </span>
+                  <p className="text-[11px] text-[#7c5647] mt-0.5">
+                    Indian Wedding Planning &amp; Management Platform
+                  </p>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => navigatePublic('home')}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[#dfbfa8] bg-white px-3.5 py-2 text-xs font-semibold text-[#7a1837] hover:bg-[#fdf0f5] transition cursor-pointer"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" /> Back to Homepage
+              </button>
+            </div>
+          </header>
+
+          <main className="mx-auto max-w-7xl px-4 sm:px-6 pt-8">
+            <AuthPortal onAuthenticated={handleAuthenticated} />
+          </main>
+        </div>
+      )
+    }
+
+    return (
+      <HomePage
+        onSignIn={() => navigatePublic('auth')}
+        onGetStarted={() => navigatePublic('auth')}
+      />
+    )
+  }
+
   return (
     <div className="min-h-screen text-[#2c1810] pb-14">
       {/* Ornamental Jaipur Pink-City Top Ribbon */}
@@ -468,49 +662,249 @@ export default function App() {
             </div>
 
             <div className="inline-flex flex-wrap rounded-xl border border-[#dfbda7] bg-[#f7e7da]/80 p-1 text-xs">
-              <button
-                type="button"
-                onClick={() => setPhaseTab('event')}
-                className={`rounded-lg px-3.5 py-1.5 font-semibold transition cursor-pointer ${phaseTab === 'event'
-                    ? 'bg-gradient-to-r from-[#9f1d45] to-[#c23b5a] text-[#fff8f0] shadow-xs'
-                    : 'text-[#6c4134] hover:text-[#7a1837]'
-                  }`}
-              >
-                Event Planning
-              </button>
-              <button
-                type="button"
-                onClick={() => setPhaseTab('compare')}
-                className={`inline-flex items-center gap-1 rounded-lg px-3.5 py-1.5 font-semibold transition cursor-pointer ${phaseTab === 'compare'
-                    ? 'bg-gradient-to-r from-[#9f1d45] to-[#c23b5a] text-[#fff8f0] shadow-xs'
-                    : 'text-[#6c4134] hover:text-[#7a1837]'
-                  }`}
-              >
-                <BarChart3 className="h-3.5 w-3.5" />
-                Algorithm Comparison
-              </button>
-              <button
-                type="button"
-                onClick={() => setPhaseTab('live')}
-                className={`rounded-lg px-3.5 py-1.5 font-semibold transition cursor-pointer ${phaseTab === 'live'
-                    ? 'bg-gradient-to-r from-[#9f1d45] to-[#c23b5a] text-[#fff8f0] shadow-xs'
-                    : 'text-[#6c4134] hover:text-[#7a1837]'
-                  }`}
-              >
-                Live-Event Reallocation
-              </button>
-              <button
-                type="button"
-                onClick={() => setPhaseTab('lab')}
-                className={`inline-flex items-center gap-1 rounded-lg px-3 py-1.5 font-semibold transition cursor-pointer ${phaseTab === 'lab'
-                    ? 'bg-gradient-to-r from-[#1f2a68] to-[#5b21b6] text-[#fff8f0] shadow-xs'
-                    : 'text-[#6c4134] hover:text-[#1f2a68]'
-                  }`}
-              >
-                <Beaker className="h-3.5 w-3.5" />
-                Developer Mode · Lab
-              </button>
+              {authUser?.role === 'admin' && (
+                <button
+                  type="button"
+                  onClick={() => setPhaseTab('admin')}
+                  className={`inline-flex items-center gap-1 rounded-lg px-3 py-1.5 font-semibold transition cursor-pointer ${phaseTab === 'admin'
+                      ? 'bg-gradient-to-r from-[#1f2a68] to-[#5b21b6] text-[#fff8f0] shadow-xs'
+                      : 'text-[#6c4134] hover:text-[#1f2a68]'
+                    }`}
+                >
+                  <ShieldCheck className="h-3.5 w-3.5" /> Admin Console
+                </button>
+              )}
+              {authUser?.role === 'organisation' && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setPhaseTab('org')}
+                    className={`inline-flex items-center gap-1 rounded-lg px-3 py-1.5 font-semibold transition cursor-pointer ${phaseTab === 'org'
+                        ? 'bg-gradient-to-r from-[#9f1d45] to-[#c23b5a] text-[#fff8f0] shadow-xs'
+                        : 'text-[#6c4134] hover:text-[#7a1837]'
+                      }`}
+                  >
+                    <Building2 className="h-3.5 w-3.5" /> Organisation Hub
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPhaseTab('org_calendar')}
+                    className={`inline-flex items-center gap-1 rounded-lg px-3 py-1.5 font-semibold transition cursor-pointer ${phaseTab === 'org_calendar'
+                        ? 'bg-gradient-to-r from-[#9f1d45] to-[#c23b5a] text-[#fff8f0] shadow-xs'
+                        : 'text-[#6c4134] hover:text-[#7a1837]'
+                      }`}
+                  >
+                    <Calendar className="h-3.5 w-3.5" /> Calendar
+                  </button>
+                </>
+              )}
+              {authUser?.role === 'employee' && (
+                <button
+                  type="button"
+                  onClick={() => setPhaseTab('employee')}
+                  className={`inline-flex items-center gap-1 rounded-lg px-3 py-1.5 font-semibold transition cursor-pointer ${phaseTab === 'employee'
+                      ? 'bg-gradient-to-r from-[#0d9488] to-[#1f2a68] text-[#fff8f0] shadow-xs'
+                      : 'text-[#6c4134] hover:text-[#0f766e]'
+                    }`}
+                >
+                  <UserCheck className="h-3.5 w-3.5" /> Employee Workspace
+                </button>
+              )}
+              {authUser?.role === 'couple' && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setPhaseTab('couple')}
+                    className={`inline-flex items-center gap-1 rounded-lg px-3 py-1.5 font-semibold transition cursor-pointer ${phaseTab === 'couple'
+                        ? 'bg-gradient-to-r from-[#9f1d45] to-[#c23b5a] text-[#fff8f0] shadow-xs'
+                        : 'text-[#6c4134] hover:text-[#7a1837]'
+                      }`}
+                  >
+                    <Heart className="h-3.5 w-3.5" /> My Wedding
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPhaseTab('couple_seating')}
+                    className={`inline-flex items-center gap-1 rounded-lg px-3 py-1.5 font-semibold transition cursor-pointer ${phaseTab === 'couple_seating'
+                        ? 'bg-gradient-to-r from-[#9f1d45] to-[#c23b5a] text-[#fff8f0] shadow-xs'
+                        : 'text-[#6c4134] hover:text-[#7a1837]'
+                      }`}
+                  >
+                    <Sparkles className="h-3.5 w-3.5" /> Seating Plan
+                  </button>
+                </>
+              )}
+              {authUser?.role === 'guest' && (
+                <button
+                  type="button"
+                  onClick={() => setPhaseTab('guest')}
+                  className={`inline-flex items-center gap-1 rounded-lg px-3 py-1.5 font-semibold transition cursor-pointer ${phaseTab === 'guest'
+                      ? 'bg-gradient-to-r from-[#9f1d45] to-[#c23b5a] text-[#fff8f0] shadow-xs'
+                      : 'text-[#6c4134] hover:text-[#7a1837]'
+                    }`}
+                >
+                  <Sparkles className="h-3.5 w-3.5" /> My Invitation &amp; Seat
+                </button>
+              )}
+
+              {authUser && (
+                <button
+                  type="button"
+                  onClick={() => setPhaseTab('support')}
+                  className={`inline-flex items-center gap-1 rounded-lg px-3 py-1.5 font-semibold transition cursor-pointer ${phaseTab === 'support'
+                      ? 'bg-gradient-to-r from-[#0d9488] to-[#1f2a68] text-[#fff8f0] shadow-xs'
+                      : 'text-[#6c4134] hover:text-[#0f766e]'
+                    }`}
+                >
+                  <LifeBuoy className="h-3.5 w-3.5" /> Support
+                </button>
+              )}
+
+              {(!authUser || ['admin', 'organisation', 'employee'].includes(authUser.role)) && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setPhaseTab('event')}
+                    className={`rounded-lg px-3.5 py-1.5 font-semibold transition cursor-pointer ${phaseTab === 'event'
+                        ? 'bg-gradient-to-r from-[#9f1d45] to-[#c23b5a] text-[#fff8f0] shadow-xs'
+                        : 'text-[#6c4134] hover:text-[#7a1837]'
+                      }`}
+                  >
+                    Event Planning
+                  </button>
+                  {(!authUser || ['admin', 'organisation'].includes(authUser.role)) && (
+                    <button
+                      type="button"
+                      onClick={() => setPhaseTab('compare')}
+                      className={`inline-flex items-center gap-1 rounded-lg px-3.5 py-1.5 font-semibold transition cursor-pointer ${phaseTab === 'compare'
+                          ? 'bg-gradient-to-r from-[#9f1d45] to-[#c23b5a] text-[#fff8f0] shadow-xs'
+                          : 'text-[#6c4134] hover:text-[#7a1837]'
+                        }`}
+                    >
+                      <BarChart3 className="h-3.5 w-3.5" />
+                      Algorithm Comparison
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setPhaseTab('live')}
+                    className={`rounded-lg px-3.5 py-1.5 font-semibold transition cursor-pointer ${phaseTab === 'live'
+                        ? 'bg-gradient-to-r from-[#9f1d45] to-[#c23b5a] text-[#fff8f0] shadow-xs'
+                        : 'text-[#6c4134] hover:text-[#7a1837]'
+                      }`}
+                  >
+                    Live-Event Reallocation
+                  </button>
+                </>
+              )}
+
+              {(!authUser || authUser.role === 'admin') && (
+                <button
+                  type="button"
+                  onClick={() => setPhaseTab('lab')}
+                  className={`inline-flex items-center gap-1 rounded-lg px-3 py-1.5 font-semibold transition cursor-pointer ${phaseTab === 'lab'
+                      ? 'bg-gradient-to-r from-[#1f2a68] to-[#5b21b6] text-[#fff8f0] shadow-xs'
+                      : 'text-[#6c4134] hover:text-[#1f2a68]'
+                    }`}
+                >
+                  <Beaker className="h-3.5 w-3.5" />
+                  Developer Mode · Lab
+                </button>
+              )}
             </div>
+          </div>
+
+          {/* Right: Role Sign In / User Pill & Notifications */}
+          <div className="flex items-center gap-2 relative">
+            {!authUser ? (
+              <button
+                type="button"
+                onClick={() => setPhaseTab(phaseTab === 'portal' ? 'event' : 'portal')}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#9f1d45] via-[#be315a] to-[#c96228] px-3.5 py-2 text-xs font-bold text-[#fffaf2] shadow-sm hover:brightness-105 transition cursor-pointer"
+              >
+                <LogIn className="h-3.5 w-3.5" />
+                {phaseTab === 'portal' ? 'Back to Solver' : 'Sign In · Role Portal'}
+              </button>
+            ) : (
+              <>
+                {/* Notifications Bell */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowNotifMenu((v) => !v)
+                    refreshNotifications()
+                  }}
+                  aria-label="Notifications"
+                  className="relative rounded-xl border border-[#dfbda7] bg-white px-2.5 py-2 text-[#7a1837] hover:bg-[#fdf0f5] transition cursor-pointer"
+                >
+                  <Bell className="h-4 w-4" />
+                  {unreadCount > 0 && (
+                    <span className="absolute -top-1 -right-1 h-4 min-w-[16px] rounded-full bg-[#db2777] px-1 text-[9px] font-bold text-white flex items-center justify-center">
+                      {unreadCount}
+                    </span>
+                  )}
+                </button>
+
+                {showNotifMenu && (
+                  <div className="absolute right-0 top-12 z-50 w-80 rounded-2xl border border-[#d8b49b] bg-[#fffaf4] shadow-2xl overflow-hidden text-xs">
+                    <div className="jaipur-card-header px-4 py-2.5 flex items-center justify-between">
+                      <span className="font-bold text-[#7a1837]">Notifications ({unreadCount} unread)</span>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await markAllNotificationsRead()
+                          refreshNotifications()
+                        }}
+                        className="text-[10px] font-semibold text-[#9f1d45] hover:underline cursor-pointer"
+                      >
+                        Mark all read
+                      </button>
+                    </div>
+                    <div className="divide-y divide-[#efdccb] max-h-72 overflow-y-auto">
+                      {notifications.length === 0 ? (
+                        <div className="p-4 text-center text-[#7c5647]">No notifications yet.</div>
+                      ) : (
+                        notifications.map((n) => (
+                          <button
+                            key={n.id}
+                            type="button"
+                            onClick={async () => {
+                              await markNotificationRead(n.id)
+                              refreshNotifications()
+                              setShowNotifMenu(false)
+                              if (n.link_tab === 'support') setPhaseTab('support')
+                            }}
+                            className={`w-full text-left px-4 py-2.5 hover:bg-[#fdf0f5] transition cursor-pointer ${
+                              !n.is_read ? 'bg-[#fdf0f5]/60' : 'bg-white'
+                            }`}
+                          >
+                            <div className="font-bold text-[#3b1521]">{n.title}</div>
+                            <div className="text-[11px] text-[#6e525b] mt-0.5">{n.body}</div>
+                          </button>
+                        ))
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                <div className="hidden sm:flex items-center gap-2 rounded-xl border border-[#dfbda7] bg-white px-3 py-1.5 text-xs">
+                  <span className="rounded-full bg-[#fdf0f5] border border-[#e5a3ba] px-2 py-0.5 text-[10px] font-bold uppercase text-[#9f1d45]">
+                    {authUser.role}
+                  </span>
+                  <span className="font-semibold text-[#3b1521] max-w-[140px] truncate">
+                    {authUser.full_name}
+                  </span>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleSignOut}
+                  className="inline-flex items-center gap-1 rounded-xl border border-[#dfbda7] bg-white px-3 py-2 text-xs font-semibold text-[#7a1837] hover:bg-red-50 hover:text-red-700 transition cursor-pointer"
+                >
+                  <LogOut className="h-3.5 w-3.5" /> Sign Out
+                </button>
+              </>
+            )}
           </div>
 
         </div>
@@ -535,7 +929,53 @@ export default function App() {
           </div>
         )}
 
-        {phaseTab === 'live' ? (
+        {phaseTab === 'portal' ? (
+          <AuthPortal onAuthenticated={handleAuthenticated} />
+        ) : phaseTab === 'admin' && authUser?.role === 'admin' ? (
+          <AdminDashboard onOpenWeddingInStudio={handleOpenWeddingInStudio} />
+        ) : (phaseTab === 'org' || phaseTab === 'org_calendar') &&
+          ['organisation', 'admin'].includes(authUser?.role) ? (
+          <OrganisationDashboard
+            initialTab={phaseTab === 'org_calendar' ? 'calendar' : 'weddings'}
+            onOpenWeddingInStudio={handleOpenWeddingInStudio}
+          />
+        ) : phaseTab === 'employee' &&
+          ['employee', 'organisation', 'admin'].includes(authUser?.role) ? (
+          <EmployeeDashboard
+            user={authUser}
+            onOpenWeddingInStudio={handleOpenWeddingInStudio}
+            onOpenSupport={() => setPhaseTab('support')}
+          />
+        ) : (phaseTab === 'couple' || phaseTab === 'couple_seating') &&
+          ['couple', 'admin', 'organisation'].includes(authUser?.role) ? (
+          <CoupleDashboard
+            initialSection={phaseTab === 'couple_seating' ? 'seating' : 'overview'}
+            onOpenSupport={() => setPhaseTab('support')}
+            onWeddingLoaded={(list) => {
+              setSupportWeddings(list)
+              if (list[0]) setDefaultSupportWeddingId(list[0].id)
+            }}
+          />
+        ) : phaseTab === 'guest' && ['guest', 'admin'].includes(authUser?.role) ? (
+          <GuestDashboard
+            user={authUser}
+            onInvitationsLoaded={(list) => {
+              setSupportWeddings(list)
+              if (list[0]) setDefaultSupportWeddingId(list[0].id)
+            }}
+            onOpenSupport={(wid) => {
+              if (wid) setDefaultSupportWeddingId(wid)
+              setPhaseTab('support')
+            }}
+          />
+        ) : phaseTab === 'support' && authUser ? (
+          <SupportCenter
+            user={authUser}
+            availableWeddings={supportWeddings}
+            defaultWeddingId={defaultSupportWeddingId}
+            onNotificationsChanged={refreshNotifications}
+          />
+        ) : phaseTab === 'live' ? (
           <Phase2Workspace
             customDatasets={customDatasets}
             onOpenDatasetModal={() => setIsDatasetModalOpen(true)}
@@ -1090,20 +1530,22 @@ export default function App() {
         }}
       />
 
-      {/* Background-Removed Jaipur Auto-Rickshaw Live Allocation & Diplomacy Chatbot */}
-      <AutoChatbot
-        liveSessionId={liveSessionInfo.sessionId}
-        liveProblem={liveSessionInfo.problem}
-        fallbackProblem={problem}
-        liveMode={liveSessionInfo.mode}
-        timeLimitSeconds={liveSessionInfo.timeLimit}
-        onChatbotExecuted={(botRes) => {
-          if (botRes.latest_event_result || botRes.initialised_session) {
-            setPhaseTab('live')
-            setPendingBotUpdate(botRes)
-          }
-        }}
-      />
+      {/* Background-Removed Jaipur Auto-Rickshaw Live Allocation & Diplomacy Chatbot (preserved untouched) */}
+      {authUser?.role !== 'guest' && (
+        <AutoChatbot
+          liveSessionId={liveSessionInfo.sessionId}
+          liveProblem={liveSessionInfo.problem}
+          fallbackProblem={problem}
+          liveMode={liveSessionInfo.mode}
+          timeLimitSeconds={liveSessionInfo.timeLimit}
+          onChatbotExecuted={(botRes) => {
+            if (botRes.latest_event_result || botRes.initialised_session) {
+              setPhaseTab('live')
+              setPendingBotUpdate(botRes)
+            }
+          }}
+        />
+      )}
     </div>
   )
 }

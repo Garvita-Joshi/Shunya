@@ -23,6 +23,7 @@ import {
   fetchPlatformSchema,
   solveGeneralisedEvent,
 } from './api'
+import AutoChatbot from './components/AutoChatbot'
 import ComparisonTable from './components/ComparisonTable'
 import ConstraintConfigurator from './components/ConstraintConfigurator'
 import DatasetModal from './components/DatasetModal'
@@ -74,6 +75,13 @@ export default function App() {
 
   // Used to hand off an active event dataset directly into Live-Event Reallocation
   const [pendingPhase2Dataset, setPendingPhase2Dataset] = useState(null)
+  const [liveSessionInfo, setLiveSessionInfo] = useState({
+    sessionId: null,
+    problem: null,
+    mode: 'lexicographic',
+    timeLimit: 8.0,
+  })
+  const [pendingBotUpdate, setPendingBotUpdate] = useState(null)
 
   useEffect(() => {
     let cancelled = false
@@ -490,6 +498,9 @@ export default function App() {
             onOpenDatasetModal={() => setIsDatasetModalOpen(true)}
             pendingDataset={pendingPhase2Dataset}
             onConsumePendingDataset={() => setPendingPhase2Dataset(null)}
+            onSessionSync={setLiveSessionInfo}
+            externalBotUpdate={pendingBotUpdate}
+            onConsumeExternalBotUpdate={() => setPendingBotUpdate(null)}
           />
         ) : phaseTab === 'compare' ? (
           <section className="space-y-6">
@@ -992,6 +1003,21 @@ export default function App() {
             setLabExplainContext({ ...labExplainContext, guestId: gid })
           } else {
             setExplainedGuestId(gid)
+          }
+        }}
+      />
+
+      {/* Background-Removed Jaipur Auto-Rickshaw Live Allocation & Diplomacy Chatbot */}
+      <AutoChatbot
+        liveSessionId={liveSessionInfo.sessionId}
+        liveProblem={liveSessionInfo.problem}
+        fallbackProblem={problem}
+        liveMode={liveSessionInfo.mode}
+        timeLimitSeconds={liveSessionInfo.timeLimit}
+        onChatbotExecuted={(botRes) => {
+          if (botRes.latest_event_result || botRes.initialised_session) {
+            setPhaseTab('live')
+            setPendingBotUpdate(botRes)
           }
         }}
       />

@@ -461,6 +461,85 @@ class ReallocationService:
                 g for g in candidate.relationship_groups if g.id != gid_str
             ]
 
+        elif etype == "update_table_facilities":
+            tid = int(payload["table_id"])
+            table = next((t for t in candidate.tables if t.id == tid), None)
+            if table is None:
+                mutation_error = DiagnosticIssue(
+                    code="UNKNOWN_TABLE",
+                    message=f"Table {tid} was not found.",
+                    suggestion="Select an existing table ID.",
+                )
+            else:
+                if "near_heater" in payload and payload["near_heater"] is not None:
+                    nh = bool(payload["near_heater"])
+                    table.near_heater = nh
+                    if nh and "heater" not in table.facilities:
+                        table.facilities.append("heater")
+                    elif not nh:
+                        table.facilities = [f for f in table.facilities if f != "heater"]
+                if "draught_free" in payload and payload["draught_free"] is not None:
+                    df = bool(payload["draught_free"])
+                    table.draught_free = df
+                    if df and "draught_free" not in table.facilities:
+                        table.facilities.append("draught_free")
+                    elif not df:
+                        table.facilities = [f for f in table.facilities if f != "draught_free"]
+                if "accessible" in payload and payload["accessible"] is not None:
+                    table.accessible = bool(payload["accessible"])
+                if isinstance(payload.get("facilities_remove"), list):
+                    rem = {str(x).strip().lower() for x in payload["facilities_remove"]}
+                    table.facilities = [f for f in table.facilities if f not in rem]
+                    if "heater" in rem:
+                        table.near_heater = False
+                if isinstance(payload.get("facilities_add"), list):
+                    for fac in payload["facilities_add"]:
+                        fac_l = str(fac).strip().lower()
+                        if fac_l and fac_l not in table.facilities:
+                            table.facilities.append(fac_l)
+                            if fac_l == "heater":
+                                table.near_heater = True
+
+        elif etype == "set_must_sit_with":
+            ga = int(payload["guest_a"])
+            gb = int(payload["guest_b"])
+            enabled = bool(payload.get("enabled", True))
+            guest_a_obj = next((g for g in candidate.guests if g.id == ga and not g.cancelled), None)
+            guest_b_obj = next((g for g in candidate.guests if g.id == gb and not g.cancelled), None)
+            if guest_a_obj is None or guest_b_obj is None or ga == gb:
+                mutation_error = DiagnosticIssue(
+                    code="UNKNOWN_ACTIVE_GUEST",
+                    message=f"Could not pair guests {ga} and {gb} (missing, cancelled, or identical).",
+                    suggestion="Select two distinct active guests.",
+                )
+            else:
+                if enabled:
+                    if gb not in guest_a_obj.must_sit_with:
+                        guest_a_obj.must_sit_with.append(gb)
+                    if ga not in guest_b_obj.must_sit_with:
+                        guest_b_obj.must_sit_with.append(ga)
+                    # Clear conflicting separation tags between newly paired guests if requested
+                    if payload.get("clear_conflicts", False):
+                        guest_a_obj.conflicts = [c for c in guest_a_obj.conflicts if c != gb]
+                        guest_b_obj.conflicts = [c for c in guest_b_obj.conflicts if c != ga]
+                    # Also upsert a strong diplomacy edge if relationship_type provided
+                    if payload.get("relationship_type"):
+                        edge = RelationshipEdge(
+                            guest_a=ga,
+                            guest_b=gb,
+                            relationship_type=str(payload["relationship_type"]),
+                            weight=int(payload.get("weight", 12)),
+                            group_id=str(payload["group_id"]) if payload.get("group_id") else None,
+                        )
+                        pair = edge.canonical_pair()
+                        candidate.relationships = [
+                            r for r in candidate.relationships if r.canonical_pair() != pair
+                        ]
+                        candidate.relationships.append(edge)
+                else:
+                    guest_a_obj.must_sit_with = [x for x in guest_a_obj.must_sit_with if x != gb]
+                    guest_b_obj.must_sit_with = [x for x in guest_b_obj.must_sit_with if x != ga]
+
         elif etype == "reoptimise":
             pass
 
@@ -469,8 +548,9 @@ class ReallocationService:
                 code="UNSUPPORTED_EVENT",
                 message=f"Unsupported event type: '{etype}'.",
                 suggestion=(
-                    "Use one of add_guests, cancel_guest, set_table_availability, add_table, "
-                    "set_guest_lock, update_weights, upsert_relationship, remove_relationship, "
+                    "Use one of add_guests, cancel_guest, set_table_availability, "
+                    "update_table_facilities, add_table, set_guest_lock, set_must_sit_with, "
+                    "update_weights, upsert_relationship, remove_relationship, "
                     "upsert_relationship_group, remove_relationship_group, reoptimise."
                 ),
             )

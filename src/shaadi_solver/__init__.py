@@ -1,5 +1,9 @@
 """Shaadi Seating Solver — Constraint Optimisation Engine for Indian Weddings."""
 
+from .chatbot_interpreter import (
+    interpret_chatbot_command,
+    parse_command_deterministic,
+)
 from .constraints import (
     CONSTRAINT_CATALOG,
     EVENT_TYPE_LABELS,
@@ -95,6 +99,8 @@ __all__ = [
     "explain_alternative_table",
     "explain_guest_seat",
     "explain_relocated_guest",
+    "interpret_chatbot_command",
+    "parse_command_deterministic",
     "run_optimisation",
     "serialize_generalised_solution",
     "serialize_phase2_solution",

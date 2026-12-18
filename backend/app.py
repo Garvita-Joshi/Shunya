@@ -38,6 +38,7 @@ from shaadi_solver import (  # noqa: E402
     explain_alternative_table,
     explain_guest_seat,
     explain_relocated_guest,
+    interpret_chatbot_command,
     run_optimisation,
     solve_cpsat,
     solve_greedy,
@@ -839,6 +840,120 @@ def get_measured_benchmarks_report() -> dict[str, Any]:
         "phase4a": json.loads(phase4a_path.read_text(encoding="utf-8"))
         if phase4a_path.exists()
         else None,
+    }
+
+
+class ChatbotCommandRequest(BaseModel):
+    message: str = Field(..., min_length=1, max_length=2000)
+    session_id: Optional[str] = None
+    problem: Optional[dict[str, Any]] = None
+    mode: str = Field(default="lexicographic", pattern="^(weighted|lexicographic)$")
+    time_limit_seconds: float = Field(default=8.0, ge=0.5, le=60.0)
+    api_key: Optional[str] = None
+
+
+@app.get("/api/chatbot/status")
+def get_chatbot_status() -> dict[str, Any]:
+    """Report whether a server-side Gemini/OpenAI API key is configured for the Auto Copilot."""
+    import os
+
+    has_gemini = bool(os.environ.get("GEMINI_API_KEY", "").strip())
+    has_openai = bool(os.environ.get("OPENAI_API_KEY", "").strip())
+    return {
+        "server_api_key_configured": has_gemini or has_openai,
+        "provider": "gemini" if has_gemini else ("openai" if has_openai else "deterministic_fallback"),
+        "supported_intents": [
+            "cancel_guest",
+            "update_table_facilities",
+            "set_table_availability",
+            "add_guests",
+            "add_table",
+            "set_guest_lock",
+            "upsert_relationship",
+            "set_must_sit_with",
+        ],
+    }
+
+
+@app.post("/api/chatbot/command")
+def execute_chatbot_command(req: ChatbotCommandRequest) -> dict[str, Any]:
+    """Interpret an urgent live-event text/voice command and execute atomically via ReallocationService."""
+    import uuid
+
+    init_payload = None
+    if req.session_id:
+        try:
+            session = reallocation_service.get_session(req.session_id)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=f"Session '{req.session_id}' not found.") from exc
+    else:
+        if req.problem is not None:
+            try:
+                base_problem = SeatingProblem.from_dict(req.problem)
+            except Exception as exc:
+                raise HTTPException(status_code=400, detail=f"Invalid problem payload: {exc}") from exc
+        else:
+            scenarios = list_phase2_scenarios()
+            base_problem = copy.deepcopy(scenarios[0].problem)
+        session, init_payload = reallocation_service.create_session(
+            base_problem,
+            mode=req.mode,
+            time_limit_seconds=req.time_limit_seconds,
+        )
+
+    parsed = interpret_chatbot_command(
+        message=req.message,
+        problem=session.problem,
+        assignments=session.assignments,
+        api_key=req.api_key,
+    )
+
+    ambiguities = list(parsed.get("ambiguities") or [])
+    raw_actions = list(parsed.get("actions") or [])
+    action_results: list[dict[str, Any]] = []
+    latest_result_dict: Optional[dict[str, Any]] = None
+
+    if not ambiguities and raw_actions:
+        for idx, act in enumerate(raw_actions):
+            etype = str(act.get("event_type", "")).strip()
+            epayload = act.get("payload") or {}
+            if not etype:
+                continue
+            evt = ReallocationEvent(
+                event_id=f"chat-{uuid.uuid4().hex[:8]}-{idx}",
+                event_type=etype,
+                payload=epayload,
+            )
+            res = reallocation_service.apply_event(
+                session.session_id,
+                evt,
+                mode=req.mode,
+                time_limit_seconds=req.time_limit_seconds,
+            )
+            res_dict = res.to_dict()
+            latest_result_dict = res_dict
+            action_results.append(
+                {
+                    "event_type": etype,
+                    "payload": epayload,
+                    "reason": act.get("reason", ""),
+                    "committed": res.committed,
+                    "rolled_back": res.rolled_back,
+                    "message": res.message,
+                }
+            )
+
+    return {
+        "session_id": session.session_id,
+        "initialised_session": init_payload,
+        "assistant_reply": parsed.get("assistant_reply", ""),
+        "provider_used": parsed.get("provider_used", "deterministic_fallback"),
+        "api_key_configured": bool(parsed.get("api_key_configured", False)),
+        "llm_fallback_note": parsed.get("llm_fallback_note"),
+        "ambiguities": ambiguities,
+        "actions_parsed": raw_actions,
+        "action_results": action_results,
+        "latest_event_result": latest_result_dict,
     }
 
 

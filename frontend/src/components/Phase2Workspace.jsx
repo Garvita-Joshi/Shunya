@@ -266,6 +266,9 @@ export default function Phase2Workspace({
   onOpenDatasetModal,
   pendingDataset = null,
   onConsumePendingDataset,
+  onSessionSync,
+  externalBotUpdate = null,
+  onConsumeExternalBotUpdate,
 }) {
   const [scenarios, setScenarios] = useState([])
   const [selectedSourceId, setSelectedSourceId] = useState('p2_small_20')
@@ -385,6 +388,40 @@ export default function Phase2Workspace({
     handleInitSession(pendingDataset.id, pendingDataset.problem)
     if (onConsumePendingDataset) onConsumePendingDataset()
   }, [pendingDataset, handleInitSession, onConsumePendingDataset])
+
+  // Report live session state up so AutoChatbot commands run on the exact active session
+  useEffect(() => {
+    if (onSessionSync) {
+      onSessionSync({ sessionId, problem, mode, timeLimit: Number(timeLimit) || 8.0 })
+    }
+  }, [sessionId, problem, mode, timeLimit, onSessionSync])
+
+  // Apply updates triggered from the Auto-Rickshaw Chatbot directly into the live view
+  useEffect(() => {
+    if (!externalBotUpdate) return
+    if (externalBotUpdate.initialised_session) {
+      applyInitResponse(externalBotUpdate.initialised_session)
+    }
+    const res = externalBotUpdate.latest_event_result
+    if (res) {
+      setSessionId(res.session_id || externalBotUpdate.session_id)
+      setProblem(res.problem)
+      setBeforeAssignments(res.before_assignments)
+      setAfterAssignments(res.after_assignments)
+      setBeforeRelScore(res.before_relationship_score ?? null)
+      setGreedy(res.greedy)
+      setCpsat(res.cpsat)
+      setRelocatedIds(res.relocated_guest_ids || [])
+      setRetainedIds(res.retained_guest_ids || [])
+      if (res.committed && res.added_guest_ids?.length) {
+        setAddedIds((prev) => Array.from(new Set([...prev, ...res.added_guest_ids])))
+      }
+      setUnresolvedEvents(res.unresolved_events || [])
+      setLastRolledBack(Boolean(res.rolled_back))
+      setLastStatusMessage(res.message || '')
+    }
+    if (onConsumeExternalBotUpdate) onConsumeExternalBotUpdate()
+  }, [externalBotUpdate, applyInitResponse, onConsumeExternalBotUpdate])
 
   const sendEvent = async (eventType, payload = {}) => {
     if (!sessionId) return

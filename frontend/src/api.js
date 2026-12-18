@@ -314,3 +314,40 @@ export async function fetchBenchmarksReport() {
   if (!res.ok) throw new Error(`Failed to load benchmarks (${res.status})`)
   return res.json()
 }
+
+// ---------------------------------------------------------------------------
+// Auto-Rickshaw Dynamic Allocation Chatbot API
+// ---------------------------------------------------------------------------
+
+export async function fetchChatbotStatus() {
+  const res = await fetch('/api/chatbot/status')
+  if (!res.ok) throw new Error(`Failed to check chatbot status (${res.status})`)
+  return res.json()
+}
+
+export async function sendChatbotCommand({
+  message,
+  sessionId = null,
+  problem = null,
+  mode = 'lexicographic',
+  timeLimitSeconds = 8.0,
+  apiKey = null,
+}) {
+  const res = await fetch('/api/chatbot/command', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      message,
+      session_id: sessionId,
+      problem,
+      mode,
+      time_limit_seconds: timeLimitSeconds,
+      api_key: apiKey || null,
+    }),
+  })
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}))
+    throw new Error(err.detail || `Chatbot command failed (${res.status})`)
+  }
+  return res.json()
+}

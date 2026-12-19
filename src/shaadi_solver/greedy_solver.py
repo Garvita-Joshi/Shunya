@@ -6,27 +6,267 @@ import time
 from collections import defaultdict
 
 from .models import DiagnosticIssue, Guest, SeatingProblem, SeatingSolution
-from .validator import evaluate_solution, validate_and_diagnose
+from .validator import (
+    analyze_resource_shortages,
+    build_resource_summary_and_reasons,
+    evaluate_solution,
+    validate_and_diagnose,
+)
 
 
-def solve_greedy(problem: SeatingProblem) -> SeatingSolution:
+def _select_greedy_movable_heaters(
+    problem: SeatingProblem,
+    assignments: dict[int, int],
+) -> list[int]:
+    """Greedily activate eligible movable heaters on occupied unheated tables with warm-needing guests."""
+    mv_avail = max(0, int(getattr(problem.event_config, "available_movable_heaters", 0) or 0))
+    per_unit = max(1, int(getattr(problem.event_config, "heater_tables_per_unit", 1) or 1))
+    max_tables = mv_avail * per_unit
+    if max_tables <= 0 or not assignments:
+        return []
+
+    cfg = problem.constraints
+    weights = problem.weights
+    guest_map = problem.active_guest_map()
+    table_map = problem.table_map()
+
+    mandatory_tables: set[int] = set()
+    table_warm_benefit: dict[int, int] = defaultdict(int)
+    for gid, tid in assignments.items():
+        g = guest_map.get(gid)
+        t = table_map.get(tid)
+        if not g or not t or not t.available or t.near_heater:
+            continue
+        if not getattr(t, "movable_heater_eligible", True):
+            continue
+        if g.has_mandatory_warmth(cfg):
+            mandatory_tables.add(tid)
+        if g.grandparent:
+            table_warm_benefit[tid] += max(1, weights.grandparent_comfort_miss + weights.elderly_no_heater)
+        elif g.elderly:
+            table_warm_benefit[tid] += max(1, weights.elderly_no_heater)
+        elif g.prefers_warm:
+            table_warm_benefit[tid] += max(1, weights.warm_preference)
+
+    chosen: list[int] = sorted(mandatory_tables)[:max_tables]
+    chosen_set = set(chosen)
+
+    # Sort remaining candidate tables by warm comfort benefit descending
+    candidates = [
+        (benefit, tid)
+        for tid, benefit in table_warm_benefit.items()
+        if tid not in chosen_set and benefit > 0
+    ]
+    candidates.sort(key=lambda item: (-item[0], item[1]))
+
+    # Activate extra tables only while within budget and avoiding wasteful heater units
+    unit_cost = max(0, int(getattr(weights, "heater_unit_cost", 15) or 0))
+    idx = 0
+    while len(chosen) < max_tables and idx < len(candidates):
+        # Check if next group up to per_unit justifies activating a unit
+        if len(chosen) % per_unit == 0:
+            batch = candidates[idx : min(idx + per_unit, len(candidates))]
+            batch_benefit = sum(b for b, _ in batch)
+            if batch_benefit <= unit_cost:
+                break
+        _, tid = candidates[idx]
+        chosen.append(tid)
+        idx += 1
+
+    return sorted(chosen)
+
+
+def repair_elderly_heater_swaps(
+    problem: SeatingProblem,
+    assignments: dict[int, int],
+    *,
+    heater_assignments: list[int] | None = None,
+    forced_assignments: dict[int, int] | None = None,
+    preserve_previous_tables: bool = False,
+) -> dict[int, int]:
+    """Post-placement O(G) repair: move or swap cold elderly guests onto heated tables
+    occupied by non-elderly, non-warmth guests while preserving every hard constraint.
+    """
+    out = dict(assignments)
+    avail_tables = problem.available_tables()
+    if not avail_tables or not out:
+        return out
+
+    cfg = problem.constraints
+    table_by_id = {t.id: t for t in avail_tables}
+    guest_map = {g.id: g for g in problem.active_guests()}
+    h_mv_set = set(heater_assignments or [])
+    heated_tids = {t.id for t in avail_tables if t.near_heater or t.id in h_mv_set}
+    if not heated_tids:
+        return out
+
+    # Track guests pinned by locks, counterfactuals, mandatory groups, or hard diplomacy rules
+    pinned_ids: set[int] = set(forced_assignments.keys()) if forced_assignments else set()
+    for g in guest_map.values():
+        if (cfg.locked_assignments and g.locked) or g.must_sit_with:
+            pinned_ids.add(g.id)
+    for r in problem.active_diplomacy_rules():
+        if r.enforcement == "hard":
+            pinned_ids.update(
+                problem.resolve_diplomacy_selector(r.source_family_id, r.source_group, r.source_guest_ids)
+            )
+            pinned_ids.update(
+                problem.resolve_diplomacy_selector(r.target_family_id, r.target_group, r.target_guest_ids)
+            )
+
+    conflict_adj: dict[int, set[int]] = defaultdict(set)
+    for a, b in problem.symmetric_conflicts():
+        conflict_adj[a].add(b)
+        conflict_adj[b].add(a)
+
+    bg_prox = problem.guest_bride_groom_proximity_map()
+    known_eld_adj: dict[int, set[int]] = defaultdict(set)
+    for a, b in problem.known_elderly_pairs():
+        known_eld_adj[a].add(b)
+        known_eld_adj[b].add(a)
+
+    by_table: dict[int, set[int]] = {t.id: set() for t in avail_tables}
+    used_space: dict[int, int] = {t.id: 0 for t in avail_tables}
+    wc_used: dict[int, int] = {t.id: 0 for t in avail_tables}
+    for gid, tid in out.items():
+        if gid in guest_map and tid in by_table:
+            g = guest_map[gid]
+            by_table[tid].add(gid)
+            used_space[tid] += max(1, g.space_required)
+            if g.wheelchair:
+                wc_used[tid] += 1
+
+    eff_cap = {t.id: problem.effective_table_capacity(t) for t in avail_tables}
+    wc_cap = {
+        t.id: (
+            min(eff_cap[t.id], t.wheelchair_spots)
+            if t.wheelchair_spots is not None
+            else (eff_cap[t.id] if t.accessible else 0)
+        )
+        for t in avail_tables
+    }
+
+    cold_elderly = [
+        guest_map[gid]
+        for gid, tid in out.items()
+        if gid in guest_map
+        and gid not in pinned_ids
+        and (guest_map[gid].elderly or guest_map[gid].grandparent)
+        and tid not in heated_tids
+        and not (preserve_previous_tables and guest_map[gid].previous_table == tid)
+    ]
+    if not cold_elderly:
+        return out
+    cold_elderly.sort(key=lambda g: (-bg_prox.get(g.id, 0), g.id))
+
+    def _can_fit_guest_at(g: Guest, tid: int, removing_id: int | None = None) -> bool:
+        t = table_by_id[tid]
+        rem_space = max(1, guest_map[removing_id].space_required) if removing_id is not None else 0
+        rem_wc = 1 if (removing_id is not None and guest_map[removing_id].wheelchair) else 0
+        if used_space[tid] - rem_space + max(1, g.space_required) > eff_cap[tid]:
+            return False
+        if g.wheelchair and cfg.wheelchair_accessibility:
+            if not t.accessible or (wc_used[tid] - rem_wc + 1 > wc_cap[tid]):
+                return False
+        if g.has_mandatory_draught_free(cfg) and not t.draught_free:
+            return False
+        if g.has_mandatory_warmth(cfg) and tid not in heated_tids:
+            return False
+        occ = by_table[tid] if removing_id is None else (by_table[tid] - {removing_id})
+        if conflict_adj[g.id] & occ:
+            return False
+        return True
+
+    def _move(g: Guest, old_tid: int, new_tid: int) -> None:
+        sp = max(1, g.space_required)
+        by_table[old_tid].remove(g.id)
+        by_table[new_tid].add(g.id)
+        used_space[old_tid] -= sp
+        used_space[new_tid] += sp
+        if g.wheelchair:
+            wc_used[old_tid] -= 1
+            wc_used[new_tid] += 1
+        out[g.id] = new_tid
+
+    sorted_heated = sorted(heated_tids)
+    for e in cold_elderly:
+        cur_tid = out.get(e.id)
+        if cur_tid is None or cur_tid in heated_tids:
+            continue
+
+        # 1. Direct move into a heated table with free capacity
+        best_direct: tuple[int, int, int] | None = None
+        for ht in sorted_heated:
+            if _can_fit_guest_at(e, ht):
+                known_cnt = len(known_eld_adj.get(e.id, set()) & by_table[ht])
+                has_wc = any(guest_map[oid].wheelchair for oid in by_table[ht])
+                sc = (0 if (table_by_id[ht].accessible and has_wc) else 1, -known_cnt, ht)
+                if best_direct is None or sc < best_direct:
+                    best_direct = sc
+        if best_direct is not None:
+            _move(e, cur_tid, best_direct[2])
+            continue
+
+        # 2. 1-for-1 swap with a non-elderly, non-warmth, unpinned guest on a heated table
+        best_swap: tuple[tuple[int, int, int, int], int, Guest] | None = None
+        for ht in sorted_heated:
+            for yid in list(by_table[ht]):
+                if yid in pinned_ids:
+                    continue
+                y = guest_map[yid]
+                if y.elderly or y.grandparent or y.needs_warmth() or y.wheelchair:
+                    continue
+                if preserve_previous_tables and y.previous_table == ht:
+                    continue
+                if _can_fit_guest_at(e, ht, removing_id=yid) and _can_fit_guest_at(y, cur_tid, removing_id=e.id):
+                    known_cnt = len(known_eld_adj.get(e.id, set()) & (by_table[ht] - {yid}))
+                    e_joins_fam = 0 if (e.family_id and any(guest_map[oid].family_id == e.family_id for oid in (by_table[ht] - {yid}))) else 1
+                    y_splits_fam = 1 if (y.family_id and any(guest_map[oid].family_id == y.family_id for oid in (by_table[ht] - {yid}))) else 0
+                    sc = (e_joins_fam, y_splits_fam, -known_cnt, ht)
+                    if best_swap is None or sc < best_swap[0]:
+                        best_swap = (sc, ht, y)
+        if best_swap is not None:
+            _, target_ht, y_guest = best_swap
+            _move(e, cur_tid, target_ht)
+            _move(y_guest, target_ht, cur_tid)
+
+    return out
+
+
+def solve_greedy(
+    problem: SeatingProblem,
+    *,
+    allocation_mode: str | None = None,
+    rescue_cold_elderly: bool = False,
+) -> SeatingSolution:
     """Assign guests sequentially using a deterministic most-constrained-first greedy heuristic.
 
     Consumes the exact same generalised `SeatingProblem`, `ConstraintConfig`, and `SolverWeights`
-    as CP-SAT, treating `must_sit_with` mandatory groups as indivisible atomic placement blocks.
+    as CP-SAT, treating `must_sit_with` mandatory groups as indivisible atomic placement blocks,
+    and supporting graceful partial best-possible allocation alongside strict complete mode.
     """
     start = time.perf_counter()
 
-    issues = validate_and_diagnose(problem)
+    eff_mode = (allocation_mode or problem.event_config.allocation_mode or "best_possible").strip().lower()
+    if eff_mode not in ("best_possible", "strict"):
+        eff_mode = "best_possible"
+    is_best_possible = eff_mode == "best_possible"
+
+    issues = validate_and_diagnose(problem, allocation_mode=eff_mode)
+    warnings = analyze_resource_shortages(problem) if is_best_possible else []
+
     if issues:
         elapsed_ms = (time.perf_counter() - start) * 1000.0
         return SeatingSolution(
             solver_name="Greedy",
             status="INFEASIBLE",
             feasible=False,
+            allocation_mode=eff_mode,
+            allocation_status="infeasible",
             assignments={},
             solve_time_ms=elapsed_ms,
             diagnostics=issues,
+            warnings=warnings,
         )
 
     active_guests = problem.active_guests()
@@ -217,6 +457,18 @@ def solve_greedy(problem: SeatingProblem) -> SeatingSolution:
                     if ug.id not in assignments:
                         _assign_guest(ug, tid)
 
+    mv_avail = max(0, int(getattr(problem.event_config, "available_movable_heaters", 0) or 0))
+    per_unit = max(1, int(getattr(problem.event_config, "heater_tables_per_unit", 1) or 1))
+    max_mv_tables = mv_avail * per_unit
+    reserved_mv_tables: set[int] = set()
+    # Account for locked guests who require mandatory warmth on unheated eligible tables
+    for gid, tid in assignments.items():
+        g_locked = guest_map.get(gid)
+        t_locked = next((tb for tb in avail_tables if tb.id == tid), None)
+        if g_locked and t_locked and g_locked.has_mandatory_warmth(cfg) and not t_locked.near_heater:
+            if getattr(t_locked, "movable_heater_eligible", True) and len(reserved_mv_tables) < max_mv_tables:
+                reserved_mv_tables.add(tid)
+
     # 2. Build atomic placement units (single guests OR mandatory must_sit_with blocks)
     unassigned_units: list[list[Guest]] = []
     seen_in_units: set[int] = set(assignments.keys())
@@ -232,46 +484,68 @@ def solve_greedy(problem: SeatingProblem) -> SeatingSolution:
     for dr in dip_resolved:
         dip_involved_ids |= dr["members"]
 
-    def unit_priority(unit: list[Guest]) -> tuple[int, int, int, int, int, int, int, int, str, int]:
+    bg_prox_map = problem.guest_bride_groom_proximity_map()
+    fam_prox_map = problem.guest_family_proximity_map()
+    known_eld_adj: dict[int, set[int]] = {}
+    for a, b in problem.known_elderly_pairs():
+        known_eld_adj.setdefault(a, set()).add(b)
+        known_eld_adj.setdefault(b, set()).add(a)
+
+    # Strict priority order: Wheelchair -> Elderly with heater -> Family -> Diplomacy
+    def unit_priority(unit: list[Guest]) -> tuple[int, int, int, int, int, int, int, int, int, int, str, int]:
         has_vip_pin = any(g.id in dip_allowed_tables for g in unit)
         has_wc = any(g.wheelchair for g in unit)
-        has_gp = any(g.grandparent for g in unit)
-        has_dip = any(g.id in dip_involved_ids for g in unit)
+        has_mand_warm = any(g.has_mandatory_warmth(cfg) or g.has_mandatory_draught_free(cfg) for g in unit)
+        has_eld = any(g.elderly or g.grandparent for g in unit)
+        has_known_eld = any(g.id in known_eld_adj for g in unit)
+        max_bg_prox = max((bg_prox_map.get(g.id, 0) for g in unit), default=0)
+        max_fam_prox = max((fam_prox_map.get(g.id, 0) for g in unit), default=0)
+        has_fam = any(g.family_id in families for g in unit)
         has_valid_prev = any(
             g.previous_table is not None and g.previous_table in remaining_cap for g in unit
         )
+        has_dip = any(g.id in dip_involved_ids for g in unit)
         conf_deg = sum(len(conflict_adj[g.id]) for g in unit)
-        has_eld = any(g.elderly for g in unit)
-        max_fam = max((family_sizes.get(g.family_id or "", 0) for g in unit), default=0)
         return (
             0 if has_vip_pin else 1,
-            0 if len(unit) > 1 else 1,
-            0 if has_wc else 1,
-            0 if has_gp else 1,
-            0 if has_dip else 1,
+            0 if has_wc else 1,                              # 1. Wheelchair
+            0 if has_mand_warm else 1,
+            0 if has_eld else 1,                             # 2. Elderly with heater
+            -(max_bg_prox if has_eld else 0),                #    -> Bride & Groom proximity for scarce heaters
+            0 if (has_eld and has_known_eld) else 1,         #    -> Group elderly acquaintances together early
+            0 if (has_fam or len(unit) > 1) else 1,          # 3. Family
+            -max_fam_prox,                                   #    -> Proximity to family when seats are scarce
             0 if has_valid_prev else 1,
+            0 if has_dip else 1,                             # 4. Diplomacy
             -conf_deg,
-            0 if has_eld else 1,
             unit[0].family_id or "",
             unit[0].id,
         )
 
     unassigned_units.sort(key=unit_priority)
 
+    remaining_wc_guests = sum(1 for u in unassigned_units for g in u if g.wheelchair)
+    remaining_warm_guests = sum(1 for u in unassigned_units for g in u if g.needs_warmth())
+    any_elderly_in_event = any(g.elderly or g.grandparent for g in active_guests)
+    any_wc_in_event = any(g.wheelchair for g in active_guests)
+
     # 3. Greedily commit each atomic unit to the lowest marginal penalty valid table
     unplaced_guests: list[Guest] = []
     for unit in unassigned_units:
+        unit_wc_cnt = sum(1 for g in unit if g.wheelchair)
+        unit_warm_cnt = sum(1 for g in unit if g.needs_warmth())
+
         best_table_id: int | None = None
-        best_key: tuple[int, int, int, int] | None = None
+        best_key: tuple[int, int, int, int, int, int, int, int] | None = None
 
         need_space = sum(max(1, g.space_required) for g in unit)
-        need_wc = sum(1 for g in unit if g.wheelchair)
-        need_gp = any(g.grandparent for g in unit)
+        need_wc = unit_wc_cnt
+        need_mand_warm = any(g.has_mandatory_warmth(cfg) for g in unit)
+        need_mand_draught = any(g.has_mandatory_draught_free(cfg) for g in unit)
         unit_ids = {g.id for g in unit}
         lead_fam_id = next(
             (g.family_id for g in unit if g.family_id in families), None
         )
-        existing_fam_tables = family_tables[lead_fam_id] if lead_fam_id else set()
         remaining_fam_members = (
             sum(1 for mid in families[lead_fam_id] if mid not in assignments)
             if lead_fam_id
@@ -288,7 +562,12 @@ def solve_greedy(problem: SeatingProblem) -> SeatingSolution:
                 not t.accessible or remaining_wc_spots[t.id] < need_wc
             ):
                 continue
-            if cfg.grandparent_comfort and need_gp and (not t.near_heater or not t.draught_free):
+            has_heater_capacity = t.near_heater or t.id in reserved_mv_tables or (
+                getattr(t, "movable_heater_eligible", True) and len(reserved_mv_tables) < max_mv_tables
+            )
+            if need_mand_warm and not has_heater_capacity:
+                continue
+            if need_mand_draught and not t.draught_free:
                 continue
             if any(conflict_adj[g.id] & table_occupants[t.id] for g in unit):
                 continue
@@ -403,16 +682,35 @@ def solve_greedy(problem: SeatingProblem) -> SeatingSolution:
                         joins_existing_group = True
 
             facs_at_t = table_facs[t.id]
+            t_can_mv_heat = (
+                t.id in reserved_mv_tables
+                or (getattr(t, "movable_heater_eligible", True) and len(reserved_mv_tables) < max_mv_tables)
+            )
+            t_is_warm = t.near_heater or t_can_mv_heat
             for g in unit:
                 if cfg.comfort_preferences:
                     if g.elderly and not t.near_heater:
-                        penalty += weights.elderly_no_heater
-                    if g.prefers_warm and not t.near_heater:
+                        if t_can_mv_heat:
+                            # Prefer fixed heated over movable, and movable over cold
+                            penalty += min(weights.elderly_no_heater // 3, weights.heater_unit_cost)
+                        else:
+                            penalty += weights.elderly_no_heater
+                    if g.prefers_warm and not t.near_heater and not t_can_mv_heat:
                         penalty += weights.warm_preference
+                    if g.grandparent and (not t_is_warm or not t.draught_free):
+                        penalty += weights.grandparent_comfort_miss
+                    if g.draught_sensitive and not t.draught_free:
+                        penalty += weights.draught_preference
                     if weights.comfort_facility > 0:
                         for pref in g.comfort_preferences:
                             if pref not in ("heater", "draught_free") and pref not in facs_at_t:
                                 penalty += weights.comfort_facility
+
+                # Resource conservation tie-breakers: preserve scarce accessible/heated seats while priority guests remain
+                if not g.wheelchair and t.accessible and remaining_wc_guests > 0:
+                    penalty += 25
+                if not g.needs_warmth() and t.near_heater and remaining_warm_guests > 0:
+                    penalty += 15
 
                 if cfg.minimum_movement and g.previous_table is not None and t.id != g.previous_table:
                     penalty += weights.guest_movement
@@ -440,23 +738,116 @@ def solve_greedy(problem: SeatingProblem) -> SeatingSolution:
             fits_family = (
                 0 if (lead_fam_id and remaining_cap[t.id] >= remaining_fam_members) else 1
             )
-            candidate_key = (penalty, joins_family, fits_family, t.id)
+
+            # Tier 1: Elderly with heater (avoid leaving elderly cold when heated seats exist)
+            tier_elderly_heat = sum(
+                1 for g in unit if (g.elderly or g.grandparent) and not t_is_warm
+            )
+            # Tier 2: Family cohesion strictly before Diplomacy
+            tier_family_split = 0
+            if cfg.family_grouping and weights.family_split > 0:
+                for fid in {g.family_id for g in unit if g.family_id in families}:
+                    if family_tables[fid] and t.id not in family_tables[fid]:
+                        tier_family_split += 1
+            # Tier 3: Conserve accessible/heated seats for waiting guests + prefer dual table co-location
+            tier_waste_dual = 0
+            if unit_wc_cnt == 0 and t.accessible and remaining_wc_guests > 0:
+                tier_waste_dual += 1
+            if unit_warm_cnt == 0 and t.near_heater and remaining_warm_guests > 0:
+                tier_waste_dual += 1
+            # Negative bonus (preferred) for grouping elderly + wheelchair on accessible+heater dual tables
+            # and grouping elderly acquaintances together from the start
+            coloc_bonus = 0
+            occ_objs = [guest_map[oid] for oid in table_occupants[t.id] if oid in guest_map]
+            if t.accessible and t_is_warm:
+                if any(g.elderly or g.grandparent for g in unit) and (
+                    any(og.wheelchair for og in occ_objs) or (unit_wc_cnt == 0 and any_wc_in_event)
+                ):
+                    if any(og.wheelchair for og in occ_objs):
+                        coloc_bonus -= 2
+                if unit_wc_cnt > 0 and (any(og.elderly or og.grandparent for og in occ_objs) or any_elderly_in_event):
+                    if any(og.elderly or og.grandparent for og in occ_objs):
+                        coloc_bonus -= 2
+                    elif not any(og.wheelchair for og in occ_objs):
+                        # Prefer starting wheelchair users on dual accessible+heater tables when elderly exist
+                        coloc_bonus -= 1
+            for g in unit:
+                if g.id in known_eld_adj:
+                    known_here = len(known_eld_adj[g.id] & table_occupants[t.id])
+                    if known_here > 0:
+                        coloc_bonus -= known_here
+
+            candidate_key = (
+                tier_elderly_heat,
+                tier_family_split,
+                tier_waste_dual,
+                coloc_bonus,
+                penalty,
+                joins_family,
+                fits_family,
+                t.id,
+            )
 
             if best_key is None or candidate_key < best_key:
                 best_key = candidate_key
                 best_table_id = t.id
 
+        remaining_wc_guests = max(0, remaining_wc_guests - unit_wc_cnt)
+        remaining_warm_guests = max(0, remaining_warm_guests - unit_warm_cnt)
+
         if best_table_id is None:
             unplaced_guests.extend(unit)
             continue
 
+        chosen_table = next((tb for tb in avail_tables if tb.id == best_table_id), None)
+        if chosen_table and need_mand_warm and not chosen_table.near_heater:
+            reserved_mv_tables.add(best_table_id)
+
         for g in unit:
             _assign_guest(g, best_table_id)
 
-    elapsed_ms = (time.perf_counter() - start) * 1000.0
-    violations, breakdown = evaluate_solution(problem, assignments)
+    heater_assignments = _select_greedy_movable_heaters(problem, assignments)
+    # Guarantee any mandatory warmth table stayed in heater_assignments
+    for tid in sorted(reserved_mv_tables):
+        if tid not in heater_assignments and len(heater_assignments) < max_mv_tables:
+            heater_assignments.append(tid)
+    heater_assignments = sorted(set(heater_assignments))
 
-    if unplaced_guests:
+    # Post-pass: swap out any young non-elderly occupying heated seats while elderly sit cold
+    has_prev_seating = any(g.previous_table is not None for g in active_guests)
+    preserve_prev = bool(
+        not rescue_cold_elderly
+        and cfg.minimum_movement
+        and has_prev_seating
+        and getattr(problem.event_config, "optimisation_mode", "weighted") == "lexicographic"
+    )
+    assignments = repair_elderly_heater_swaps(
+        problem,
+        assignments,
+        heater_assignments=heater_assignments,
+        preserve_previous_tables=preserve_prev,
+    )
+    heater_assignments = _select_greedy_movable_heaters(problem, assignments)
+    for tid in sorted(reserved_mv_tables):
+        if tid not in heater_assignments and len(heater_assignments) < max_mv_tables:
+            heater_assignments.append(tid)
+    heater_assignments = sorted(set(heater_assignments))
+
+    elapsed_ms = (time.perf_counter() - start) * 1000.0
+    violations, breakdown = evaluate_solution(
+        problem,
+        assignments,
+        heater_assignments=heater_assignments,
+        allow_partial=is_best_possible,
+    )
+    unallocated_details, resource_summary = build_resource_summary_and_reasons(
+        problem,
+        assignments,
+        heater_assignments=heater_assignments,
+        status="FEASIBLE" if not violations else "INVALID",
+    )
+
+    if unplaced_guests and not is_best_possible:
         names = ", ".join(f"#{g.id} ({g.name})" for g in unplaced_guests[:5])
         if len(unplaced_guests) > 5:
             names += f" and {len(unplaced_guests) - 5} more"
@@ -464,7 +855,12 @@ def solve_greedy(problem: SeatingProblem) -> SeatingSolution:
             solver_name="Greedy",
             status="INCOMPLETE",
             feasible=False,
+            allocation_mode=eff_mode,
+            allocation_status="infeasible",
             assignments=assignments,
+            heater_assignments=heater_assignments,
+            unallocated_guests=unallocated_details,
+            resource_summary=resource_summary,
             solve_time_ms=elapsed_ms,
             breakdown=breakdown,
             hard_violations=violations,
@@ -481,15 +877,40 @@ def solve_greedy(problem: SeatingProblem) -> SeatingSolution:
                     ),
                 )
             ],
+            warnings=warnings,
         )
+
+    alloc_status = (
+        "invalid"
+        if violations
+        else ("partial" if unplaced_guests else "complete")
+    )
+    if unplaced_guests and is_best_possible and not violations:
+        warnings = list(warnings) + [
+            DiagnosticIssue(
+                code="PARTIAL_ALLOCATION",
+                severity="warning",
+                message=(
+                    f"Best-possible Greedy safely seated {len(assignments)}/{len(active_guests)} guests; "
+                    f"{len(unplaced_guests)} guest(s) await suitable capacity."
+                ),
+                suggestion="Review unallocated guest reasons and resource recommendations below.",
+            )
+        ]
 
     return SeatingSolution(
         solver_name="Greedy",
         status="FEASIBLE" if not violations else "INVALID",
         feasible=len(violations) == 0,
+        allocation_mode=eff_mode,
+        allocation_status=alloc_status,
         assignments=assignments,
+        heater_assignments=heater_assignments,
+        unallocated_guests=unallocated_details,
+        resource_summary=resource_summary,
         solve_time_ms=elapsed_ms,
         breakdown=breakdown,
         hard_violations=violations,
         objective_value=float(breakdown.total_penalty),
+        warnings=warnings,
     )

@@ -60,6 +60,7 @@ export default function GuestExplainDrawer({
   solverName = 'CP-SAT',
   solverStatus = 'OPTIMAL',
   mode = 'weighted',
+  heaterAssignments = [],
   onSelectGuest,
 }) {
   const [activeTab, setActiveTab] = useState('why_seat') // why_seat | why_moved | counterfactual
@@ -90,6 +91,7 @@ export default function GuestExplainDrawer({
           solverStatus,
           includeRelocation: true,
           mode,
+          heaterAssignments,
         })
         if (cancelled) return
         setExplanation(res)

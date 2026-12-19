@@ -37,13 +37,17 @@ def serialize_phase2_solution(
 ) -> dict[str, Any]:
     """Attach independent 7-constraint Phase 2 validation and metrics to any solver output."""
     validation = validate_hard_constraints(
-        problem, solution.assignments, include_phase2=True
+        problem,
+        solution.assignments,
+        include_phase2=True,
+        heater_assignments=solution.heater_assignments,
     )
     payload = solution.to_dict()
     payload["validation"] = validation
     payload["allocated_count"] = validation["allocated_count"]
     payload["unallocated_guest_ids"] = validation["unallocated_guest_ids"]
     payload["hard_violation_count"] = validation["total_violations"]
+    payload["complete_allocation"] = validation.get("complete_allocation", len(validation["unallocated_guest_ids"]) == 0)
     payload["proves_infeasibility"] = (
         solution.solver_name == "CP-SAT" and solution.status == "INFEASIBLE"
     )
@@ -159,19 +163,67 @@ class ReallocationService:
         problem: SeatingProblem,
         mode: str = "lexicographic",
         time_limit_seconds: float = 10.0,
+        initial_assignments: Optional[dict[int, int]] = None,
+        initial_heater_assignments: Optional[list[int]] = None,
     ) -> tuple[SeatingSession, dict[str, Any]]:
-        """Solve an initial seating problem and create a tracked session if independently valid."""
+        """Solve an initial seating problem (or adopt a valid Pre-Event plan) and create a tracked session."""
         initial_copy = copy.deepcopy(problem)
         # Ensure clean initial weights if none specified
         if initial_copy.weights is None:
             initial_copy.weights = copy.deepcopy(PHASE2_DEFAULT_WEIGHTS)
 
         greedy_sol = solve_greedy(initial_copy)
-        cpsat_sol = solve_cpsat(
-            initial_copy,
-            time_limit_seconds=time_limit_seconds,
-            mode=mode,
-        )
+
+        cpsat_sol: Optional[SeatingSolution] = None
+        if initial_assignments is not None:
+            active_ids = {g.id for g in initial_copy.active_guests()}
+            norm_init = {
+                int(k): int(v)
+                for k, v in initial_assignments.items()
+                if int(k) in active_ids and v is not None
+            }
+            norm_heaters = [int(tid) for tid in (initial_heater_assignments or [])]
+            pre_val = validate_hard_constraints(
+                initial_copy,
+                norm_init,
+                include_phase2=True,
+                heater_assignments=norm_heaters,
+            )
+            if pre_val.get("all_passed"):
+                _, breakdown = evaluate_solution(
+                    initial_copy,
+                    norm_init,
+                    heater_assignments=norm_heaters,
+                )
+                unalloc_objs = [g for g in initial_copy.active_guests() if g.id not in norm_init]
+                cpsat_sol = SeatingSolution(
+                    solver_name="CP-SAT",
+                    status="OPTIMAL" if not unalloc_objs else "FEASIBLE",
+                    feasible=True,
+                    assignments=norm_init,
+                    solve_time_ms=0.0,
+                    breakdown=breakdown,
+                    hard_violations=[],
+                    optimisation_mode=mode,
+                    allocation_mode=initial_copy.event_config.allocation_mode,
+                    allocation_status="COMPLETE" if not unalloc_objs else "PARTIAL",
+                    heater_assignments=norm_heaters,
+                    unallocated_guests=[
+                        {
+                            "id": g.id,
+                            "name": g.name,
+                            "reason": "Left unallocated under Pre-Event resource constraints.",
+                        }
+                        for g in unalloc_objs
+                    ],
+                )
+
+        if cpsat_sol is None:
+            cpsat_sol = solve_cpsat(
+                initial_copy,
+                time_limit_seconds=time_limit_seconds,
+                mode=mode,
+            )
 
         greedy_payload = serialize_phase2_solution(initial_copy, greedy_sol)
         cpsat_payload = serialize_phase2_solution(initial_copy, cpsat_sol)
@@ -567,6 +619,8 @@ class ReallocationService:
                         table.facilities = [f for f in table.facilities if f != "draught_free"]
                 if "accessible" in payload and payload["accessible"] is not None:
                     table.accessible = bool(payload["accessible"])
+                if "movable_heater_eligible" in payload and payload["movable_heater_eligible"] is not None:
+                    table.movable_heater_eligible = bool(payload["movable_heater_eligible"])
                 if isinstance(payload.get("facilities_remove"), list):
                     rem = {str(x).strip().lower() for x in payload["facilities_remove"]}
                     table.facilities = [f for f in table.facilities if f not in rem]
@@ -579,6 +633,14 @@ class ReallocationService:
                             table.facilities.append(fac_l)
                             if fac_l == "heater":
                                 table.near_heater = True
+
+        elif etype == "update_event_config":
+            if "allocation_mode" in payload and payload["allocation_mode"] in ("best_possible", "strict"):
+                candidate.event_config.allocation_mode = str(payload["allocation_mode"])
+            if "available_movable_heaters" in payload and payload["available_movable_heaters"] is not None:
+                candidate.event_config.available_movable_heaters = max(0, int(payload["available_movable_heaters"]))
+            if "heater_tables_per_unit" in payload and payload["heater_tables_per_unit"] is not None:
+                candidate.event_config.heater_tables_per_unit = max(1, int(payload["heater_tables_per_unit"]))
 
         elif etype == "set_must_sit_with":
             ga = int(payload["guest_a"])
@@ -663,19 +725,43 @@ class ReallocationService:
                 unresolved_events=list(session.unresolved_events),
             )
 
+        # Determine if this event altered heating or newly stranded elderly without heat
+        before_table_map = session.problem.table_map()
+        after_table_map = candidate.table_map()
+        lost_elderly_heat = any(
+            (g.elderly or g.grandparent)
+            and g.id in before_assignments
+            and (
+                (before_assignments[g.id] in before_table_map and before_table_map[before_assignments[g.id]].near_heater)
+                and (
+                    before_assignments[g.id] not in after_table_map
+                    or not after_table_map[before_assignments[g.id]].available
+                    or not after_table_map[before_assignments[g.id]].near_heater
+                )
+            )
+            for g in candidate.active_guests()
+        )
+        rescue_cold_elderly = bool(
+            lost_elderly_heat
+            or etype == "update_table_facilities"
+            or (etype == "add_table" and bool(payload.get("near_heater")))
+            or etype == "reoptimise"
+        )
+
         # 4. Run BOTH state-aware Greedy and CP-SAT on identical candidate state
-        greedy_sol = solve_greedy(candidate)
+        greedy_sol = solve_greedy(candidate, rescue_cold_elderly=rescue_cold_elderly)
         cpsat_sol = solve_cpsat(
             candidate,
             time_limit_seconds=time_limit_seconds,
             mode=mode,
+            rescue_cold_elderly=rescue_cold_elderly,
         )
 
         greedy_payload = serialize_phase2_solution(candidate, greedy_sol)
         cpsat_payload = serialize_phase2_solution(candidate, cpsat_sol)
 
-        # 5. Atomic commit ONLY after independent 7-constraint validation succeeds
-        cpsat_valid = bool(cpsat_payload["validation"]["all_passed"])
+        # 5. Atomic commit ONLY after independent validation succeeds AND solver reports feasible
+        cpsat_valid = bool(cpsat_payload["validation"]["all_passed"]) and bool(cpsat_sol.feasible)
         if not cpsat_valid:
             diags = list(cpsat_sol.diagnostics)
             reason = (

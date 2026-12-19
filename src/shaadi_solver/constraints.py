@@ -94,9 +94,9 @@ CONSTRAINT_CATALOG: list[ConstraintRuleSchema] = [
     ),
     ConstraintRuleSchema(
         id="grandparent_comfort",
-        label="Grandparent Warm & Draught-Free",
+        label="Mandatory Grandparent Warm & Draught-Free",
         kind="hard",
-        description="Grandparents require tables near heaters away from draughts.",
+        description="When enabled, strictly forbids seating grandparents at unheated or draughty tables; otherwise treated as high-priority soft comfort.",
     ),
     ConstraintRuleSchema(
         id="cancelled_excluded",
@@ -177,7 +177,7 @@ class ConstraintConfig:
     table_availability: bool = True
     locked_assignments: bool = True
     reserved_seats: bool = True
-    grandparent_comfort: bool = True
+    grandparent_comfort: bool = False
     cancelled_excluded: bool = True
 
     # Soft preferences
@@ -202,7 +202,7 @@ class ConstraintConfig:
             table_availability=bool(data.get("table_availability", True)),
             locked_assignments=bool(data.get("locked_assignments", True)),
             reserved_seats=bool(data.get("reserved_seats", True)),
-            grandparent_comfort=bool(data.get("grandparent_comfort", True)),
+            grandparent_comfort=bool(data.get("grandparent_comfort", False)),
             cancelled_excluded=bool(data.get("cancelled_excluded", True)),
             family_grouping=bool(data.get("family_grouping", True)),
             social_groups_grouping=bool(data.get("social_groups_grouping", True)),
@@ -226,6 +226,9 @@ class EventConfig:
     default_table_capacity: int = 10
     reserved_seats_default: int = 0
     optimisation_mode: str = "weighted"
+    allocation_mode: str = "best_possible"  # "best_possible" | "strict"
+    available_movable_heaters: int = 0
+    heater_tables_per_unit: int = 1
     notes: str = ""
     venue_landmarks: list[str] = field(
         default_factory=lambda: ["stage", "entrance", "heater", "buffet"]
@@ -238,6 +241,10 @@ class EventConfig:
         self.reserved_seats_default = max(0, int(self.reserved_seats_default))
         if self.optimisation_mode not in ("weighted", "lexicographic"):
             self.optimisation_mode = "weighted"
+        am = str(self.allocation_mode or "best_possible").strip().lower()
+        self.allocation_mode = am if am in ("best_possible", "strict") else "best_possible"
+        self.available_movable_heaters = max(0, int(self.available_movable_heaters or 0))
+        self.heater_tables_per_unit = max(1, int(self.heater_tables_per_unit or 1))
 
     @classmethod
     def from_dict(
@@ -257,6 +264,9 @@ class EventConfig:
             default_table_capacity=int(data.get("default_table_capacity", 10)),
             reserved_seats_default=int(data.get("reserved_seats_default", 0)),
             optimisation_mode=str(data.get("optimisation_mode", "weighted")),
+            allocation_mode=str(data.get("allocation_mode", "best_possible")),
+            available_movable_heaters=max(0, int(data.get("available_movable_heaters", 0) or 0)),
+            heater_tables_per_unit=max(1, int(data.get("heater_tables_per_unit", 1) or 1)),
             notes=str(data.get("notes", "")),
             venue_landmarks=landmarks,
         )

@@ -11,6 +11,7 @@ import os
 import threading
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from collections import OrderedDict, defaultdict, deque
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
@@ -344,6 +345,10 @@ class JobRecord:
     max_retries: int = 3
     expected_version: Optional[int] = None
     committed_version: Optional[int] = None
+    owner_user_id: Optional[int] = None
+    organisation_id: Optional[int] = None
+    wedding_id: Optional[int] = None
+    session_id: Optional[str] = None
     error: Optional[str] = None
     retryable: bool = True
     created_at: str = field(default_factory=_utc_iso)
@@ -363,10 +368,13 @@ class JobRecord:
 class FaultTolerantJobManager:
     """Manages async optimisation jobs with exponential-backoff retries, version guard, and Dead Letter Queue."""
 
-    def __init__(self) -> None:
+    def __init__(self, max_workers: int | None = None) -> None:
         self._lock = threading.Lock()
         self._jobs: dict[str, JobRecord] = {}
         self._dlq: deque[dict[str, Any]] = deque(maxlen=100)
+        raw_workers = os.environ.get("SHUNYA_MAX_JOB_WORKERS", "").strip()
+        workers = max(1, int(raw_workers)) if raw_workers.isdigit() else (max_workers or 2)
+        self._executor = ThreadPoolExecutor(max_workers=workers, thread_name_prefix="shunya-job")
 
     def submit(
         self,
@@ -375,6 +383,10 @@ class FaultTolerantJobManager:
         fn: Callable[[JobRecord], dict[str, Any]],
         max_retries: int = 3,
         expected_version: Optional[int] = None,
+        owner_user_id: Optional[int] = None,
+        organisation_id: Optional[int] = None,
+        wedding_id: Optional[int] = None,
+        session_id: Optional[str] = None,
         backoff_base_seconds: float = 0.05,
         on_update: Optional[Callable[[JobRecord], None]] = None,
     ) -> JobRecord:
@@ -383,6 +395,10 @@ class FaultTolerantJobManager:
             job_type=job_type,
             max_retries=max(1, max_retries),
             expected_version=expected_version,
+            owner_user_id=owner_user_id,
+            organisation_id=organisation_id,
+            wedding_id=wedding_id,
+            session_id=session_id,
         )
         job.transition("PENDING", "Queued for execution")
         with self._lock:
@@ -442,8 +458,7 @@ class FaultTolerantJobManager:
                     if attempt < job.max_retries:
                         time.sleep(backoff_base_seconds * (2 ** (attempt - 1)))
 
-        thread = threading.Thread(target=_runner, daemon=True)
-        thread.start()
+        self._executor.submit(_runner)
         return job
 
     def get(self, job_id: str) -> Optional[JobRecord]:
@@ -489,9 +504,10 @@ class SeatingWebSocketHub:
         with self._lock:
             self._loop = loop
 
-    async def connect(self, channel: str, websocket: WebSocket) -> None:
+    async def connect(self, channel: str, websocket: WebSocket, *, accept: bool = True) -> None:
         self.register_loop(asyncio.get_running_loop())
-        await websocket.accept()
+        if accept:
+            await websocket.accept()
         with self._lock:
             self._channels[channel].add(websocket)
 

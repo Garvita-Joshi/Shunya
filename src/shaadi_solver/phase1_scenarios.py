@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+from .constraints import EventConfig
 from .models import Guest, SeatingProblem, SolverWeights, Table
 from .relationships import DEFAULT_RELATIONSHIP_WEIGHTS, RelationshipEdge, RelationshipGroup
 
@@ -100,8 +101,17 @@ def normalize_phase1_problem(data: dict[str, Any]) -> SeatingProblem:
             if k in merged_type_weights and v is not None:
                 merged_type_weights[str(k)] = int(v)
 
+    raw_ev = data.get("event_config") if isinstance(data.get("event_config"), dict) else {}
+    raw_alloc_mode = str(raw_ev.get("allocation_mode") or "strict").strip().lower()
+    if raw_alloc_mode not in ("best_possible", "strict"):
+        raw_alloc_mode = "strict"
+
     return SeatingProblem(
         name=str(data.get("name", "Custom Pre-Event Scenario")),
+        event_config=EventConfig(
+            event_name=str(data.get("name", "Custom Pre-Event Scenario")),
+            allocation_mode=raw_alloc_mode,
+        ),
         weights=SolverWeights(
             family_split=PHASE1_WEIGHTS.family_split,
             elderly_no_heater=PHASE1_WEIGHTS.elderly_no_heater,

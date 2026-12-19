@@ -3,7 +3,7 @@
  * custom wedding seating datasets (JSON & CSV).
  */
 
-const STORAGE_KEY = 'shunya_custom_datasets_v1'
+const STORAGE_KEY_PREFIX = 'shunya_custom_datasets_v2:'
 
 export function parseBool(val, defaultVal = false) {
   if (typeof val === 'boolean') return val
@@ -514,7 +514,7 @@ export function summarizeDataset(problem) {
   const warnings = []
   if (activeGuests.length > allocatableSeats) {
     warnings.push(
-      `Seat shortage: ${activeGuests.length} guests vs ${allocatableSeats} allocatable seats (${reservedSeats} reserved) — CP-SAT will prove INFEASIBLE.`
+      `Seat shortage: ${activeGuests.length} guests vs ${allocatableSeats} allocatable seats (${reservedSeats} reserved) — Best-Possible mode will seat up to capacity safely.`
     )
   }
   if (wheelchairCount > accessibleSeats) {
@@ -545,9 +545,10 @@ export function summarizeDataset(problem) {
   }
 }
 
-export function loadSavedCustomDatasets() {
+export function loadSavedCustomDatasets(scopeKey = '') {
+  if (!scopeKey) return []
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY)
+    const raw = window.localStorage.getItem(`${STORAGE_KEY_PREFIX}${scopeKey}`)
     if (!raw) return []
     const parsed = JSON.parse(raw)
     return Array.isArray(parsed) ? parsed : []
@@ -556,9 +557,10 @@ export function loadSavedCustomDatasets() {
   }
 }
 
-export function saveCustomDatasets(datasets) {
+export function saveCustomDatasets(datasets, scopeKey = '') {
+  if (!scopeKey) return
   try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(datasets.slice(0, 20)))
+    window.localStorage.setItem(`${STORAGE_KEY_PREFIX}${scopeKey}`, JSON.stringify(datasets.slice(0, 20)))
   } catch {
     // ignore storage quota errors
   }

@@ -39,14 +39,60 @@ export default function ComparisonTable({ greedy, cpsat }) {
       emphasize: true,
     },
     {
+      label: 'Allocation outcome',
+      greedy: fmt(greedy, (s) => (s.allocation_status || '—').toUpperCase()),
+      cpsat: fmt(cpsat, (s) => (s.allocation_status || '—').toUpperCase()),
+    },
+    {
       label: 'Allocated guests',
       greedy: fmt(greedy, (s) => s.allocated_count),
       cpsat: fmt(cpsat, (s) => s.allocated_count),
+      higherIsBetter: true,
     },
     {
       label: 'Unallocated guests',
-      greedy: fmt(greedy, (s) => s.unallocated_guest_ids?.length ?? 0),
-      cpsat: fmt(cpsat, (s) => s.unallocated_guest_ids?.length ?? 0),
+      greedy: fmt(greedy, (s) => s.unallocated_guest_ids?.length ?? s.breakdown?.unallocated_count ?? 0),
+      cpsat: fmt(cpsat, (s) => s.unallocated_guest_ids?.length ?? s.breakdown?.unallocated_count ?? 0),
+      lowerIsBetter: true,
+    },
+    {
+      label: 'Wheelchair users seated',
+      greedy: fmt(greedy, (s) =>
+        s.resource_summary
+          ? `${s.resource_summary.wheelchair_accommodated}/${s.resource_summary.wheelchair_requested}`
+          : '—'
+      ),
+      cpsat: fmt(cpsat, (s) =>
+        s.resource_summary
+          ? `${s.resource_summary.wheelchair_accommodated}/${s.resource_summary.wheelchair_requested}`
+          : '—'
+      ),
+    },
+    {
+      label: 'Elderly warm coverage',
+      greedy: fmt(greedy, (s) =>
+        s.resource_summary
+          ? `${s.resource_summary.elderly_warm_satisfied}/${s.resource_summary.elderly_and_warm_requested}`
+          : '—'
+      ),
+      cpsat: fmt(cpsat, (s) =>
+        s.resource_summary
+          ? `${s.resource_summary.elderly_warm_satisfied}/${s.resource_summary.elderly_and_warm_requested}`
+          : '—'
+      ),
+    },
+    {
+      label: 'Movable heaters activated',
+      greedy: fmt(greedy, (s) =>
+        s.resource_summary
+          ? `${s.resource_summary.movable_heaters_used}/${s.resource_summary.movable_heaters_available}`
+          : (s.breakdown?.movable_heaters_used ?? 0)
+      ),
+      cpsat: fmt(cpsat, (s) =>
+        s.resource_summary
+          ? `${s.resource_summary.movable_heaters_used}/${s.resource_summary.movable_heaters_available}`
+          : (s.breakdown?.movable_heaters_used ?? 0)
+      ),
       lowerIsBetter: true,
     },
     {

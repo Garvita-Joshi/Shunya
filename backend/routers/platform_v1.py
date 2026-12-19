@@ -49,6 +49,7 @@ from backend.schemas.platform_v1 import (
     CreateWeddingRequest,
     GuestRSVPUpdateRequest,
     UpdateGuestProfileFlagsRequest,
+    UserStatusRequest,
 )
 from backend.services.audit_service import record_audit
 from backend.services.notification_service import (
@@ -68,7 +69,10 @@ from backend.services.invitation_service import (
     regenerate_invitation,
     revoke_invitation,
 )
-from backend.services.recovery_service import initiate_employee_password_reset
+from backend.services.recovery_service import (
+    initiate_employee_password_reset,
+    set_user_active_status,
+)
 
 router = APIRouter(prefix="/api/v1", tags=["Platform RBAC v1"])
 

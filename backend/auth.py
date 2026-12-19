@@ -76,7 +76,19 @@ load_dotenv_into_env()
 
 
 def _get_jwt_secret() -> bytes:
-    secret = os.environ.get("SHUNYA_JWT_SECRET") or "shunya-default-dev-secret-2026"
+    app_env = os.environ.get("APP_ENV", "development").strip().lower()
+    secret = (
+        os.environ.get("SHUNYA_JWT_SECRET", "").strip()
+        or os.environ.get("JWT_SECRET_KEY", "").strip()
+    )
+    if app_env != "development":
+        if not secret or secret == "shunya-default-dev-secret-2026" or len(secret) < 32:
+            raise RuntimeError(
+                "Refusing to sign or verify legacy JWT outside development without an explicit "
+                "SHUNYA_JWT_SECRET or JWT_SECRET_KEY (>= 32 chars)."
+            )
+    if not secret:
+        secret = "shunya-default-dev-secret-2026"
     return secret.encode("utf-8")
 
 

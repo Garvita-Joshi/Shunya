@@ -30,6 +30,9 @@ class SolverWeights:
     social_group_split: int = 60
     comfort_facility: int = 25
     spatial_distance: int = 0
+    grandparent_comfort_miss: int = 85
+    draught_preference: int = 20
+    heater_unit_cost: int = 5
 
     @classmethod
     def from_dict(cls, data: Optional[dict[str, Any]]) -> "SolverWeights":
@@ -45,6 +48,9 @@ class SolverWeights:
             social_group_split=max(0, int(data.get("social_group_split", 60))),
             comfort_facility=max(0, int(data.get("comfort_facility", 25))),
             spatial_distance=max(0, int(data.get("spatial_distance", 0))),
+            grandparent_comfort_miss=max(0, int(data.get("grandparent_comfort_miss", 85))),
+            draught_preference=max(0, int(data.get("draught_preference", 20))),
+            heater_unit_cost=max(0, int(data.get("heater_unit_cost", 5))),
         )
 
 
@@ -74,11 +80,38 @@ class Guest:
     vip_priority: int = 0
     must_sit_with: list[int] = field(default_factory=list)
     arrival_status: str = "confirmed"
+    mandatory_requirements: list[str] = field(default_factory=list)
     custom_requirements: dict[str, Any] = field(default_factory=dict)
+
+    def needs_warmth(self) -> bool:
+        return bool(
+            self.elderly
+            or self.grandparent
+            or self.prefers_warm
+            or "medical_warmth" in self.mandatory_requirements
+            or "heater" in self.mandatory_requirements
+        )
+
+    def has_mandatory_warmth(self, cfg: ConstraintConfig) -> bool:
+        if "medical_warmth" in self.mandatory_requirements or "heater" in self.mandatory_requirements:
+            return True
+        return bool(cfg.grandparent_comfort and self.grandparent)
+
+    def has_mandatory_draught_free(self, cfg: ConstraintConfig) -> bool:
+        if "draught_free" in self.mandatory_requirements or "medical_draught_free" in self.mandatory_requirements:
+            return True
+        return bool(cfg.grandparent_comfort and self.grandparent)
+
+    @property
+    def draught_sensitive(self) -> bool:
+        return bool(self.grandparent or "draught_free" in self.comfort_preferences or "draught_free" in self.mandatory_requirements)
 
     def __post_init__(self) -> None:
         # Synchronize multi-attribute lists seamlessly with legacy boolean flags
         self.social_groups = [str(g).strip() for g in self.social_groups if str(g).strip()]
+        self.mandatory_requirements = [
+            str(m).strip().lower() for m in self.mandatory_requirements if str(m).strip()
+        ]
         self.accessibility_needs = [
             str(a).strip().lower() for a in self.accessibility_needs if str(a).strip()
         ]
@@ -155,6 +188,11 @@ class Guest:
             vip_priority=int(data.get("vip_priority", 0) or 0),
             must_sit_with=[int(m) for m in (data.get("must_sit_with") or [])],
             arrival_status=str(data.get("arrival_status", "confirmed")).strip().lower(),
+            mandatory_requirements=[
+                str(m).strip().lower()
+                for m in (data.get("mandatory_requirements") or [])
+                if str(m).strip()
+            ],
             custom_requirements=dict(data.get("custom_requirements") or {}),
         )
 
@@ -171,6 +209,7 @@ class Table:
     available: bool = True
     draught_free: bool = True
     wheelchair_spots: Optional[int] = None
+    movable_heater_eligible: bool = True
     # Generalised venue attributes
     name: Optional[str] = None
     reserved_seats: int = 0
@@ -212,6 +251,7 @@ class Table:
             available=bool(data.get("available", True)),
             draught_free=bool(data.get("draught_free", True)),
             wheelchair_spots=wc_spots,
+            movable_heater_eligible=bool(data.get("movable_heater_eligible", True)),
             name=str(data["name"]).strip() if data.get("name") else None,
             reserved_seats=max(0, int(data.get("reserved_seats", 0) or 0)),
             facilities=[
@@ -528,6 +568,120 @@ class SeatingProblem:
             return {t.id: ((t.zone or "general").strip().lower() or "general") for t in avail}
         return {t.id: f"row_{t.distance_from_stage}" for t in avail}
 
+    def guest_bride_groom_proximity_map(self) -> dict[int, int]:
+        """Compute non-negative proximity score to Bride & Groom for every active guest."""
+        active = self.active_guests()
+        _, rel_adj, _ = self.resolved_relationship_graph()
+        immediate_tokens = ("bride", "groom", "dulhan", "dulha", "immediate", "couple", "f01")
+        extended_tokens = ("family", "maternal", "paternal", "relative", "vip")
+        scores: dict[int, int] = {}
+        for g in active:
+            explicit = g.custom_requirements.get("bride_groom_proximity")
+            if explicit is None:
+                explicit = g.custom_requirements.get("couple_proximity")
+            if explicit is not None:
+                try:
+                    scores[g.id] = max(0, min(400, int(explicit)))
+                    continue
+                except (TypeError, ValueError):
+                    pass
+
+            score = 0
+            eff_vip = g.vip_priority if g.vip_priority > 0 else (1 if g.vip else 0)
+            score += eff_vip * 15
+            if g.grandparent:
+                score += 12
+            if g.elderly:
+                score += 2
+            fid_low = (g.family_id or "").strip().lower()
+            tags_low = " ".join(sg.strip().lower() for sg in g.social_groups)
+            combined_text = f"{fid_low} {tags_low} {g.name.lower()}"
+            if any(tok in combined_text for tok in immediate_tokens):
+                score += 25
+            elif any(tok in combined_text for tok in extended_tokens):
+                score += 8
+            if g.id in rel_adj:
+                pos_sum = sum(
+                    max(0, rel.effective_objective_weight)
+                    for rel in rel_adj[g.id].values()
+                    if not rel.is_hard_conflict
+                )
+                score += min(40, pos_sum)
+            scores[g.id] = min(400, score)
+        return scores
+
+    def guest_family_proximity_map(self) -> dict[int, int]:
+        """Compute non-negative family cohesion/proximity priority for scarce-seat tie-breaking."""
+        active = self.active_guests()
+        fams = self.families()
+        _, rel_adj, _ = self.resolved_relationship_graph()
+        bg_map = self.guest_bride_groom_proximity_map()
+        scores: dict[int, int] = {}
+        for g in active:
+            explicit = g.custom_requirements.get("family_proximity")
+            if explicit is not None:
+                try:
+                    scores[g.id] = max(0, min(400, int(explicit)))
+                    continue
+                except (TypeError, ValueError):
+                    pass
+
+            score = 0
+            if g.family_id:
+                fam_size = len(fams.get(g.family_id, [g.id]))
+                score += fam_size * 15
+            if g.must_sit_with:
+                score += 12
+            if g.social_groups:
+                score += min(24, len(g.social_groups) * 6)
+            if g.id in rel_adj:
+                pos_sum = sum(
+                    max(0, rel.effective_objective_weight)
+                    for rel in rel_adj[g.id].values()
+                    if not rel.is_hard_conflict
+                )
+                score += min(50, pos_sum)
+            score += bg_map.get(g.id, 0) // 3
+            scores[g.id] = min(400, score)
+        return scores
+
+    def known_elderly_pairs(self) -> list[tuple[int, int]]:
+        """Return deduplicated pairs (a < b) of elderly/grandparent guests who already know each other."""
+        elderly_guests = [g for g in self.active_guests() if g.elderly or g.grandparent]
+        if len(elderly_guests) < 2:
+            return []
+        eld_ids = {g.id for g in elderly_guests}
+        pairs: set[tuple[int, int]] = set()
+
+        by_family: dict[str, list[int]] = {}
+        by_group: dict[str, list[int]] = {}
+        for g in elderly_guests:
+            if g.family_id:
+                by_family.setdefault(g.family_id, []).append(g.id)
+            for sg in g.social_groups:
+                by_group.setdefault(sg.strip().lower(), []).append(g.id)
+            for mid in g.must_sit_with:
+                if mid in eld_ids and mid != g.id:
+                    pairs.add((min(g.id, mid), max(g.id, mid)))
+
+        for members in list(by_family.values()) + list(by_group.values()):
+            if len(members) >= 2:
+                sm = sorted(set(members))
+                for i in range(len(sm)):
+                    for j in range(i + 1, len(sm)):
+                        pairs.add((sm[i], sm[j]))
+
+        resolved_rels, _, _ = self.resolved_relationship_graph()
+        for rel in resolved_rels:
+            if not rel.is_hard_conflict and rel.effective_objective_weight > 0:
+                a, b = rel.guest_a, rel.guest_b
+                if a in eld_ids and b in eld_ids and a != b:
+                    pairs.add((min(a, b), max(a, b)))
+
+        # Avoid overlapping with hard conflict pairs
+        conflict_set = set(self.symmetric_conflicts())
+        return sorted(p for p in pairs if p not in conflict_set)
+
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "SeatingProblem":
         raw_type_weights = data.get("relationship_type_weights")
@@ -584,11 +738,12 @@ class SeatingProblem:
 
 @dataclass
 class DiagnosticIssue:
-    """Actionable error or infeasibility explanation."""
+    """Actionable error, warning, or infeasibility explanation."""
 
     code: str
     message: str
     suggestion: str
+    severity: str = "error"
 
 
 @dataclass
@@ -626,6 +781,14 @@ class ScoreBreakdown:
     diplomacy_penalty: int = 0
     diplomacy_rules_satisfied: int = 0
     diplomacy_rules_total: int = 0
+    grandparents_without_warm: int = 0
+    draught_unmet: int = 0
+    unallocated_count: int = 0
+    wheelchair_unallocated: int = 0
+    elderly_warm_requested: int = 0
+    elderly_warm_satisfied: int = 0
+    elderly_warm_unmet: int = 0
+    movable_heaters_used: int = 0
 
 
 @dataclass
@@ -639,11 +802,17 @@ class SeatingSolution:
     solve_time_ms: float
     breakdown: Optional[ScoreBreakdown] = None
     diagnostics: list[DiagnosticIssue] = field(default_factory=list)
+    warnings: list[DiagnosticIssue] = field(default_factory=list)
     hard_violations: list[str] = field(default_factory=list)
     objective_value: Optional[float] = None
     objective_bound: Optional[float] = None
     optimality_gap: Optional[float] = None
     optimisation_mode: str = "weighted"
+    allocation_mode: str = "best_possible"
+    allocation_status: str = "COMPLETE"
+    heater_assignments: list[int] = field(default_factory=list)
+    unallocated_guests: list[dict[str, Any]] = field(default_factory=list)
+    resource_summary: dict[str, Any] = field(default_factory=dict)
     movement_stage_status: Optional[str] = None
     proven_minimum_movement: bool = False
     num_variables: Optional[int] = None
@@ -661,10 +830,21 @@ class SeatingSolution:
             "solver_name": self.solver_name,
             "status": self.status,
             "feasible": self.feasible,
+            "allocation_status": self.allocation_status,
+            "allocation_mode": self.allocation_mode,
             "assignments": {str(k): v for k, v in sorted(self.assignments.items())},
+            "heater_assignments": list(self.heater_assignments),
+            "unallocated_guests": list(self.unallocated_guests),
+            "unallocated_guest_ids": [
+                u["guest_id"]
+                for u in self.unallocated_guests
+                if isinstance(u, dict) and "guest_id" in u
+            ],
+            "resource_summary": dict(self.resource_summary),
             "solve_time_ms": round(self.solve_time_ms, 3),
             "breakdown": asdict(self.breakdown) if self.breakdown else None,
             "diagnostics": [asdict(d) for d in self.diagnostics],
+            "warnings": [asdict(w) for w in self.warnings],
             "hard_violations": list(self.hard_violations),
             "objective_value": self.objective_value,
             "objective_bound": self.objective_bound,

@@ -10,6 +10,7 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT_DIR / "src"))
 
 from shaadi_solver import (  # noqa: E402
+    ConstraintConfig,
     Guest,
     ReallocationEvent,
     ReallocationService,
@@ -78,6 +79,7 @@ def _load_50_guest_csv_problem() -> SeatingProblem:
         ),
         guests=guests,
         tables=tables,
+        constraints=ConstraintConfig(grandparent_comfort=True),
     )
 
 
@@ -132,7 +134,7 @@ def test_50_guest_csv_all_hard_and_soft_constraints():
 
 
 def test_grandparent_draught_free_is_strict_hard_constraint():
-    # Even if a table is warm, if draught_free=False a grandparent CANNOT be seated there
+    # Even if a table is warm, if draught_free=False a grandparent CANNOT be seated there when mandatory
     problem = SeatingProblem(
         guests=[
             Guest(id=1, name="Dadi", grandparent=True, elderly=True),
@@ -141,14 +143,15 @@ def test_grandparent_draught_free_is_strict_hard_constraint():
         tables=[
             Table(id=1, capacity=4, near_heater=True, draught_free=False, accessible=True),
         ],
+        constraints=ConstraintConfig(grandparent_comfort=True),
     )
-    sol = solve_cpsat(problem)
+    sol = solve_cpsat(problem, allocation_mode="strict")
     assert sol.status == "INFEASIBLE"
     assert sol.feasible is False
 
 
 def test_wheelchair_physical_space_and_bays_strictly_enforced():
-    # 3 wheelchair guests each needing 2 seat-units (6 units) with only 2 physical bays -> INFEASIBLE
+    # 3 wheelchair guests each needing 2 seat-units (6 units) with only 2 physical bays -> INFEASIBLE in strict mode
     problem = SeatingProblem(
         guests=[
             Guest(id=1, name="WC1", wheelchair=True, space_required=2),
@@ -159,13 +162,14 @@ def test_wheelchair_physical_space_and_bays_strictly_enforced():
             Table(id=1, capacity=10, accessible=True, wheelchair_spots=2),
         ],
     )
-    sol = solve_cpsat(problem)
+    sol = solve_cpsat(problem, allocation_mode="strict")
     assert sol.status == "INFEASIBLE"
     assert sol.feasible is False
 
 
 def test_50_guest_csv_last_minute_rsvp_zero_unnecessary_movement():
     problem = _load_50_guest_csv_problem()
+    problem.event_config.allocation_mode = "strict"
     svc = ReallocationService()
     session, init_payload = svc.create_session(
         problem, mode="lexicographic", time_limit_seconds=8.0

@@ -12,14 +12,50 @@ from pathlib import Path
 from typing import Any, Iterator, Optional
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
-DATA_DIR = ROOT_DIR / "data"
+_IS_AWS_LAMBDA = bool(os.environ.get("AWS_LAMBDA_FUNCTION_NAME") or os.environ.get("AWS_EXECUTION_ENV"))
+_CUSTOM_DATA_DIR = os.environ.get("SHUNYA_DATA_DIR", "").strip()
+DATA_DIR = (
+    Path(_CUSTOM_DATA_DIR)
+    if _CUSTOM_DATA_DIR
+    else (Path("/tmp/shunya_data") if _IS_AWS_LAMBDA else ROOT_DIR / "data")
+)
 DEFAULT_DB_PATH = DATA_DIR / "shunya_platform.db"
 
 if str(ROOT_DIR / "src") not in sys.path:
     sys.path.insert(0, str(ROOT_DIR / "src"))
 
 from shaadi_solver import SeatingProblem, solve_cpsat  # noqa: E402
-from .auth import hash_password  # noqa: E402
+from .auth import hash_password, verify_password  # noqa: E402
+
+LEGACY_DEMO_ACCOUNT_PASSWORDS: dict[str, str] = {
+    "admin@shunya.in": "Admin@123",
+    "org@royalbandhan.in": "Org@123",
+    "org@utsavheritage.in": "Org@123",
+    "rohit@royalbandhan.in": "Emp@123",
+    "ananya@royalbandhan.in": "Emp@123",
+    "kabir@utsavheritage.in": "Emp@123",
+    "couple@sharmaverma.in": "Couple@123",
+    "couple@patelmehta.in": "Couple@123",
+    "dadi@sharmaverma.in": "Guest@123",
+    "uncle.ramesh@sharmaverma.in": "Guest@123",
+}
+
+
+def disable_seeded_legacy_demo_accounts(conn: sqlite3.Connection) -> int:
+    """Non-destructively disable seeded demo accounts that still use predictable passwords outside dev."""
+    disabled = 0
+    for email, demo_pw in LEGACY_DEMO_ACCOUNT_PASSWORDS.items():
+        row = conn.execute(
+            "SELECT id, password_hash, active FROM users WHERE email = ?",
+            (email,),
+        ).fetchone()
+        if row and int(row["active"] or 0) == 1 and verify_password(demo_pw, row["password_hash"] or ""):
+            conn.execute(
+                "UPDATE users SET active = 0, password_hash = '!DISABLED_DEMO_IN_PRODUCTION!' WHERE id = ?",
+                (row["id"],),
+            )
+            disabled += 1
+    return disabled
 
 _ACTIVE_DB_PATH: Path = Path(os.environ.get("SHUNYA_DB_PATH", str(DEFAULT_DB_PATH)))
 
@@ -245,9 +281,14 @@ def _load_seed_problem(filename: str) -> tuple[dict[str, Any], dict[str, int], d
 
 
 def init_and_seed_db() -> None:
-    """Create tables if missing and seed comprehensive demo data for all 5 roles once."""
+    """Create tables if missing; seed demo data ONLY in development and disable predictable demo accounts in prod."""
+    app_env = os.environ.get("APP_ENV", "development").strip().lower()
     with get_db_connection() as conn:
         conn.executescript(SCHEMA_SQL)
+
+        if app_env != "development":
+            disable_seeded_legacy_demo_accounts(conn)
+            return
 
         existing = conn.execute("SELECT COUNT(*) AS cnt FROM users").fetchone()["cnt"]
         if existing > 0:

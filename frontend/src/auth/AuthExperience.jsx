@@ -57,8 +57,14 @@ const ROLE_TABS = [
 export default function AuthExperience({ onAuthenticated, initialTab = 'organisation', sessionNotice }) {
   const startInReset = initialTab === 'reset'
   const normalizedInitial = initialTab === 'admin' ? 'organisation' : initialTab
-  const [activeTab, setActiveTab] = useState(startInReset ? 'organisation' : normalizedInitial)
-  const [showReset, setShowReset] = useState(startInReset)
+  // Inline Password Reset state (also reads ?token= on /auth/reset)
+  const initialUrlToken =
+    typeof window !== 'undefined'
+      ? new URLSearchParams(window.location.search).get('token') || ''
+      : ''
+  const startResetFromUrl = startInReset || Boolean(initialUrlToken)
+  const [activeTab, setActiveTab] = useState(startResetFromUrl ? 'organisation' : normalizedInitial)
+  const [showReset, setShowReset] = useState(startResetFromUrl)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState(null)
   const [info, setInfo] = useState(null)
@@ -91,10 +97,11 @@ export default function AuthExperience({ onAuthenticated, initialTab = 'organisa
   const [fullName, setFullName] = useState('')
 
   // Inline Password Reset state
-  const [resetMode, setResetMode] = useState('request') // 'request' | 'confirm'
+  const [resetMode, setResetMode] = useState(initialUrlToken ? 'confirm' : 'request') // 'request' | 'confirm'
   const [resetEmail, setResetEmail] = useState('')
-  const [resetToken, setResetToken] = useState('')
+  const [resetToken, setResetToken] = useState(initialUrlToken)
   const [newPassword, setNewPassword] = useState('')
+  const [confirmNewPassword, setConfirmNewPassword] = useState('')
 
   const switchTab = (tabId) => {
     setActiveTab(tabId)
@@ -238,18 +245,44 @@ export default function AuthExperience({ onAuthenticated, initialTab = 'organisa
 
   const handlePasswordResetSubmit = async (e) => {
     e.preventDefault()
-    setLoading(true)
     setError(null)
     setInfo(null)
+
+    const isRequestStep = resetMode === 'request' && activeTab !== 'employee'
+
+    if (!isRequestStep) {
+      if (!resetToken.trim()) {
+        setError('Please paste the reset token from your email.')
+        return
+      }
+      if (newPassword !== confirmNewPassword) {
+        setError('New password and confirmation password do not match.')
+        return
+      }
+      if (newPassword.length < 8) {
+        setError('New password must be at least 8 characters with upper, lower, and numeric characters.')
+        return
+      }
+    }
+
+    setLoading(true)
     try {
-      if (resetMode === 'request' && activeTab !== 'employee') {
-        const res = await requestPasswordReset(resetEmail)
+      if (isRequestStep) {
+        const res = await requestPasswordReset(resetEmail.trim())
         setInfo(res.message)
+        setResetMode('confirm')
       } else {
-        const res = await confirmPasswordReset(resetToken, newPassword)
+        const res = await confirmPasswordReset(resetToken.trim(), newPassword)
         setInfo(res.message)
+        setResetEmail('')
         setResetToken('')
         setNewPassword('')
+        setConfirmNewPassword('')
+        setResetMode('request')
+        setShowReset(false)
+        if (typeof window !== 'undefined' && window.location.search.includes('token=')) {
+          window.history.replaceState({}, '', '/auth')
+        }
       }
     } catch (err) {
       setError(err.message)
@@ -290,11 +323,10 @@ export default function AuthExperience({ onAuthenticated, initialTab = 'organisa
                 key={tab.id}
                 type="button"
                 onClick={() => switchTab(tab.id)}
-                className={`w-full text-left rounded-xl border px-4 py-3 transition flex items-center gap-3 cursor-pointer ${
-                  active
+                className={`w-full text-left rounded-xl border px-4 py-3 transition flex items-center gap-3 cursor-pointer ${active
                     ? 'border-[#9f1d45] bg-gradient-to-r from-[#9f1d45] to-[#c23b5a] text-[#fff8f0] shadow-xs'
                     : 'border-[#e6cab6] bg-[#fffaf4] text-[#4b231b] hover:bg-[#fdf0f5]'
-                }`}
+                  }`}
               >
                 <Icon className="h-4 w-4 shrink-0" />
                 <span className="text-xs font-bold">{tab.label}</span>
@@ -367,11 +399,10 @@ export default function AuthExperience({ onAuthenticated, initialTab = 'organisa
                       setResetMode('request')
                       setError(null)
                     }}
-                    className={`flex-1 rounded-lg py-1.5 font-semibold cursor-pointer ${
-                      resetMode === 'request'
+                    className={`flex-1 rounded-lg py-1.5 font-semibold cursor-pointer ${resetMode === 'request'
                         ? 'bg-gradient-to-r from-[#9f1d45] to-[#c23b5a] text-[#fff8f0]'
                         : 'text-[#6c4134]'
-                    }`}
+                      }`}
                   >
                     Request Reset Link
                   </button>
@@ -381,11 +412,10 @@ export default function AuthExperience({ onAuthenticated, initialTab = 'organisa
                       setResetMode('confirm')
                       setError(null)
                     }}
-                    className={`flex-1 rounded-lg py-1.5 font-semibold cursor-pointer ${
-                      resetMode === 'confirm'
+                    className={`flex-1 rounded-lg py-1.5 font-semibold cursor-pointer ${resetMode === 'confirm'
                         ? 'bg-gradient-to-r from-[#9f1d45] to-[#c23b5a] text-[#fff8f0]'
                         : 'text-[#6c4134]'
-                    }`}
+                      }`}
                   >
                     Confirm Reset Token
                   </button>
@@ -444,9 +474,22 @@ export default function AuthExperience({ onAuthenticated, initialTab = 'organisa
                         <input
                           type="password"
                           required
+                          minLength={8}
                           value={newPassword}
                           onChange={(e) => setNewPassword(e.target.value)}
                           placeholder="Min 8 chars, upper, lower & digit"
+                          className="mt-1 w-full rounded-xl border border-[#dfbda7] bg-white px-3 py-2 text-xs"
+                        />
+                      </label>
+                      <label className="block text-xs sm:col-span-2">
+                        <span className="font-semibold text-[#5a2b20]">Confirm New Password</span>
+                        <input
+                          type="password"
+                          required
+                          minLength={8}
+                          value={confirmNewPassword}
+                          onChange={(e) => setConfirmNewPassword(e.target.value)}
+                          placeholder="Re-enter your new password"
                           className="mt-1 w-full rounded-xl border border-[#dfbda7] bg-white px-3 py-2 text-xs"
                         />
                       </label>
@@ -468,93 +511,91 @@ export default function AuthExperience({ onAuthenticated, initialTab = 'organisa
               {activeTab === 'organisation' && (
                 <div className="space-y-4">
                   <div className="inline-flex rounded-xl border border-[#dfbda7] bg-[#f7e7da]/70 p-1 text-xs w-full max-w-sm">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setOrgMode('login')
-                          setError(null)
-                        }}
-                        className={`flex-1 rounded-lg py-1.5 font-semibold cursor-pointer ${
-                          orgMode === 'login'
-                            ? 'bg-gradient-to-r from-[#9f1d45] to-[#c23b5a] text-[#fff8f0]'
-                            : 'text-[#6c4134]'
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOrgMode('login')
+                        setError(null)
+                      }}
+                      className={`flex-1 rounded-lg py-1.5 font-semibold cursor-pointer ${orgMode === 'login'
+                          ? 'bg-gradient-to-r from-[#9f1d45] to-[#c23b5a] text-[#fff8f0]'
+                          : 'text-[#6c4134]'
                         }`}
-                      >
-                        Sign In
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setOrgMode('register')
-                          setError(null)
-                        }}
-                        className={`flex-1 rounded-lg py-1.5 font-semibold cursor-pointer ${
-                          orgMode === 'register'
-                            ? 'bg-gradient-to-r from-[#9f1d45] to-[#c23b5a] text-[#fff8f0]'
-                            : 'text-[#6c4134]'
+                    >
+                      Sign In
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOrgMode('register')
+                        setError(null)
+                      }}
+                      className={`flex-1 rounded-lg py-1.5 font-semibold cursor-pointer ${orgMode === 'register'
+                          ? 'bg-gradient-to-r from-[#9f1d45] to-[#c23b5a] text-[#fff8f0]'
+                          : 'text-[#6c4134]'
                         }`}
-                      >
-                        Sign Up
-                      </button>
-                    </div>
+                    >
+                      Sign Up
+                    </button>
+                  </div>
 
-                    <form onSubmit={handleOrgSubmit} className="space-y-3.5">
-                      {orgMode === 'register' && (
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                          <label className="block text-xs">
-                            <span className="font-semibold text-[#5a2b20]">Organisation Name</span>
-                            <input
-                              required
-                              value={orgName}
-                              onChange={(e) => setOrgName(e.target.value)}
-                              placeholder="Royal Bandhan Events"
-                              className="mt-1 w-full rounded-xl border border-[#dfbda7] bg-white px-3 py-2 text-xs"
-                            />
-                          </label>
-                          <label className="block text-xs">
-                            <span className="font-semibold text-[#5a2b20]">
-                              Your Name
-                            </span>
-                            <input
-                              required
-                              value={ownerName}
-                              onChange={(e) => setOwnerName(e.target.value)}
-                              placeholder="Meera Rathore"
-                              className="mt-1 w-full rounded-xl border border-[#dfbda7] bg-white px-3 py-2 text-xs"
-                            />
-                          </label>
-                          <label className="block text-xs">
-                            <span className="font-semibold text-[#5a2b20]">City</span>
-                            <input
-                              value={orgCity}
-                              onChange={(e) => setOrgCity(e.target.value)}
-                              placeholder="Jaipur"
-                              className="mt-1 w-full rounded-xl border border-[#dfbda7] bg-white px-3 py-2 text-xs"
-                            />
-                          </label>
-                          <label className="block text-xs">
-                            <span className="font-semibold text-[#5a2b20]">
-                              Org Code (Optional · auto-generated)
-                            </span>
-                            <input
-                              value={orgCode}
-                              onChange={(e) => setOrgCode(e.target.value.toUpperCase())}
-                              placeholder="Leave blank to auto-generate"
-                              maxLength={8}
-                              className="mt-1 w-full rounded-xl border border-[#dfbda7] bg-white px-3 py-2 text-xs uppercase"
-                            />
-                          </label>
-                          <label className="block text-xs sm:col-span-2">
-                            <span className="font-semibold text-[#5a2b20]">Contact Phone (Optional)</span>
-                            <input
-                              value={orgPhone}
-                              onChange={(e) => setOrgPhone(e.target.value)}
-                              placeholder="+919876543210"
-                              className="mt-1 w-full rounded-xl border border-[#dfbda7] bg-white px-3 py-2 text-xs"
-                            />
-                          </label>
-                        </div>
-                      )}
+                  <form onSubmit={handleOrgSubmit} className="space-y-3.5">
+                    {orgMode === 'register' && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <label className="block text-xs">
+                          <span className="font-semibold text-[#5a2b20]">Organisation Name</span>
+                          <input
+                            required
+                            value={orgName}
+                            onChange={(e) => setOrgName(e.target.value)}
+                            placeholder="Royal Bandhan Events"
+                            className="mt-1 w-full rounded-xl border border-[#dfbda7] bg-white px-3 py-2 text-xs"
+                          />
+                        </label>
+                        <label className="block text-xs">
+                          <span className="font-semibold text-[#5a2b20]">
+                            Your Name
+                          </span>
+                          <input
+                            required
+                            value={ownerName}
+                            onChange={(e) => setOwnerName(e.target.value)}
+                            placeholder="Meera Rathore"
+                            className="mt-1 w-full rounded-xl border border-[#dfbda7] bg-white px-3 py-2 text-xs"
+                          />
+                        </label>
+                        <label className="block text-xs">
+                          <span className="font-semibold text-[#5a2b20]">City</span>
+                          <input
+                            value={orgCity}
+                            onChange={(e) => setOrgCity(e.target.value)}
+                            placeholder="Jaipur"
+                            className="mt-1 w-full rounded-xl border border-[#dfbda7] bg-white px-3 py-2 text-xs"
+                          />
+                        </label>
+                        <label className="block text-xs">
+                          <span className="font-semibold text-[#5a2b20]">
+                            Org Code (Optional · auto-generated)
+                          </span>
+                          <input
+                            value={orgCode}
+                            onChange={(e) => setOrgCode(e.target.value.toUpperCase())}
+                            placeholder="Leave blank to auto-generate"
+                            maxLength={8}
+                            className="mt-1 w-full rounded-xl border border-[#dfbda7] bg-white px-3 py-2 text-xs uppercase"
+                          />
+                        </label>
+                        <label className="block text-xs sm:col-span-2">
+                          <span className="font-semibold text-[#5a2b20]">Contact Phone (Optional)</span>
+                          <input
+                            value={orgPhone}
+                            onChange={(e) => setOrgPhone(e.target.value)}
+                            placeholder="+919876543210"
+                            className="mt-1 w-full rounded-xl border border-[#dfbda7] bg-white px-3 py-2 text-xs"
+                          />
+                        </label>
+                      </div>
+                    )}
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <label className="block text-xs">
@@ -718,11 +759,10 @@ export default function AuthExperience({ onAuthenticated, initialTab = 'organisa
                         setInfo(null)
                         setError(null)
                       }}
-                      className={`flex-1 rounded-lg py-1.5 font-semibold cursor-pointer ${
-                        memberFlowMode === 'login'
+                      className={`flex-1 rounded-lg py-1.5 font-semibold cursor-pointer ${memberFlowMode === 'login'
                           ? 'bg-gradient-to-r from-[#9f1d45] to-[#c23b5a] text-[#fff8f0]'
                           : 'text-[#6c4134]'
-                      }`}
+                        }`}
                     >
                       {activeTab === 'couple' ? 'Sign In' : 'Relative / Guest Sign In'}
                     </button>
@@ -734,11 +774,10 @@ export default function AuthExperience({ onAuthenticated, initialTab = 'organisa
                         setInfo(null)
                         setError(null)
                       }}
-                      className={`flex-1 rounded-lg py-1.5 font-semibold cursor-pointer ${
-                        memberFlowMode === 'onboard'
+                      className={`flex-1 rounded-lg py-1.5 font-semibold cursor-pointer ${memberFlowMode === 'onboard'
                           ? 'bg-gradient-to-r from-[#9f1d45] to-[#c23b5a] text-[#fff8f0]'
                           : 'text-[#6c4134]'
-                      }`}
+                        }`}
                     >
                       {activeTab === 'couple' ? 'Sign Up' : 'Join with Access Code'}
                     </button>
@@ -1023,27 +1062,38 @@ export default function AuthExperience({ onAuthenticated, initialTab = 'organisa
                       </div>
                     )}
 
-                    <button
-                      type="submit"
-                      disabled={
-                        loading ||
-                        !destination.trim() ||
-                        !memberPassword ||
-                        (memberFlowMode === 'onboard' && activeTab === 'couple' && !fullName.trim()) ||
-                        (memberFlowMode === 'onboard' && activeTab === 'guest' && !accessCode.trim())
-                      }
-                      className="rounded-xl bg-gradient-to-r from-[#9f1d45] to-[#c23b5a] px-5 py-2.5 text-xs font-bold text-[#fff8f0] shadow-xs disabled:opacity-60 cursor-pointer"
-                    >
-                      {loading
-                        ? 'Please wait...'
-                        : memberFlowMode === 'login'
-                          ? activeTab === 'couple'
-                            ? 'Sign In'
-                            : 'Relative / Guest Sign In'
-                          : activeTab === 'couple'
-                            ? 'Create Bride / Groom Account'
-                            : 'Verify Access Code & Join Wedding'}
-                    </button>
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <button
+                        type="submit"
+                        disabled={
+                          loading ||
+                          !destination.trim() ||
+                          !memberPassword ||
+                          (memberFlowMode === 'onboard' && activeTab === 'couple' && !fullName.trim()) ||
+                          (memberFlowMode === 'onboard' && activeTab === 'guest' && !accessCode.trim())
+                        }
+                        className="rounded-xl bg-gradient-to-r from-[#9f1d45] to-[#c23b5a] px-5 py-2.5 text-xs font-bold text-[#fff8f0] shadow-xs disabled:opacity-60 cursor-pointer"
+                      >
+                        {loading
+                          ? 'Please wait...'
+                          : memberFlowMode === 'login'
+                            ? activeTab === 'couple'
+                              ? 'Sign In'
+                              : 'Relative / Guest Sign In'
+                            : activeTab === 'couple'
+                              ? 'Create Bride / Groom Account'
+                              : 'Verify Access Code & Join Wedding'}
+                      </button>
+                      {memberFlowMode === 'login' && (
+                        <button
+                          type="button"
+                          onClick={() => openInlineReset('request')}
+                          className="text-xs font-semibold text-[#9f1d45] hover:underline cursor-pointer"
+                        >
+                          Forgot / Reset password?
+                        </button>
+                      )}
+                    </div>
                   </form>
                 </div>
               )}

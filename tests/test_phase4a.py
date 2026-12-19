@@ -110,9 +110,15 @@ def test_graph_strict_conflict_remains_hard_constraint() -> None:
         ],
     )
 
-    sol = solve_cpsat(problem)
+    sol = solve_cpsat(problem, allocation_mode="strict")
     assert sol.status == "INFEASIBLE"
     assert not sol.feasible
+
+    # In best_possible mode, seats 1 safely without violating the strict conflict
+    sol_partial = solve_cpsat(problem, allocation_mode="best_possible")
+    assert sol_partial.feasible is True
+    assert sol_partial.allocation_status == "partial"
+    assert len(sol_partial.assignments) == 1
 
     # Even if an invalid assignment puts them together, independent validator flags H4 FAIL
     val = validate_hard_constraints(problem, {1: 1, 2: 1})
@@ -380,6 +386,11 @@ def test_relocated_guest_mandatory_vs_tradeoff_explanations() -> None:
 def test_phase4a_fastapi_endpoints() -> None:
     """Verify FastAPI endpoints for relationship types, graph inspection, WHY explanations, and counterfactuals."""
     client = TestClient(app)
+    tok = client.post(
+        "/api/v1/auth/organisation/login",
+        json={"email": "org@shunya.test", "password": "12345"},
+    ).json()["access_token"]
+    headers = {"Authorization": f"Bearer {tok}"}
 
     r_types = client.get("/api/relationships/types")
     assert r_types.status_code == 200
@@ -406,7 +417,7 @@ def test_phase4a_fastapi_endpoints() -> None:
         ],
     }
 
-    r_cmp = client.post("/api/compare", json={"problem": problem_dict})
+    r_cmp = client.post("/api/compare", headers=headers, json={"problem": problem_dict})
     assert r_cmp.status_code == 200
     cmp_payload = r_cmp.json()
     assigns = cmp_payload["cpsat"]["assignments"]
@@ -415,6 +426,7 @@ def test_phase4a_fastapi_endpoints() -> None:
 
     r_graph = client.post(
         "/api/relationships/graph",
+        headers=headers,
         json={"problem": problem_dict, "assignments": assigns},
     )
     assert r_graph.status_code == 200
@@ -426,6 +438,7 @@ def test_phase4a_fastapi_endpoints() -> None:
 
     r_exp = client.post(
         "/api/explain/guest",
+        headers=headers,
         json={
             "problem": problem_dict,
             "assignments": assigns,
@@ -439,6 +452,7 @@ def test_phase4a_fastapi_endpoints() -> None:
 
     r_alt = client.post(
         "/api/explain/alternative",
+        headers=headers,
         json={
             "problem": problem_dict,
             "assignments": assigns,

@@ -18,6 +18,7 @@ export default function AutoChatbot({
   liveSessionId = null,
   liveProblem = null,
   fallbackProblem = null,
+  fallbackAssignments = null,
   liveMode = 'lexicographic',
   timeLimitSeconds = 8.0,
   onChatbotExecuted,
@@ -99,6 +100,7 @@ export default function AutoChatbot({
       activeProblem?.tables?.[0]?.id ||
       1
     return [
+      { label: `Where is ${g1}?`, text: `Where is ${g1} sitting?` },
       { label: `Cancel ${g1}`, text: `${g1} is not coming, cancel` },
       { label: `Table ${heaterTbl} heater off`, text: `Table ${heaterTbl} heater is broken` },
       {
@@ -198,6 +200,7 @@ export default function AutoChatbot({
         message: text,
         sessionId: liveSessionId,
         problem: liveSessionId ? null : activeProblem,
+        assignments: liveSessionId ? null : fallbackAssignments,
         mode: liveMode,
         timeLimitSeconds,
         apiKey: customApiKey.trim() || null,
@@ -393,7 +396,7 @@ export default function AutoChatbot({
                         : 'border border-[#e6cbb8] bg-[#fff8f1] text-[#3b1521] rounded-bl-sm'
                   }`}
                 >
-                  <p>{m.text}</p>
+                  <p className="whitespace-pre-line">{m.text}</p>
 
                   {m.fallbackNote && (
                     <p className="mt-1 text-[10px] text-amber-700">{m.fallbackNote}</p>

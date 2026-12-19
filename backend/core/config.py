@@ -7,7 +7,13 @@ from dataclasses import dataclass
 from pathlib import Path
 
 ROOT_DIR = Path(__file__).resolve().parent.parent.parent
-DATA_DIR = ROOT_DIR / "data"
+_IS_AWS_LAMBDA = bool(os.environ.get("AWS_LAMBDA_FUNCTION_NAME") or os.environ.get("AWS_EXECUTION_ENV"))
+_CUSTOM_DATA_DIR = os.environ.get("SHUNYA_DATA_DIR", "").strip()
+DATA_DIR = (
+    Path(_CUSTOM_DATA_DIR)
+    if _CUSTOM_DATA_DIR
+    else (Path("/tmp/shunya_data") if _IS_AWS_LAMBDA else ROOT_DIR / "data")
+)
 DEFAULT_SAAS_DB_PATH = DATA_DIR / "shunya_saas.db"
 _DEV_FALLBACK_JWT_SECRET = "shunya-dev-only-jwt-secret-change-me-in-production-64bytes-min"
 
@@ -37,6 +43,24 @@ def _parse_bool(raw: str | None, default: bool) -> bool:
     return raw.strip().lower() in {"1", "true", "yes", "on"}
 
 
+_DEFAULT_DEV_ORIGINS = [
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+    "http://localhost:4173",
+    "http://127.0.0.1:4173",
+    "http://localhost:8000",
+    "http://127.0.0.1:8000",
+]
+
+
+def get_allowed_origins() -> list[str]:
+    """Return explicit CORS and WebSocket allowed origins from CORS_ALLOW_ORIGINS."""
+    raw = os.environ.get("CORS_ALLOW_ORIGINS", "").strip()
+    if raw:
+        return [o.strip().rstrip("/") for o in raw.split(",") if o.strip()]
+    return list(_DEFAULT_DEV_ORIGINS)
+
+
 @dataclass(frozen=True)
 class Settings:
     """Typed runtime settings loaded strictly from environment variables."""
@@ -58,6 +82,17 @@ class Settings:
     max_failed_logins: int = 5
     lockout_minutes: int = 15
     password_reset_max_per_hour: int = 5
+    public_app_url: str = ""
+    email_provider: str = "console"
+    email_from: str = "no-reply@shunya.local"
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_username: str = ""
+    smtp_password: str = ""
+    smtp_use_tls: bool = True
+    smtp_use_ssl: bool = False
+    smtp_timeout_seconds: int = 10
+    aws_ses_region: str = ""
     initial_admin_email: str | None = None
     initial_admin_password: str | None = None
     initial_admin_name: str = "Shunya Platform Admin"
@@ -90,6 +125,24 @@ def get_settings() -> Settings:
     if not jwt_secret_key and app_env == "development":
         jwt_secret_key = _DEV_FALLBACK_JWT_SECRET
 
+    default_public_url = "http://127.0.0.1:5173" if app_env == "development" else ""
+    public_app_url = (
+        os.environ.get("PUBLIC_APP_URL", default_public_url).strip().rstrip("/")
+    )
+    smtp_host = os.environ.get("SMTP_HOST", "").strip()
+    smtp_port = max(1, int(os.environ.get("SMTP_PORT", "587")))
+    default_email_provider = (
+        "smtp" if smtp_host else ("console" if app_env == "development" else "disabled")
+    )
+    email_provider = os.environ.get("EMAIL_PROVIDER", default_email_provider).strip().lower()
+    email_from = os.environ.get("EMAIL_FROM", "no-reply@shunya.local").strip() or "no-reply@shunya.local"
+    smtp_username = os.environ.get("SMTP_USERNAME", "").strip()
+    smtp_password = os.environ.get("SMTP_PASSWORD", "").strip()
+    smtp_use_ssl = _parse_bool(os.environ.get("SMTP_USE_SSL"), default=(smtp_port == 465))
+    smtp_use_tls = _parse_bool(os.environ.get("SMTP_USE_TLS"), default=(not smtp_use_ssl))
+    smtp_timeout_seconds = max(2, int(os.environ.get("SMTP_TIMEOUT_SECONDS", "10")))
+    aws_ses_region = os.environ.get("AWS_SES_REGION", os.environ.get("AWS_REGION", "")).strip()
+
     initial_admin_email = os.environ.get("INITIAL_ADMIN_EMAIL", "").strip() or None
     initial_admin_password = os.environ.get("INITIAL_ADMIN_PASSWORD", "").strip() or None
     initial_admin_name = (
@@ -116,6 +169,17 @@ def get_settings() -> Settings:
         max_failed_logins=max(1, int(os.environ.get("MAX_FAILED_LOGINS", "5"))),
         lockout_minutes=max(1, int(os.environ.get("LOCKOUT_MINUTES", "15"))),
         password_reset_max_per_hour=max(1, int(os.environ.get("PASSWORD_RESET_MAX_PER_HOUR", "5"))),
+        public_app_url=public_app_url,
+        email_provider=email_provider,
+        email_from=email_from,
+        smtp_host=smtp_host,
+        smtp_port=smtp_port,
+        smtp_username=smtp_username,
+        smtp_password=smtp_password,
+        smtp_use_tls=smtp_use_tls,
+        smtp_use_ssl=smtp_use_ssl,
+        smtp_timeout_seconds=smtp_timeout_seconds,
+        aws_ses_region=aws_ses_region,
         initial_admin_email=initial_admin_email,
         initial_admin_password=initial_admin_password,
         initial_admin_name=initial_admin_name,

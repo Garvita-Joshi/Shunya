@@ -43,11 +43,6 @@ import GuestExplainDrawer from './components/GuestExplainDrawer'
 import InputEditor from './components/InputEditor'
 import Phase2Workspace from './components/Phase2Workspace'
 import SeatingCanvas from './components/SeatingCanvas'
-import CoupleDashboard from './platform/CoupleDashboard'
-import EmployeeDashboard from './platform/EmployeeDashboard'
-import GuestDashboard from './platform/GuestDashboard'
-import OrganisationDashboard from './platform/OrganisationDashboard'
-import SupportCenter from './platform/SupportCenter'
 import HomePage from './pages/HomePage'
 import AuthExperience from './auth/AuthExperience'
 import { ProtectedRoute, defaultRouteForRole, useAuth } from './auth/AuthContext'
@@ -62,15 +57,6 @@ import EmployeeDashboardD from './dashboards/EmployeeDashboardD'
 import GuestDashboardD from './dashboards/GuestDashboardD'
 import OrganisationDashboardD from './dashboards/OrganisationDashboardD'
 import {
-  fetchCurrentUser,
-  fetchNotifications,
-  fetchWeddingSeating,
-  getStoredToken,
-  markAllNotificationsRead,
-  markNotificationRead,
-  setStoredToken,
-} from './platform/platformApi'
-import {
   loadSavedCustomDatasets,
   saveCustomDatasets,
   summarizeDataset,
@@ -84,19 +70,19 @@ export default function App() {
   const [phaseTab, setPhaseTab] = useState('event') // 'event' | 'live' | 'lab'
   const [scenarios, setScenarios] = useState([])
   const [platformSchema, setPlatformSchema] = useState(null)
-  const [customDatasets, setCustomDatasets] = useState(() => loadSavedCustomDatasets())
+  const [customDatasets, setCustomDatasets] = useState([])
   const [selectedDatasetId, setSelectedDatasetId] = useState('__active_event__')
   const [problem, setProblem] = useState(null)
   const [initialEventSnapshot, setInitialEventSnapshot] = useState(null)
   const [customLabProblem, setCustomLabProblem] = useState(null)
 
   const [eventForm, setEventForm] = useState({
-    event_name: 'Royal Pink City Wedding Banquet',
+    event_name: '',
     event_type: 'wedding',
-    guest_count: 36,
-    table_count: 5,
-    default_table_capacity: 10,
-    reserved_seats_default: 1,
+    guest_count: 10,
+    table_count: 2,
+    default_table_capacity: 6,
+    reserved_seats_default: 0,
     seed: 2026,
   })
 
@@ -213,9 +199,37 @@ export default function App() {
     setToast(`Signed in as ${userObj.full_name} (${userObj.role}).`)
   }
 
+  const authScopeKey = authUser
+    ? `u${authUser.id}_o${authUser.organisation?.id || 'self'}`
+    : ''
+
+  const clearWorkspaceState = () => {
+    setProblem(null)
+    setInitialEventSnapshot(null)
+    setSelectedDatasetId('__active_event__')
+    setGreedyResult(null)
+    setCpsatResult(null)
+    setCustomLabProblem(null)
+    setPendingPhase2Dataset(null)
+    setPendingBotUpdate(null)
+    setExplainedGuestId(null)
+    setLabExplainContext(null)
+    setError(null)
+    setLiveSessionInfo({
+      sessionId: null,
+      problem: null,
+      mode: 'lexicographic',
+      timeLimit: 8.0,
+    })
+  }
+
   const handleSignOut = async () => {
-    setStoredToken('')
+    if (typeof window !== 'undefined') {
+      window.localStorage.removeItem('shunya_platform_token')
+    }
     await signOutV1(false)
+    clearWorkspaceState()
+    setCustomDatasets([])
     setNotifications([])
     setUnreadCount(0)
     setShowNotifMenu(false)
@@ -231,6 +245,7 @@ export default function App() {
       if (targetMode === 'live') {
         setPendingPhase2Dataset({
           id: `wedding_${weddingId}`,
+          weddingId,
           title: res.wedding?.title || loadedProb.name,
           source: 'Platform Wedding',
           createdAt: new Date().toISOString(),
@@ -259,33 +274,29 @@ export default function App() {
       (authUser.role === 'organisation' &&
         !['REJECTED', 'SUSPENDED'].includes(authUser.organisation?.approval_status)))
 
+  // Isolate workspace & localStorage per authenticated user/organisation; NEVER auto-load sample wedding datasets.
+  useEffect(() => {
+    clearWorkspaceState()
+    if (!authScopeKey) {
+      setCustomDatasets([])
+      return
+    }
+    setCustomDatasets(loadSavedCustomDatasets(authScopeKey))
+  }, [authScopeKey])
+
+  // Load schema & Developer Lab scenarios without creating or populating default event rosters.
   useEffect(() => {
     if (!canUseSolverStudio) return
     let cancelled = false
     async function init() {
       try {
-        const [schemaRes, eventRes, scRes] = await Promise.all([
+        const [schemaRes, scRes] = await Promise.all([
           fetchPlatformSchema(),
-          createEventConfiguration({
-            event_name: 'Royal Pink City Wedding Banquet',
-            event_type: 'wedding',
-            guest_count: 36,
-            table_count: 5,
-            default_table_capacity: 10,
-            reserved_seats_default: 1,
-            mode: 'realistic',
-            include_relationships: true,
-            seed: 2026,
-          }),
           fetchPhase1Scenarios(),
         ])
         if (cancelled) return
         setPlatformSchema(schemaRes)
         setScenarios(scRes.scenarios || [])
-        if (eventRes?.problem) {
-          setProblem(cloneProblem(eventRes.problem))
-          setInitialEventSnapshot(cloneProblem(eventRes.problem))
-        }
       } catch (err) {
         if (!cancelled) setError(err.message)
       }
@@ -294,11 +305,12 @@ export default function App() {
     return () => {
       cancelled = true
     }
-  }, [authUser])
+  }, [authScopeKey, canUseSolverStudio])
 
   useEffect(() => {
-    saveCustomDatasets(customDatasets)
-  }, [customDatasets])
+    if (!authScopeKey) return
+    saveCustomDatasets(customDatasets, authScopeKey)
+  }, [customDatasets, authScopeKey])
 
   useEffect(() => {
     if (!toast) return
@@ -430,12 +442,18 @@ export default function App() {
 
   const handleSendCurrentToPhase2 = () => {
     if (!problem) return
+    const activeSol =
+      (activeView === 'cpsat'
+        ? cpsatResult || greedyResult
+        : greedyResult || cpsatResult) || null
     const entry = {
       id: selectedCustom ? selectedCustom.id : `event_${Date.now()}`,
       title: problem.name || 'Configured Event',
       source: selectedCustom ? selectedCustom.source : 'From Event Planning',
       createdAt: new Date().toISOString(),
       problem: cloneProblem(problem),
+      assignments: activeSol?.assignments || null,
+      heaterAssignments: activeSol?.heater_assignments || null,
     }
     if (!customDatasets.some((d) => d.id === entry.id)) {
       setCustomDatasets((prev) => [entry, ...prev])
@@ -548,6 +566,45 @@ export default function App() {
         reserved_seats_default: targetReserved,
       },
       guests: nextGuests,
+      tables: nextTables,
+    })
+  }
+
+  const handleAdjustTableResources = ({
+    accessibleCount = null,
+    heaterCount = null,
+  }) => {
+    if (!problem?.tables) return
+    const availIds = problem.tables.filter((t) => t.available !== false).map((t) => t.id)
+    const maxAvail = availIds.length
+    const curAcc = problem.tables.filter((t) => t.available !== false && t.accessible).length
+    const curHeat = problem.tables.filter((t) => t.available !== false && t.near_heater).length
+    const nextAcc =
+      accessibleCount !== null
+        ? Math.max(0, Math.min(maxAvail, Number(accessibleCount) || 0))
+        : curAcc
+    const nextHeat =
+      heaterCount !== null
+        ? Math.max(0, Math.min(maxAvail, Number(heaterCount) || 0))
+        : curHeat
+
+    // Overlap accessible + near_heater on first min(nextAcc, nextHeat) tables so wheelchair + elderly group together
+    const accSet = new Set(availIds.slice(0, nextAcc))
+    const heatSet = new Set(availIds.slice(0, nextHeat))
+    const nextTables = problem.tables.map((t) => {
+      if (t.available === false) return t
+      const isAcc = accSet.has(t.id)
+      const isHeat = heatSet.has(t.id)
+      const baseFacs = (t.facilities || []).filter((f) => f !== 'heater')
+      return {
+        ...t,
+        accessible: isAcc,
+        near_heater: isHeat,
+        facilities: isHeat ? [...baseFacs, 'heater'] : baseFacs,
+      }
+    })
+    handleProblemChange({
+      ...problem,
       tables: nextTables,
     })
   }
@@ -952,10 +1009,22 @@ export default function App() {
           </ProtectedRoute>
         ) : phaseTab === 'live' ? (
           <Phase2Workspace
+            key={authScopeKey || 'anon'}
             customDatasets={customDatasets}
             onOpenDatasetModal={() => setIsDatasetModalOpen(true)}
             pendingDataset={pendingPhase2Dataset}
             onConsumePendingDataset={() => setPendingPhase2Dataset(null)}
+            preEventProblem={problem}
+            preEventAssignments={
+              (activeView === 'cpsat'
+                ? cpsatResult?.assignments || greedyResult?.assignments
+                : greedyResult?.assignments || cpsatResult?.assignments) || null
+            }
+            preEventHeaters={
+              (activeView === 'cpsat'
+                ? cpsatResult?.heater_assignments || greedyResult?.heater_assignments
+                : greedyResult?.heater_assignments || cpsatResult?.heater_assignments) || null
+            }
             onSessionSync={setLiveSessionInfo}
             externalBotUpdate={pendingBotUpdate}
             onConsumeExternalBotUpdate={() => setPendingBotUpdate(null)}
@@ -969,6 +1038,34 @@ export default function App() {
               setLabExplainContext({ ...ctx, guestId: gid })
             }}
           />
+        ) : !problem ? (
+          <div className="min-h-[62vh] flex items-center justify-center py-10 px-4">
+            <section className="jaipur-card w-full max-w-md rounded-2xl overflow-hidden shadow-md">
+              <div className="p-6 sm:p-7 text-center space-y-4">
+                <div className="mx-auto h-12 w-12 rounded-xl border border-[#d97706] shadow-xs bg-[#fdf0f5] flex items-center justify-center">
+                  <Database className="h-5 w-5 text-[#9f1d45]" />
+                </div>
+                <div className="space-y-1.5">
+                  <h2 className="font-royal text-xl font-bold text-[#7a1837]">
+                    Your Seating Workspace Is Ready
+                  </h2>
+                  <p className="text-xs text-[#6e525b] leading-relaxed">
+                    New workspaces start empty with zero sample guests or tables. Upload your CSV/JSON roster or open a saved wedding from your dashboard.
+                  </p>
+                </div>
+                <div className="pt-1 flex justify-center">
+                  <button
+                    type="button"
+                    onClick={() => setIsDatasetModalOpen(true)}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#9f1d45] to-[#c23b5a] px-5 py-2.5 text-xs font-bold text-[#fff8f0] shadow-xs hover:opacity-95 transition cursor-pointer"
+                  >
+                    <Upload className="h-3.5 w-3.5" />
+                    Upload CSV / JSON Dataset
+                  </button>
+                </div>
+              </div>
+            </section>
+          </div>
         ) : (
           <>
             {/* Hawa Mahal Royal Hero + Generalised Event Configuration Studio */}
@@ -1217,6 +1314,51 @@ export default function App() {
                     />
                   </div>
                 </div>
+
+                {/* Venue Priority Resource Counts: Accessible & Heater Tables */}
+                {problem && (
+                  <div className="mt-2.5 pt-2.5 border-t border-[#efdccb]/80 flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex flex-wrap items-center gap-3 text-xs">
+                      <label className="inline-flex items-center gap-2">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-[#1f2a68]">
+                          Access Tables (Wheelchair)
+                        </span>
+                        <input
+                          type="number"
+                          min={0}
+                          max={problem.tables.filter((t) => t.available !== false).length}
+                          value={problem.tables.filter((t) => t.available !== false && t.accessible).length}
+                          onChange={(e) =>
+                            handleAdjustTableResources({ accessibleCount: e.target.value })
+                          }
+                          className="w-16 rounded-lg border border-[#c7cdf0] bg-white px-2 py-1 font-mono text-xs font-semibold text-[#1f2a68]"
+                        />
+                      </label>
+
+                      <label className="inline-flex items-center gap-2">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-[#9a3412]">
+                          Heater Tables (Elderly)
+                        </span>
+                        <input
+                          type="number"
+                          min={0}
+                          max={problem.tables.filter((t) => t.available !== false).length}
+                          value={problem.tables.filter((t) => t.available !== false && t.near_heater).length}
+                          onChange={(e) =>
+                            handleAdjustTableResources({ heaterCount: e.target.value })
+                          }
+                          className="w-16 rounded-lg border border-[#fed7aa] bg-white px-2 py-1 font-mono text-xs font-semibold text-[#9a3412]"
+                        />
+                      </label>
+                    </div>
+                    <span className="text-[11px] font-medium text-[#7c5647]">
+                      Priority: <strong className="text-[#7a1837]">Wheelchair</strong> &rarr;{' '}
+                      <strong className="text-[#9a3412]">Elderly + Heater</strong> &rarr;{' '}
+                      <strong className="text-[#6d28d9]">Family</strong> &rarr;{' '}
+                      <strong className="text-[#1f2a68]">Diplomacy</strong>
+                    </span>
+                  </div>
+                )}
               </div>
 
               {/* KPI Overview Strip */}
@@ -1338,6 +1480,12 @@ export default function App() {
                   handleProblemChange({
                     ...problem,
                     event_config: { ...(problem.event_config || {}), optimisation_mode: nextMode },
+                  })
+                }
+                onChangeEventConfig={(nextEvCfg) =>
+                  handleProblemChange({
+                    ...problem,
+                    event_config: nextEvCfg,
                   })
                 }
               />
@@ -1466,6 +1614,11 @@ export default function App() {
             ? labExplainContext.solution?.status || 'UNKNOWN'
             : (activeView === 'cpsat' ? cpsatResult : greedyResult)?.status || 'UNKNOWN'
         }
+        heaterAssignments={
+          phaseTab === 'lab' && labExplainContext
+            ? labExplainContext.solution?.heater_assignments || []
+            : (activeView === 'cpsat' ? cpsatResult : greedyResult)?.heater_assignments || []
+        }
         mode="weighted"
         onSelectGuest={(gid) => {
           if (phaseTab === 'lab' && labExplainContext) {
@@ -1482,6 +1635,11 @@ export default function App() {
           liveSessionId={liveSessionInfo.sessionId}
           liveProblem={liveSessionInfo.problem}
           fallbackProblem={problem}
+          fallbackAssignments={
+            (activeView === 'cpsat'
+              ? cpsatResult?.assignments || greedyResult?.assignments
+              : greedyResult?.assignments || cpsatResult?.assignments) || null
+          }
           liveMode={liveSessionInfo.mode}
           timeLimitSeconds={liveSessionInfo.timeLimit}
           onChatbotExecuted={(botRes) => {

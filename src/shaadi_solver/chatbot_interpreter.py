@@ -182,8 +182,9 @@ def parse_command_deterministic(
     is_cancel = any(
         k in low
         for k in (
-            "not coming", "cancel", "won't come", "wont come", "cannot come", "cant come",
-            "absent", "dropped out", "nahi aa", "nhi aa", "missing", "sick",
+            "not coming", "cancel", "cancelled", "canceled", "won't come", "wont come",
+            "cannot come", "cant come", "absent", "dropped out", "nahi aa", "nhi aa",
+            "missing", "sick", "remove guest",
         )
     )
     is_conflict = any(
@@ -406,6 +407,210 @@ def parse_command_deterministic(
     }
 
 
+def _is_seat_lookup_query(text: str) -> bool:
+    """Detect read-only 'who is where / where is guest X / who is at table N' questions."""
+    low = text.strip().lower()
+    mutation_verbs = (
+        "cancel", "not coming", "won't come", "wont come", "broken", "off", "dead",
+        "unavailable", "offline", "add ", "walk-in", "walk in", "arrived",
+        "conflict", "apart", "separate", "together", "rishta", "business", "deal",
+        "lock ", "unlock", "pin ", "unpin", "remove ", "mark ", "set ", "heater off",
+    )
+    if any(mv in low for mv in mutation_verbs):
+        return False
+    lookup_triggers = (
+        "where is", "where's", "wheres", "where are", "which table", "what table",
+        "seated where", "sitting where", "seating where", "which person", "who is at",
+        "who sits", "who is sitting", "who is seated", "guests at table", "who all",
+        "kahan", "kaha", "kidhar", "kis table", "konse table", "kaunse table",
+        "find ", "locate ", "check seat", "seat of", "table of", "pending guest",
+        "unseated", "unallocated", "show table", "list table", "seat lookup",
+    )
+    if any(lt in low for lt in lookup_triggers):
+        return True
+    return "?" in low and any(k in low for k in ("seat", "table", "sit", "elderly", "wheelchair", "family"))
+
+
+def answer_seat_lookup_query(
+    message: str,
+    problem: SeatingProblem,
+    assignments: dict[int, int] | None = None,
+) -> Optional[dict[str, Any]]:
+    """Answer seat-location queries directly in <5ms from active assignments (supports 2000+ guests)."""
+    if not _is_seat_lookup_query(message):
+        return None
+
+    low = message.strip().lower()
+    eff_assign: dict[int, int] = dict(assignments or {})
+    if not eff_assign:
+        for g in problem.guests:
+            if not g.cancelled and g.previous_table is not None:
+                eff_assign[g.id] = g.previous_table
+
+    guest_map = {g.id: g for g in problem.guests}
+    active_guests = [g for g in problem.guests if not g.cancelled]
+    table_map = {t.id: t for t in problem.tables}
+    by_table: dict[int, list[Any]] = {t.id: [] for t in problem.tables}
+    for gid, tid in eff_assign.items():
+        if gid in guest_map and not guest_map[gid].cancelled and tid in by_table:
+            by_table[tid].append(guest_map[gid])
+    for lst in by_table.values():
+        lst.sort(key=lambda g: g.id)
+
+    def _table_desc(tid: int) -> str:
+        t = table_map.get(tid)
+        if not t:
+            return f"Table {tid}"
+        tags: list[str] = []
+        if not t.available:
+            tags.append("Unavailable")
+        if t.near_heater:
+            tags.append("Heater")
+        if t.accessible:
+            tags.append("Accessible")
+        occ = len(by_table.get(tid, []))
+        tag_str = f" ({' · '.join(tags)}, {occ}/{t.capacity} seats)" if tags else f" ({occ}/{t.capacity} seats)"
+        return f"Table {tid}{tag_str}"
+
+    # 1. Explicit Table lookup ("Who is sitting at Table 5?")
+    table_ids = _extract_table_ids(message, problem)
+    if table_ids and any(k in low for k in ("who", "guest", "list", "show", "table", "at t")):
+        parts: list[str] = []
+        for tid in table_ids[:4]:
+            seated_here = by_table.get(tid, [])
+            if not seated_here:
+                parts.append(f"{_table_desc(tid)}: Empty.")
+            else:
+                names = ", ".join(
+                    f"#{g.id} {g.name}"
+                    + (" [W]" if g.wheelchair else "")
+                    + (" [E]" if g.elderly else "")
+                    + (" [LOCK]" if g.locked else "")
+                    for g in seated_here
+                )
+                parts.append(f"{_table_desc(tid)}: {names}")
+        return {
+            "assistant_reply": " | ".join(parts),
+            "ambiguities": [],
+            "actions": [],
+            "query_only": True,
+            "provider_used": "instant_lookup",
+        }
+
+    # 2. Unseated / Pending summary
+    if any(k in low for k in ("unseated", "unallocated", "pending")):
+        unalloc = [g for g in active_guests if g.id not in eff_assign]
+        if not unalloc:
+            return {
+                "assistant_reply": f"All {len(active_guests)} active guests are currently seated (0 unseated).",
+                "ambiguities": [],
+                "actions": [],
+                "query_only": True,
+                "provider_used": "instant_lookup",
+            }
+        preview = ", ".join(
+            f"#{g.id} {g.name}" + (" [W]" if g.wheelchair else " [E]" if g.elderly else "")
+            for g in unalloc[:12]
+        )
+        more = f" (+{len(unalloc) - 12} more)" if len(unalloc) > 12 else ""
+        return {
+            "assistant_reply": f"{len(unalloc)}/{len(active_guests)} guests are pending/unseated: {preview}{more}.",
+            "ambiguities": [],
+            "actions": [],
+            "query_only": True,
+            "provider_used": "instant_lookup",
+        }
+
+    # 3. Search guests by ID, full name, token, or family ID across ALL active + cancelled guests
+    id_hits = [int(m.group(1)) for m in re.finditer(r"(?:#|guest\s+)(\d+)", low)]
+    clean_tokens = [
+        tok
+        for tok in re.findall(r"[a-z0-9_]+", low)
+        if tok not in {
+            "where", "wheres", "is", "are", "was", "sitting", "seated", "seat", "table",
+            "which", "person", "guest", "guests", "who", "at", "in", "on", "of", "for",
+            "the", "a", "an", "find", "locate", "check", "kahan", "kaha", "baitha", "hai",
+            "family", "parivar", "all", "everyone", "someone", "show", "me", "please", "tell",
+        }
+        and len(tok) >= 2
+    ]
+
+    matched_guests: list[Any] = []
+    seen_ids: set[int] = set()
+    for gid in id_hits:
+        g = guest_map.get(gid)
+        if g and g.id not in seen_ids:
+            seen_ids.add(g.id)
+            matched_guests.append(g)
+
+    if not matched_guests and clean_tokens:
+        phrase = " ".join(clean_tokens)
+        # Exact/substring match on full name or family_id
+        for g in problem.guests:
+            gname_l = g.name.lower()
+            fid_l = (g.family_id or "").lower()
+            if phrase in gname_l or (fid_l and phrase == fid_l):
+                if g.id not in seen_ids:
+                    seen_ids.add(g.id)
+                    matched_guests.append(g)
+        if not matched_guests:
+            for g in problem.guests:
+                g_words = set(re.findall(r"[a-z0-9_]+", g.name.lower())) | (
+                    {(g.family_id or "").lower()} if g.family_id else set()
+                )
+                if all(tok in g_words or any(w.startswith(tok) for w in g_words) for tok in clean_tokens):
+                    if g.id not in seen_ids:
+                        seen_ids.add(g.id)
+                        matched_guests.append(g)
+                elif len(clean_tokens) > 1 and any(tok in g_words for tok in clean_tokens):
+                    if g.id not in seen_ids:
+                        seen_ids.add(g.id)
+                        matched_guests.append(g)
+
+    if matched_guests:
+        lines: list[str] = []
+        for g in matched_guests[:8]:
+            if g.cancelled:
+                lines.append(f"#{g.id} {g.name}: Cancelled (removed from seating).")
+                continue
+            tid = eff_assign.get(g.id)
+            tags = [x for x in ("Elderly" if g.elderly else None, "Wheelchair" if g.wheelchair else None, "Locked" if g.locked else None) if x]
+            tag_part = f" [{', '.join(tags)}]" if tags else ""
+            if tid is None:
+                lines.append(f"#{g.id} {g.name}{tag_part}: Pending / Unallocated.")
+            else:
+                mates = [m.name for m in by_table.get(tid, []) if m.id != g.id][:4]
+                mate_str = f" — with {', '.join(mates)}" if mates else ""
+                lines.append(f"#{g.id} {g.name}{tag_part} -> {_table_desc(tid)}{mate_str}")
+        extra = f" (+{len(matched_guests) - 8} more matches — specify full name or #ID)" if len(matched_guests) > 8 else ""
+        return {
+            "assistant_reply": "\n".join(lines) + extra,
+            "ambiguities": [],
+            "actions": [],
+            "query_only": True,
+            "provider_used": "instant_lookup",
+        }
+
+    # 4. General "which person seated where" overview
+    seated_count = sum(1 for g in active_guests if g.id in eff_assign)
+    unseated_count = len(active_guests) - seated_count
+    sample_tables = [t for t in problem.tables if by_table.get(t.id)][:5]
+    sample_txt = "; ".join(
+        f"T{t.id}: {', '.join(g.name for g in by_table[t.id][:3])}" + ("..." if len(by_table[t.id]) > 3 else "")
+        for t in sample_tables
+    )
+    return {
+        "assistant_reply": (
+            f"{seated_count}/{len(active_guests)} guests seated ({unseated_count} pending). "
+            f"Sample seats: {sample_txt}. Ask any name, #ID, family, or 'Table N' for exact details."
+        ),
+        "ambiguities": [],
+        "actions": [],
+        "query_only": True,
+        "provider_used": "instant_lookup",
+    }
+
+
 def _read_dotenv_var(var_name: str) -> str:
     env_path = os.path.join(os.path.dirname(__file__), "..", "..", ".env")
     if not os.path.exists(env_path):
@@ -441,7 +646,13 @@ def interpret_chatbot_command(
     assignments: dict[int, int] | None = None,
     api_key: Optional[str] = None,
 ) -> dict[str, Any]:
-    """Use configured Gemini/OpenAI LLM if an API key exists, else deterministic Hinglish/English fallback."""
+    """Answer read-only seat lookups instantly, or parse mutations via LLM / deterministic parser."""
+    # Fast <5ms path for read-only seat / guest / table / family lookup queries across all 2000+ guests
+    instant_answer = answer_seat_lookup_query(message, problem, assignments)
+    if instant_answer is not None:
+        instant_answer["api_key_configured"] = bool((api_key or "").strip() or resolve_server_api_key()[0])
+        return instant_answer
+
     explicit_key = (api_key or "").strip()
     if explicit_key:
         resolved_key = explicit_key
@@ -453,15 +664,36 @@ def interpret_chatbot_command(
         parsed["api_key_configured"] = False
         return parsed
 
+    # Prioritize guests & tables mentioned in the message so 2000-guest rosters never hide relevant IDs
+    active_guests = [g for g in problem.guests if not g.cancelled]
+    query_tokens = [tok for tok in re.findall(r"[a-z0-9_]+", message.lower()) if len(tok) >= 2]
+    prioritized_guests: list[Any] = []
+    seen_g: set[int] = set()
+    for g in active_guests:
+        g_low = g.name.lower()
+        fid_low = (g.family_id or "").lower()
+        if any(tok in g_low or tok == str(g.id) or (fid_low and tok in fid_low) for tok in query_tokens):
+            seen_g.add(g.id)
+            prioritized_guests.append(g)
+    for g in active_guests:
+        if len(prioritized_guests) >= 120:
+            break
+        if g.id not in seen_g:
+            seen_g.add(g.id)
+            prioritized_guests.append(g)
+
     roster_lines = [
         f"#{g.id} {g.name} (family={g.family_id or '-'}, table={assignments.get(g.id) if assignments else g.previous_table}, elderly={g.elderly}, wc={g.wheelchair})"
-        for g in problem.guests
-        if not g.cancelled
-    ][:120]
+        for g in prioritized_guests[:120]
+    ]
+    mentioned_tids = set(_extract_table_ids(message, problem))
+    prioritized_tables = [t for t in problem.tables if t.id in mentioned_tids] + [
+        t for t in problem.tables if t.id not in mentioned_tids
+    ]
     table_lines = [
         f"Table {t.id} (cap={t.capacity}, avail={t.available}, heater={t.near_heater}, accessible={t.accessible})"
-        for t in problem.tables
-    ][:60]
+        for t in prioritized_tables[:60]
+    ]
     user_ctx = (
         f"ACTIVE GUESTS:\n" + "\n".join(roster_lines)
         + "\n\nTABLES:\n" + "\n".join(table_lines)

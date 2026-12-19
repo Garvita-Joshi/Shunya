@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 from pathlib import Path
 from typing import Any, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
@@ -36,6 +37,7 @@ from .auth import (
     require_roles,
     verify_password,
 )
+from .core.rate_limit import enforce_auth_login_rate_limit, enforce_auth_register_rate_limit
 from .db import (
     create_notification,
     get_db_connection,
@@ -43,7 +45,21 @@ from .db import (
     utc_now_iso,
 )
 
-router = APIRouter(prefix="/api/platform", tags=["Platform RBAC & Wedding Management"])
+def _require_legacy_platform_enabled() -> None:
+    app_env = os.environ.get("APP_ENV", "development").strip().lower()
+    explicit = os.environ.get("ENABLE_LEGACY_PLATFORM_ROUTES", "").strip().lower() == "true"
+    if app_env != "development" and not explicit:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Legacy /api/platform routes are disabled outside development. Use /api/v1/*.",
+        )
+
+
+router = APIRouter(
+    prefix="/api/platform",
+    tags=["Platform RBAC & Wedding Management"],
+    dependencies=[Depends(_require_legacy_platform_enabled)],
+)
 
 
 # ---------------------------------------------------------------------------
@@ -324,7 +340,9 @@ def _hydrate_ticket(conn: Any, row: Any) -> dict[str, Any]:
 
 @router.get("/auth/demo-accounts")
 def get_demo_accounts() -> dict[str, Any]:
-    """Return seeded demo accounts (for quick role testing in the UI)."""
+    """Return seeded demo accounts strictly in local development mode."""
+    if os.environ.get("APP_ENV", "development").strip().lower() != "development":
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Demo accounts are disabled in production.")
     return {
         "accounts": [
             {
@@ -367,7 +385,8 @@ def get_demo_accounts() -> dict[str, Any]:
 
 
 @router.post("/auth/login")
-def login(req: LoginRequest) -> dict[str, Any]:
+def login(req: LoginRequest, request: Request) -> dict[str, Any]:
+    enforce_auth_login_rate_limit(request, route_key="legacy_login", identifier=req.email)
     email = req.email.strip().lower()
     with get_db_connection() as conn:
         row = conn.execute(
@@ -406,8 +425,9 @@ def login(req: LoginRequest) -> dict[str, Any]:
 
 
 @router.post("/auth/register")
-def register(req: RegisterRequest) -> dict[str, Any]:
+def register(req: RegisterRequest, request: Request) -> dict[str, Any]:
     """Self-registration for guests (and couples) with role restriction for security."""
+    enforce_auth_register_rate_limit(request, route_key="legacy_register")
     allowed_self_roles = ("guest", "couple")
     if req.role not in allowed_self_roles:
         raise HTTPException(

@@ -1,3 +1,35 @@
+import { getAccessToken, refreshAccessToken } from './auth/authV1Api'
+
+async function authFetch(url, options = {}, { retryOn401 = true } = {}) {
+  const headers = new Headers(options.headers || {})
+  const token = getAccessToken()
+  if (token) {
+    headers.set('Authorization', `Bearer ${token}`)
+  }
+  let res = await fetch(url, {
+    credentials: 'include',
+    ...options,
+    headers,
+  })
+  if (res.status === 401 && retryOn401) {
+    try {
+      const refreshed = await refreshAccessToken()
+      const nextToken = refreshed?.access_token || getAccessToken()
+      if (nextToken) {
+        headers.set('Authorization', `Bearer ${nextToken}`)
+        res = await fetch(url, {
+          credentials: 'include',
+          ...options,
+          headers,
+        })
+      }
+    } catch {
+      // Leave original 401 response for caller error handling
+    }
+  }
+  return res
+}
+
 const API_BASE = '/api/phase1'
 
 export async function fetchPhase1Scenarios() {
@@ -60,6 +92,9 @@ export async function fetchPhase2Scenarios() {
 export async function initPhase2Session({
   scenarioId = null,
   problem = null,
+  initialAssignments = null,
+  initialHeaterAssignments = null,
+  weddingId = null,
   mode = 'lexicographic',
   timeLimitSeconds = 8.0,
 }) {
@@ -67,13 +102,22 @@ export async function initPhase2Session({
     mode,
     time_limit_seconds: timeLimitSeconds,
   }
+  if (weddingId !== null && weddingId !== undefined) {
+    payload.wedding_id = Number(weddingId)
+  }
   if (problem) {
     payload.problem = problem
   } else if (scenarioId) {
     payload.scenario_id = scenarioId
   }
+  if (initialAssignments && Object.keys(initialAssignments).length > 0) {
+    payload.initial_assignments = initialAssignments
+  }
+  if (initialHeaterAssignments && initialHeaterAssignments.length > 0) {
+    payload.initial_heater_assignments = initialHeaterAssignments
+  }
 
-  const res = await fetch(`${PHASE2_BASE}/session/init`, {
+  const res = await authFetch(`${PHASE2_BASE}/session/init`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
@@ -100,7 +144,7 @@ export async function applyPhase2Event(
   const effectiveKey = idempotencyKey || eventId || null
   const headers = { 'Content-Type': 'application/json' }
   if (effectiveKey) headers['Idempotency-Key'] = effectiveKey
-  const res = await fetch(`${PHASE2_BASE}/session/${sessionId}/event`, {
+  const res = await authFetch(`${PHASE2_BASE}/session/${sessionId}/event`, {
     method: 'POST',
     headers,
     body: JSON.stringify({
@@ -131,7 +175,7 @@ export async function resetPhase2Session(
   sessionId,
   { mode = 'lexicographic', timeLimitSeconds = 8.0, expectedVersion = null } = {}
 ) {
-  const res = await fetch(`${PHASE2_BASE}/session/${sessionId}/reset`, {
+  const res = await authFetch(`${PHASE2_BASE}/session/${sessionId}/reset`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -163,7 +207,7 @@ export async function generateCustomDataset({
   seed = 42,
   includeRelationships = false,
 }) {
-  const res = await fetch('/api/datasets/generate', {
+  const res = await authFetch('/api/datasets/generate', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -183,7 +227,7 @@ export async function generateCustomDataset({
 }
 
 export async function validateCustomDataset(problem) {
-  const res = await fetch('/api/datasets/validate', {
+  const res = await authFetch('/api/datasets/validate', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ problem }),
@@ -206,7 +250,7 @@ export async function fetchRelationshipTypes() {
 }
 
 export async function fetchRelationshipGraph(problem, assignments = null) {
-  const res = await fetch('/api/relationships/graph', {
+  const res = await authFetch('/api/relationships/graph', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ problem, assignments }),
@@ -219,7 +263,7 @@ export async function fetchRelationshipGraph(problem, assignments = null) {
 }
 
 export async function seedDemoRelationships(problem, seed = 42) {
-  const res = await fetch('/api/relationships/demo-seed', {
+  const res = await authFetch('/api/relationships/demo-seed', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ problem, seed }),
@@ -240,8 +284,9 @@ export async function fetchGuestExplanation({
   includeRelocation = true,
   mode = 'lexicographic',
   timeLimitSeconds = 3.0,
+  heaterAssignments = [],
 }) {
-  const res = await fetch('/api/explain/guest', {
+  const res = await authFetch('/api/explain/guest', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -253,6 +298,7 @@ export async function fetchGuestExplanation({
       include_relocation: includeRelocation,
       mode,
       time_limit_seconds: timeLimitSeconds,
+      heater_assignments: heaterAssignments || [],
     }),
   })
   if (!res.ok) {
@@ -271,7 +317,7 @@ export async function fetchAlternativeExplanation({
   timeLimitSeconds = 3.0,
   baselineSolverStatus = 'OPTIMAL',
 }) {
-  const res = await fetch('/api/explain/alternative', {
+  const res = await authFetch('/api/explain/alternative', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -302,7 +348,7 @@ export async function fetchPlatformSchema() {
 }
 
 export async function createEventConfiguration(payload) {
-  const res = await fetch('/api/events/create', {
+  const res = await authFetch('/api/events/create', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
@@ -320,7 +366,7 @@ export async function solveGeneralisedEvent({
   mode = null,
   timeLimitSeconds = 10.0,
 }) {
-  const res = await fetch('/api/events/solve', {
+  const res = await authFetch('/api/events/solve', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -348,7 +394,7 @@ export async function fetchBenchmarksReport() {
 // ---------------------------------------------------------------------------
 
 export async function fetchChatbotStatus() {
-  const res = await fetch('/api/chatbot/status')
+  const res = await authFetch('/api/chatbot/status')
   if (!res.ok) throw new Error(`Failed to check chatbot status (${res.status})`)
   return res.json()
 }
@@ -356,18 +402,22 @@ export async function fetchChatbotStatus() {
 export async function sendChatbotCommand({
   message,
   sessionId = null,
+  weddingId = null,
   problem = null,
+  assignments = null,
   mode = 'lexicographic',
   timeLimitSeconds = 8.0,
   apiKey = null,
 }) {
-  const res = await fetch('/api/chatbot/command', {
+  const res = await authFetch('/api/chatbot/command', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       message,
       session_id: sessionId,
+      wedding_id: weddingId,
       problem,
+      assignments: assignments || null,
       mode,
       time_limit_seconds: timeLimitSeconds,
       api_key: apiKey || null,
@@ -385,13 +435,13 @@ export async function sendChatbotCommand({
 // ---------------------------------------------------------------------------
 
 export async function fetchRuntimeStatus() {
-  const res = await fetch('/api/runtime/status')
+  const res = await authFetch('/api/runtime/status')
   if (!res.ok) throw new Error(`Failed to fetch runtime status (${res.status})`)
   return res.json()
 }
 
 export async function clearRuntimeCache() {
-  const res = await fetch('/api/runtime/cache/clear', { method: 'POST' })
+  const res = await authFetch('/api/runtime/cache/clear', { method: 'POST' })
   if (!res.ok) throw new Error(`Failed to clear runtime cache (${res.status})`)
   return res.json()
 }
@@ -399,7 +449,7 @@ export async function clearRuntimeCache() {
 export async function submitOptimisationJob(payload, idempotencyKey = null) {
   const headers = { 'Content-Type': 'application/json' }
   if (idempotencyKey) headers['Idempotency-Key'] = idempotencyKey
-  const res = await fetch('/api/jobs/optimise', {
+  const res = await authFetch('/api/jobs/optimise', {
     method: 'POST',
     headers,
     body: JSON.stringify(payload),
@@ -419,14 +469,34 @@ export function connectSeatingWebSocket(channel, { onMessage, onStatusChange } =
   let reconnectTimer = null
 
   const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
-  const url = `${proto}//${window.location.host}/ws/seating/${encodeURIComponent(channel)}`
+  const baseUrl = `${proto}//${window.location.host}/ws/seating/${encodeURIComponent(channel)}`
 
-  const connect = () => {
+  const connect = async () => {
     if (closed) return
     try {
-      ws = new WebSocket(url)
+      let token = getAccessToken()
+      if (!token) {
+        try {
+          const refreshed = await refreshAccessToken()
+          token = refreshed?.access_token || getAccessToken()
+        } catch {
+          token = ''
+        }
+      }
+      if (closed) return
+      if (!token) {
+        if (onStatusChange) onStatusChange('disconnected')
+        return
+      }
+      ws = new WebSocket(baseUrl)
       ws.onopen = () => {
-        if (onStatusChange) onStatusChange('connected')
+        // Authenticate via first WebSocket message frame (never put reusable JWTs in URL query strings)
+        try {
+          ws.send(JSON.stringify({ type: 'auth', token }))
+        } catch {
+          if (onStatusChange) onStatusChange('disconnected')
+          return
+        }
         pingTimer = window.setInterval(() => {
           if (ws && ws.readyState === WebSocket.OPEN) {
             ws.send('ping')
@@ -436,6 +506,9 @@ export function connectSeatingWebSocket(channel, { onMessage, onStatusChange } =
       ws.onmessage = (evt) => {
         try {
           const data = JSON.parse(evt.data)
+          if (data?.type === 'connected') {
+            if (onStatusChange) onStatusChange('connected')
+          }
           if (data?.type !== 'pong' && onMessage) onMessage(data)
         } catch {
           // Ignore malformed frame

@@ -2,19 +2,43 @@
 
 from __future__ import annotations
 
+import asyncio
 import copy
 import json
 import sys
+import threading
 from pathlib import Path
 from typing import Any, Optional
+from urllib.parse import urlparse
 
-from fastapi import FastAPI, Header, HTTPException, Response, WebSocket, WebSocketDisconnect
+from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
+from sqlalchemy.orm import Session
 
+from .core.config import get_allowed_origins, get_settings
+from .core.database import get_db, get_session_factory
+from .core.rate_limit import (
+    enforce_authenticated_solver_rate_limit,
+    enforce_public_solver_rate_limit,
+)
+from .core.rbac import (
+    AuthContext,
+    assert_wedding_access,
+    assert_wedding_planner_access,
+    require_planner_context,
+    require_runtime_operator,
+    resolve_token_auth_context,
+)
+from .core.solver_limits import (
+    enforce_authenticated_solver_limits,
+    enforce_public_phase1_limits,
+    solver_gate,
+)
 from .services.redis_runtime import (
     IdempotencyConflictError,
+    JobRecord,
     VersionConflictError,
     idempotency_guard,
     job_manager,
@@ -79,9 +103,19 @@ app = FastAPI(
     version="0.4.0",
 )
 
+class DynamicCORSMiddleware(CORSMiddleware):
+    """Evaluate CORS_ALLOW_ORIGINS per request while keeping explicit allow-origin responses."""
+
+    def is_allowed_origin(self, origin: str) -> bool:
+        allowed = get_allowed_origins()
+        if "*" in allowed:
+            return True
+        return origin.rstrip("/") in allowed
+
+
 app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
+    DynamicCORSMiddleware,
+    allow_origins=get_allowed_origins(),
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -169,20 +203,35 @@ def get_presets() -> dict[str, Any]:
 
 
 @app.post("/api/compare")
-def compare_solvers(req: CompareRequest) -> dict[str, Any]:
+def compare_solvers(
+    req: CompareRequest,
+    request: Request,
+    ctx: AuthContext = Depends(require_planner_context),
+) -> dict[str, Any]:
+    enforce_authenticated_solver_rate_limit(request, user_id=ctx.user.id)
     try:
         problem = SeatingProblem.from_dict(req.problem)
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Invalid problem payload: {exc}") from exc
 
+    effective_time = enforce_authenticated_solver_limits(problem, req.time_limit_seconds)
     norm_problem = problem.to_dict()
-    cache_key = result_cache.build_key("compare", norm_problem, {"time_limit_seconds": req.time_limit_seconds})
+    cache_key = result_cache.build_key(
+        "compare",
+        norm_problem,
+        {
+            "time_limit_seconds": effective_time,
+            "tenant_org_id": ctx.organisation_id,
+            "tenant_user_id": ctx.user.id,
+        },
+    )
     cached = result_cache.get(cache_key)
     if cached is not None:
         return {**cached, "cache": {"hit": True, "key": cache_key, "backend_mode": redis_backend.mode}}
 
-    greedy_sol = solve_greedy(problem)
-    cpsat_sol = solve_cpsat(problem, time_limit_seconds=req.time_limit_seconds)
+    with solver_gate.acquire(is_public=False):
+        greedy_sol = solve_greedy(problem)
+        cpsat_sol = solve_cpsat(problem, time_limit_seconds=effective_time)
 
     payload = {
         "problem": norm_problem,
@@ -194,7 +243,12 @@ def compare_solvers(req: CompareRequest) -> dict[str, Any]:
 
 
 @app.post("/api/unexpected")
-def simulate_unexpected(req: UnexpectedGuestsRequest) -> dict[str, Any]:
+def simulate_unexpected(
+    req: UnexpectedGuestsRequest,
+    request: Request,
+    ctx: AuthContext = Depends(require_planner_context),
+) -> dict[str, Any]:
+    enforce_authenticated_solver_rate_limit(request, user_id=ctx.user.id)
     try:
         problem = SeatingProblem.from_dict(copy.deepcopy(req.problem))
     except Exception as exc:
@@ -208,9 +262,11 @@ def simulate_unexpected(req: UnexpectedGuestsRequest) -> dict[str, Any]:
 
     new_guests = create_unexpected_guests(problem.guests, count=req.count)
     problem.guests.extend(new_guests)
+    effective_time = enforce_authenticated_solver_limits(problem, req.time_limit_seconds)
 
-    greedy_sol = solve_greedy(problem)
-    cpsat_sol = solve_cpsat(problem, time_limit_seconds=req.time_limit_seconds)
+    with solver_gate.acquire(is_public=False):
+        greedy_sol = solve_greedy(problem)
+        cpsat_sol = solve_cpsat(problem, time_limit_seconds=effective_time)
 
     return {
         "problem": problem.to_dict(),
@@ -254,13 +310,16 @@ def get_phase1_test_scenarios() -> dict[str, Any]:
 
 
 @app.post("/api/phase1/solve/greedy")
-def phase1_solve_greedy(req: CompareRequest) -> dict[str, Any]:
+def phase1_solve_greedy(req: CompareRequest, request: Request) -> dict[str, Any]:
+    enforce_public_solver_rate_limit(request)
     try:
         problem = normalize_phase1_problem(req.problem)
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Invalid problem payload: {exc}") from exc
 
-    greedy_sol = solve_greedy(problem)
+    enforce_public_phase1_limits(problem, req.time_limit_seconds)
+    with solver_gate.acquire(is_public=True):
+        greedy_sol = solve_greedy(problem)
     return {
         "problem": problem.to_dict(),
         "result": _serialize_phase1_result(problem, greedy_sol),
@@ -268,13 +327,16 @@ def phase1_solve_greedy(req: CompareRequest) -> dict[str, Any]:
 
 
 @app.post("/api/phase1/solve/cpsat")
-def phase1_solve_cpsat(req: CompareRequest) -> dict[str, Any]:
+def phase1_solve_cpsat(req: CompareRequest, request: Request) -> dict[str, Any]:
+    enforce_public_solver_rate_limit(request)
     try:
         problem = normalize_phase1_problem(req.problem)
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Invalid problem payload: {exc}") from exc
 
-    cpsat_sol = solve_cpsat(problem, time_limit_seconds=req.time_limit_seconds)
+    effective_time = enforce_public_phase1_limits(problem, req.time_limit_seconds)
+    with solver_gate.acquire(is_public=True):
+        cpsat_sol = solve_cpsat(problem, time_limit_seconds=effective_time)
     return {
         "problem": problem.to_dict(),
         "result": _serialize_phase1_result(problem, cpsat_sol),
@@ -282,20 +344,23 @@ def phase1_solve_cpsat(req: CompareRequest) -> dict[str, Any]:
 
 
 @app.post("/api/phase1/compare")
-def phase1_compare(req: CompareRequest) -> dict[str, Any]:
+def phase1_compare(req: CompareRequest, request: Request) -> dict[str, Any]:
+    enforce_public_solver_rate_limit(request)
     try:
         problem = normalize_phase1_problem(req.problem)
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Invalid problem payload: {exc}") from exc
 
+    effective_time = enforce_public_phase1_limits(problem, req.time_limit_seconds)
     norm_problem = problem.to_dict()
-    cache_key = result_cache.build_key("phase1_compare", norm_problem, {"time_limit_seconds": req.time_limit_seconds})
+    cache_key = result_cache.build_key("phase1_compare", norm_problem, {"time_limit_seconds": effective_time})
     cached = result_cache.get(cache_key)
     if cached is not None:
         return {**cached, "cache": {"hit": True, "key": cache_key, "backend_mode": redis_backend.mode}}
 
-    greedy_sol = solve_greedy(problem)
-    cpsat_sol = solve_cpsat(problem, time_limit_seconds=req.time_limit_seconds)
+    with solver_gate.acquire(is_public=True):
+        greedy_sol = solve_greedy(problem)
+        cpsat_sol = solve_cpsat(problem, time_limit_seconds=effective_time)
     payload = {
         "problem": norm_problem,
         "greedy": _serialize_phase1_result(problem, greedy_sol),
@@ -310,11 +375,69 @@ def phase1_compare(req: CompareRequest) -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 reallocation_service = ReallocationService()
+_SESSION_ACL_LOCK = threading.RLock()
+_SESSION_ACL: dict[str, dict[str, Any]] = {}
+
+
+def _bind_session_owner(session_id: str, ctx: AuthContext, wedding_id: Optional[int] = None) -> None:
+    with _SESSION_ACL_LOCK:
+        _SESSION_ACL[session_id] = {
+            "owner_user_id": ctx.user.id,
+            "organisation_id": ctx.organisation_id,
+            "wedding_id": wedding_id,
+        }
+
+
+def _assert_session_access(db: Session, ctx: AuthContext, session_id: str) -> dict[str, Any]:
+    if session_id not in reallocation_service._sessions:
+        raise HTTPException(status_code=404, detail=f"Session '{session_id}' not found.")
+    with _SESSION_ACL_LOCK:
+        acl = dict(_SESSION_ACL.get(session_id) or {})
+    if ctx.role_code == "admin":
+        return acl
+    if not acl:
+        raise HTTPException(status_code=403, detail="Access denied: session ownership could not be verified.")
+    wedding_id = acl.get("wedding_id")
+    if wedding_id is not None:
+        assert_wedding_planner_access(db, ctx, int(wedding_id), allow_employee=True)
+        return acl
+    if acl.get("owner_user_id") == ctx.user.id:
+        return acl
+    if (
+        ctx.role_code == "organisation"
+        and acl.get("organisation_id") is not None
+        and acl.get("organisation_id") == ctx.organisation_id
+    ):
+        return acl
+    raise HTTPException(status_code=403, detail="Access denied: you do not own this seating session.")
+
+
+def _assert_job_access(db: Session, ctx: AuthContext, job: JobRecord) -> None:
+    if ctx.role_code == "admin":
+        return
+    if job.wedding_id is not None:
+        assert_wedding_planner_access(db, ctx, int(job.wedding_id), allow_employee=True)
+        return
+    if job.session_id is not None:
+        _assert_session_access(db, ctx, job.session_id)
+        return
+    if job.owner_user_id == ctx.user.id:
+        return
+    if (
+        ctx.role_code == "organisation"
+        and job.organisation_id is not None
+        and job.organisation_id == ctx.organisation_id
+    ):
+        return
+    raise HTTPException(status_code=403, detail="Access denied: you do not own this optimisation job.")
 
 
 class Phase2InitRequest(BaseModel):
     scenario_id: Optional[str] = None
     problem: Optional[dict[str, Any]] = None
+    initial_assignments: Optional[dict[str, int]] = None
+    initial_heater_assignments: Optional[list[int]] = None
+    wedding_id: Optional[int] = Field(default=None, ge=1)
     mode: str = Field(default="lexicographic", pattern="^(weighted|lexicographic)$")
     time_limit_seconds: float = Field(default=10.0, ge=0.5, le=120.0)
 
@@ -337,9 +460,9 @@ class Phase2ResetRequest(BaseModel):
 
 class GenerateDatasetRequest(BaseModel):
     name: str = Field(default="", max_length=120)
-    num_guests: int = Field(default=30, ge=2)
-    num_tables: int = Field(default=4, ge=1)
-    table_capacity: int = Field(default=10, ge=2)
+    num_guests: int = Field(default=30, ge=2, le=2500)
+    num_tables: int = Field(default=4, ge=1, le=300)
+    table_capacity: int = Field(default=10, ge=2, le=100)
     seed: int = Field(default=42, ge=0, le=999999)
     include_relationships: bool = Field(default=False)
 
@@ -380,7 +503,10 @@ def _summarize_problem(problem: SeatingProblem) -> dict[str, Any]:
 
 
 @app.post("/api/datasets/generate")
-def generate_custom_dataset(req: GenerateDatasetRequest) -> dict[str, Any]:
+def generate_custom_dataset(
+    req: GenerateDatasetRequest,
+    _ctx: AuthContext = Depends(require_planner_context),
+) -> dict[str, Any]:
     problem = generate_wedding_scenario(
         num_guests=req.num_guests,
         num_tables=req.num_tables,
@@ -402,7 +528,10 @@ def generate_custom_dataset(req: GenerateDatasetRequest) -> dict[str, Any]:
 
 
 @app.post("/api/datasets/validate")
-def validate_custom_dataset(req: ValidateDatasetRequest) -> dict[str, Any]:
+def validate_custom_dataset(
+    req: ValidateDatasetRequest,
+    _ctx: AuthContext = Depends(require_planner_context),
+) -> dict[str, Any]:
     raw = req.problem
     if not isinstance(raw, dict):
         raise HTTPException(status_code=400, detail="Dataset must be a JSON object.")
@@ -512,7 +641,16 @@ def get_phase2_scenarios() -> dict[str, Any]:
 
 
 @app.post("/api/phase2/session/init")
-def init_phase2_session(req: Phase2InitRequest) -> dict[str, Any]:
+def init_phase2_session(
+    req: Phase2InitRequest,
+    request: Request,
+    ctx: AuthContext = Depends(require_planner_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    enforce_authenticated_solver_rate_limit(request, user_id=ctx.user.id)
+    if req.wedding_id is not None:
+        assert_wedding_planner_access(db, ctx, req.wedding_id, allow_employee=True)
+
     if req.problem is not None:
         problem = SeatingProblem.from_dict(req.problem)
     elif req.scenario_id is not None:
@@ -523,14 +661,25 @@ def init_phase2_session(req: Phase2InitRequest) -> dict[str, Any]:
     else:
         raise HTTPException(status_code=400, detail="Provide either scenario_id or problem payload.")
 
+    parsed_init = (
+        {int(k): int(v) for k, v in req.initial_assignments.items()}
+        if req.initial_assignments is not None
+        else None
+    )
+
+    effective_time = enforce_authenticated_solver_limits(problem, req.time_limit_seconds)
     try:
-        _, payload = reallocation_service.create_session(
-            problem=problem,
-            mode=req.mode,
-            time_limit_seconds=req.time_limit_seconds,
-        )
+        with solver_gate.acquire(is_public=False):
+            sess, payload = reallocation_service.create_session(
+                problem=problem,
+                mode=req.mode,
+                time_limit_seconds=effective_time,
+                initial_assignments=parsed_init,
+                initial_heater_assignments=req.initial_heater_assignments,
+            )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    _bind_session_owner(sess.session_id, ctx, wedding_id=req.wedding_id)
     return payload
 
 
@@ -538,9 +687,20 @@ def init_phase2_session(req: Phase2InitRequest) -> dict[str, Any]:
 def apply_phase2_event(
     session_id: str,
     req: Phase2EventRequest,
+    request: Request,
     response: Response,
     idempotency_key_header: Optional[str] = Header(default=None, alias="Idempotency-Key"),
+    ctx: AuthContext = Depends(require_planner_context),
+    db: Session = Depends(get_db),
 ) -> dict[str, Any]:
+    enforce_authenticated_solver_rate_limit(request, user_id=ctx.user.id)
+    acl = _assert_session_access(db, ctx, session_id)
+    sess_obj = reallocation_service._sessions.get(session_id)
+    effective_time = (
+        enforce_authenticated_solver_limits(sess_obj.problem, req.time_limit_seconds)
+        if sess_obj is not None
+        else min(req.time_limit_seconds, 30.0)
+    )
     effective_idem_key = (idempotency_key_header or req.idempotency_key or "").strip() or None
     idem_scope = f"phase2_event:{session_id}"
     req_fingerprint = {
@@ -573,13 +733,14 @@ def apply_phase2_event(
         )
     )
     try:
-        result = reallocation_service.apply_event(
-            session_id=session_id,
-            event=event,
-            mode=req.mode,
-            time_limit_seconds=req.time_limit_seconds,
-            expected_version=req.expected_version,
-        )
+        with solver_gate.acquire(is_public=False):
+            result = reallocation_service.apply_event(
+                session_id=session_id,
+                event=event,
+                mode=req.mode,
+                time_limit_seconds=effective_time,
+                expected_version=req.expected_version,
+            )
     except SessionVersionConflictError as exc:
         idempotency_guard.release(idem_scope, effective_idem_key)
         raise HTTPException(
@@ -602,8 +763,11 @@ def apply_phase2_event(
     idempotency_guard.complete(idem_scope, effective_idem_key, payload_hash, out)
 
     if out.get("committed") and not out.get("idempotent_replay"):
+        targets = [f"session:{session_id}", "global"]
+        if acl.get("wedding_id") is not None:
+            targets.append(f"wedding:{acl['wedding_id']}")
         ws_hub.broadcast(
-            [f"session:{session_id}", "global"],
+            targets,
             {
                 "type": "seating.updated",
                 "channel": f"session:{session_id}",
@@ -622,14 +786,23 @@ def apply_phase2_event(
 
 
 @app.post("/api/phase2/session/{session_id}/reset")
-def reset_phase2_session(session_id: str, req: Phase2ResetRequest) -> dict[str, Any]:
+def reset_phase2_session(
+    session_id: str,
+    req: Phase2ResetRequest,
+    request: Request,
+    ctx: AuthContext = Depends(require_planner_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    enforce_authenticated_solver_rate_limit(request, user_id=ctx.user.id)
+    acl = _assert_session_access(db, ctx, session_id)
     try:
-        out = reallocation_service.reset_session(
-            session_id=session_id,
-            mode=req.mode,
-            time_limit_seconds=req.time_limit_seconds,
-            expected_version=req.expected_version,
-        )
+        with solver_gate.acquire(is_public=False):
+            out = reallocation_service.reset_session(
+                session_id=session_id,
+                mode=req.mode,
+                time_limit_seconds=min(req.time_limit_seconds, 30.0),
+                expected_version=req.expected_version,
+            )
     except SessionVersionConflictError as exc:
         raise HTTPException(
             status_code=409,
@@ -643,8 +816,11 @@ def reset_phase2_session(session_id: str, req: Phase2ResetRequest) -> dict[str, 
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
+    targets = [f"session:{session_id}", "global"]
+    if acl.get("wedding_id") is not None:
+        targets.append(f"wedding:{acl['wedding_id']}")
     ws_hub.broadcast(
-        [f"session:{session_id}", "global"],
+        targets,
         {
             "type": "seating.reset",
             "channel": f"session:{session_id}",
@@ -688,6 +864,7 @@ class GuestExplainRequest(BaseModel):
     include_relocation: bool = Field(default=True)
     mode: str = Field(default="lexicographic", pattern="^(weighted|lexicographic)$")
     time_limit_seconds: float = Field(default=3.0, ge=0.2, le=30.0)
+    heater_assignments: list[int] = Field(default_factory=list)
 
 
 class AlternativeExplainRequest(BaseModel):
@@ -710,7 +887,10 @@ def get_relationship_types() -> dict[str, Any]:
 
 
 @app.post("/api/relationships/graph")
-def inspect_relationship_graph(req: RelationshipGraphRequest) -> dict[str, Any]:
+def inspect_relationship_graph(
+    req: RelationshipGraphRequest,
+    _ctx: AuthContext = Depends(require_planner_context),
+) -> dict[str, Any]:
     try:
         problem = SeatingProblem.from_dict(req.problem)
         assigns = _parse_assignments_map(req.assignments) if req.assignments is not None else None
@@ -720,7 +900,10 @@ def inspect_relationship_graph(req: RelationshipGraphRequest) -> dict[str, Any]:
 
 
 @app.post("/api/relationships/demo-seed")
-def seed_demo_relationships(req: SeedDemoRelationshipsRequest) -> dict[str, Any]:
+def seed_demo_relationships(
+    req: SeedDemoRelationshipsRequest,
+    _ctx: AuthContext = Depends(require_planner_context),
+) -> dict[str, Any]:
     """Explicit organiser-invoked synthetic relationship generator for testing & demos."""
     try:
         problem = SeatingProblem.from_dict(copy.deepcopy(req.problem))
@@ -745,14 +928,20 @@ def seed_demo_relationships(req: SeedDemoRelationshipsRequest) -> dict[str, Any]
 
 
 @app.post("/api/explain/guest")
-def explain_guest_endpoint(req: GuestExplainRequest) -> dict[str, Any]:
+def explain_guest_endpoint(
+    req: GuestExplainRequest,
+    request: Request,
+    ctx: AuthContext = Depends(require_planner_context),
+) -> dict[str, Any]:
     """Stateless WHY Engine endpoint: 'Why this seat?' + 'Why was this guest moved?'."""
+    enforce_authenticated_solver_rate_limit(request, user_id=ctx.user.id)
     try:
         problem = SeatingProblem.from_dict(req.problem)
         assigns = _parse_assignments_map(req.assignments)
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Invalid explanation payload: {exc}") from exc
 
+    effective_time = enforce_authenticated_solver_limits(problem, req.time_limit_seconds)
     try:
         seat_exp = explain_guest_seat(
             problem=problem,
@@ -760,20 +949,22 @@ def explain_guest_endpoint(req: GuestExplainRequest) -> dict[str, Any]:
             guest_id=req.guest_id,
             solver_status=req.solver_status,
             solver_name=req.solver_name,
+            heater_assignments=req.heater_assignments,
         )
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
     relocation_exp = None
     if req.include_relocation and seat_exp.get("relocated"):
-        relocation_exp = explain_relocated_guest(
-            problem=problem,
-            current_assignments=assigns,
-            guest_id=req.guest_id,
-            mode=req.mode,
-            time_limit_seconds=req.time_limit_seconds,
-            baseline_solver_status=req.solver_status,
-        )
+        with solver_gate.acquire(is_public=False):
+            relocation_exp = explain_relocated_guest(
+                problem=problem,
+                current_assignments=assigns,
+                guest_id=req.guest_id,
+                mode=req.mode,
+                time_limit_seconds=effective_time,
+                baseline_solver_status=req.solver_status,
+            )
 
     return {
         "seat_explanation": seat_exp,
@@ -782,24 +973,31 @@ def explain_guest_endpoint(req: GuestExplainRequest) -> dict[str, Any]:
 
 
 @app.post("/api/explain/alternative")
-def explain_alternative_endpoint(req: AlternativeExplainRequest) -> dict[str, Any]:
+def explain_alternative_endpoint(
+    req: AlternativeExplainRequest,
+    request: Request,
+    ctx: AuthContext = Depends(require_planner_context),
+) -> dict[str, Any]:
     """Stateless counterfactual endpoint: 'Why not Table T?' / 'What if Guest i sat at Table T?'."""
+    enforce_authenticated_solver_rate_limit(request, user_id=ctx.user.id)
     try:
         problem = SeatingProblem.from_dict(req.problem)
         assigns = _parse_assignments_map(req.assignments)
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Invalid counterfactual payload: {exc}") from exc
 
+    effective_time = enforce_authenticated_solver_limits(problem, req.time_limit_seconds)
     try:
-        return explain_alternative_table(
-            problem=problem,
-            current_assignments=assigns,
-            guest_id=req.guest_id,
-            target_table_id=req.target_table_id,
-            mode=req.mode,
-            time_limit_seconds=req.time_limit_seconds,
-            baseline_solver_status=req.baseline_solver_status,
-        )
+        with solver_gate.acquire(is_public=False):
+            return explain_alternative_table(
+                problem=problem,
+                current_assignments=assigns,
+                guest_id=req.guest_id,
+                target_table_id=req.target_table_id,
+                mode=req.mode,
+                time_limit_seconds=effective_time,
+                baseline_solver_status=req.baseline_solver_status,
+            )
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
@@ -812,8 +1010,8 @@ def explain_alternative_endpoint(req: AlternativeExplainRequest) -> dict[str, An
 class EventCreateRequest(BaseModel):
     event_name: str = Field(default="Shunya Royal Reception", max_length=140)
     event_type: str = Field(default="reception")
-    guest_count: int = Field(default=36, ge=1, le=10000)
-    table_count: int = Field(default=5, ge=1, le=1500)
+    guest_count: int = Field(default=36, ge=1, le=2500)
+    table_count: int = Field(default=5, ge=1, le=300)
     default_table_capacity: int = Field(default=10, ge=1, le=100)
     reserved_seats_default: int = Field(default=0, ge=0, le=50)
     mode: str = Field(default="realistic", pattern="^(realistic|blank)$")
@@ -856,7 +1054,10 @@ def get_platform_schema() -> dict[str, Any]:
 
 
 @app.post("/api/events/create")
-def create_generalised_event(req: EventCreateRequest) -> dict[str, Any]:
+def create_generalised_event(
+    req: EventCreateRequest,
+    _ctx: AuthContext = Depends(require_planner_context),
+) -> dict[str, Any]:
     """Create either a mixed real-world event roster or an editable parametric custom event."""
     et = req.event_type if req.event_type in EVENT_TYPES else "custom"
     profile = EVENT_TYPE_PROFILES[et]
@@ -927,24 +1128,31 @@ def create_generalised_event(req: EventCreateRequest) -> dict[str, Any]:
 @app.post("/api/events/solve")
 def solve_generalised_event(
     req: EventSolveRequest,
+    request: Request,
     response: Response,
     idempotency_key: Optional[str] = Header(default=None, alias="Idempotency-Key"),
+    ctx: AuthContext = Depends(require_planner_context),
 ) -> dict[str, Any]:
     """Run the unified constraint optimisation engine with Redis-style result caching and optional idempotency."""
+    enforce_authenticated_solver_rate_limit(request, user_id=ctx.user.id)
     try:
         problem = SeatingProblem.from_dict(req.problem)
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Invalid event problem payload: {exc}") from exc
 
+    effective_time = enforce_authenticated_solver_limits(problem, req.time_limit_seconds)
     norm_problem = problem.to_dict()
     solve_params = {
         "strategy": req.strategy,
         "mode": req.mode,
-        "time_limit_seconds": req.time_limit_seconds,
+        "time_limit_seconds": effective_time,
+        "tenant_org_id": ctx.organisation_id,
+        "tenant_user_id": ctx.user.id,
     }
+    idem_scope = f"events_solve:org{ctx.organisation_id}:u{ctx.user.id}"
     try:
         replayed, payload_hash = idempotency_guard.acquire(
-            "events_solve",
+            idem_scope,
             idempotency_key,
             {"problem": norm_problem, **solve_params},
         )
@@ -959,18 +1167,19 @@ def solve_generalised_event(
     cached = result_cache.get(cache_key)
     if cached is not None:
         out = {**cached, "cache": {"hit": True, "key": cache_key, "backend_mode": redis_backend.mode}}
-        idempotency_guard.complete("events_solve", idempotency_key, payload_hash, out)
+        idempotency_guard.complete(idem_scope, idempotency_key, payload_hash, out)
         return out
 
     try:
-        results = run_optimisation(
-            problem,
-            strategy=req.strategy,
-            time_limit_seconds=req.time_limit_seconds,
-            mode=req.mode,
-        )
+        with solver_gate.acquire(is_public=False):
+            results = run_optimisation(
+                problem,
+                strategy=req.strategy,
+                time_limit_seconds=effective_time,
+                mode=req.mode,
+            )
     except ValueError as exc:
-        idempotency_guard.release("events_solve", idempotency_key)
+        idempotency_guard.release(idem_scope, idempotency_key)
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     base_payload = {
@@ -980,7 +1189,7 @@ def solve_generalised_event(
     }
     result_cache.put(cache_key, base_payload)
     out = {**base_payload, "cache": {"hit": False, "key": cache_key, "backend_mode": redis_backend.mode}}
-    idempotency_guard.complete("events_solve", idempotency_key, payload_hash, out)
+    idempotency_guard.complete(idem_scope, idempotency_key, payload_hash, out)
     return out
 
 
@@ -1003,14 +1212,18 @@ def get_measured_benchmarks_report() -> dict[str, Any]:
 class ChatbotCommandRequest(BaseModel):
     message: str = Field(..., min_length=1, max_length=2000)
     session_id: Optional[str] = None
+    wedding_id: Optional[int] = Field(default=None, ge=1)
     problem: Optional[dict[str, Any]] = None
+    assignments: Optional[dict[int, int]] = None
     mode: str = Field(default="lexicographic", pattern="^(weighted|lexicographic)$")
     time_limit_seconds: float = Field(default=8.0, ge=0.5, le=60.0)
     api_key: Optional[str] = None
 
 
 @app.get("/api/chatbot/status")
-def get_chatbot_status() -> dict[str, Any]:
+def get_chatbot_status(
+    _ctx: AuthContext = Depends(require_planner_context),
+) -> dict[str, Any]:
     """Report whether a server-side Gemini/OpenAI API key is configured for the Auto Copilot."""
     from shaadi_solver.chatbot_interpreter import resolve_server_api_key
 
@@ -1032,17 +1245,29 @@ def get_chatbot_status() -> dict[str, Any]:
 
 
 @app.post("/api/chatbot/command")
-def execute_chatbot_command(req: ChatbotCommandRequest) -> dict[str, Any]:
+def execute_chatbot_command(
+    req: ChatbotCommandRequest,
+    request: Request,
+    ctx: AuthContext = Depends(require_planner_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
     """Interpret an urgent live-event text/voice command and execute atomically via ReallocationService."""
     import uuid
 
+    enforce_authenticated_solver_rate_limit(request, user_id=ctx.user.id)
+
     init_payload = None
     if req.session_id:
+        _assert_session_access(db, ctx, req.session_id)
         try:
             session = reallocation_service.get_session(req.session_id)
         except KeyError as exc:
             raise HTTPException(status_code=404, detail=f"Session '{req.session_id}' not found.") from exc
+        active_prob = session.problem
+        active_assigns = session.assignments
     else:
+        if req.wedding_id is not None:
+            assert_wedding_planner_access(db, ctx, req.wedding_id, allow_employee=True)
         if req.problem is not None:
             try:
                 base_problem = SeatingProblem.from_dict(req.problem)
@@ -1051,18 +1276,39 @@ def execute_chatbot_command(req: ChatbotCommandRequest) -> dict[str, Any]:
         else:
             scenarios = _load_phase2_scenarios()
             base_problem = SeatingProblem.from_dict(scenarios[0]["problem"])
-        session, init_payload = reallocation_service.create_session(
-            base_problem,
-            mode=req.mode,
-            time_limit_seconds=req.time_limit_seconds,
-        )
+        active_prob = base_problem
+        active_assigns = req.assignments or {}
+        session = None
 
     parsed = interpret_chatbot_command(
         message=req.message,
-        problem=session.problem,
-        assignments=session.assignments,
+        problem=active_prob,
+        assignments=active_assigns,
         api_key=req.api_key,
     )
+
+    if parsed.get("query_only"):
+        return {
+            "session_id": session.session_id if session else req.session_id,
+            "initialised_session": None,
+            "assistant_reply": parsed.get("assistant_reply", ""),
+            "provider_used": parsed.get("provider_used", "instant_lookup"),
+            "api_key_configured": bool(parsed.get("api_key_configured", False)),
+            "llm_fallback_note": parsed.get("llm_fallback_note"),
+            "ambiguities": [],
+            "actions_parsed": [],
+            "action_results": [],
+            "latest_event_result": None,
+        }
+
+    if session is None:
+        session, init_payload = reallocation_service.create_session(
+            active_prob,
+            mode=req.mode,
+            time_limit_seconds=req.time_limit_seconds,
+            initial_assignments=req.assignments,
+        )
+        _bind_session_owner(session.session_id, ctx, wedding_id=req.wedding_id)
 
     ambiguities = list(parsed.get("ambiguities") or [])
     raw_actions = list(parsed.get("actions") or [])
@@ -1099,10 +1345,22 @@ def execute_chatbot_command(req: ChatbotCommandRequest) -> dict[str, Any]:
                 }
             )
 
+    reply_text = parsed.get("assistant_reply", "")
+    if latest_result_dict and latest_result_dict.get("committed"):
+        cp_bd = (latest_result_dict.get("cpsat") or {}).get("breakdown") or {}
+        eld_cold = cp_bd.get("elderly_without_heater", 0)
+        eld_warm = cp_bd.get("elderly_warm_satisfied", 0)
+        seated_cnt = (latest_result_dict.get("cpsat") or {}).get("allocated_count", len(latest_result_dict.get("after_assignments") or {}))
+        moved_cnt = len(latest_result_dict.get("relocated_guest_ids") or [])
+        reply_text = (
+            f"{reply_text} Updated plan: {seated_cnt} seated, {moved_cnt} moved, "
+            f"{eld_warm} elderly heated ({eld_cold} without heater)."
+        ).strip()
+
     return {
         "session_id": session.session_id,
         "initialised_session": init_payload,
-        "assistant_reply": parsed.get("assistant_reply", ""),
+        "assistant_reply": reply_text,
         "provider_used": parsed.get("provider_used", "deterministic_fallback"),
         "api_key_configured": bool(parsed.get("api_key_configured", False)),
         "llm_fallback_note": parsed.get("llm_fallback_note"),
@@ -1116,6 +1374,7 @@ def execute_chatbot_command(req: ChatbotCommandRequest) -> dict[str, Any]:
 class OptimiseJobRequest(BaseModel):
     problem: Optional[dict[str, Any]] = None
     session_id: Optional[str] = None
+    wedding_id: Optional[int] = Field(default=None, ge=1)
     strategy: str = Field(default="compare", pattern="^(compare|cpsat|greedy)$")
     mode: Optional[str] = Field(default=None, pattern="^(weighted|lexicographic)$")
     time_limit_seconds: float = Field(default=8.0, ge=0.5, le=120.0)
@@ -1127,12 +1386,25 @@ class OptimiseJobRequest(BaseModel):
 @app.post("/api/jobs/optimise")
 def submit_optimisation_job(
     req: OptimiseJobRequest,
+    request: Request,
     response: Response,
     idempotency_key: Optional[str] = Header(default=None, alias="Idempotency-Key"),
+    ctx: AuthContext = Depends(require_planner_context),
+    db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     """Queue a fault-tolerant optimisation job with exponential-backoff retry, version check, and DLQ."""
+    enforce_authenticated_solver_rate_limit(request, user_id=ctx.user.id)
+    effective_wedding_id = req.wedding_id
+    if req.wedding_id is not None:
+        assert_wedding_planner_access(db, ctx, req.wedding_id, allow_employee=True)
+    if req.session_id:
+        acl = _assert_session_access(db, ctx, req.session_id)
+        if effective_wedding_id is None and acl.get("wedding_id") is not None:
+            effective_wedding_id = int(acl["wedding_id"])
+
+    idem_scope = f"jobs_optimise:{ctx.user.id}"
     try:
-        replayed, payload_hash = idempotency_guard.acquire("jobs_optimise", idempotency_key, req.model_dump())
+        replayed, payload_hash = idempotency_guard.acquire(idem_scope, idempotency_key, req.model_dump())
     except IdempotencyConflictError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
     if replayed is not None:
@@ -1140,7 +1412,7 @@ def submit_optimisation_job(
         return replayed
 
     if req.problem is None and not req.session_id:
-        idempotency_guard.release("jobs_optimise", idempotency_key)
+        idempotency_guard.release(idem_scope, idempotency_key)
         raise HTTPException(status_code=400, detail="Provide either problem or session_id.")
 
     remaining_failures = {"count": req.simulate_transient_failures}
@@ -1159,12 +1431,14 @@ def submit_optimisation_job(
             assert req.problem is not None
             prob = SeatingProblem.from_dict(req.problem)
 
-        res = run_optimisation(
-            prob,
-            strategy=req.strategy,
-            time_limit_seconds=req.time_limit_seconds,
-            mode=req.mode,
-        )
+        effective_time = enforce_authenticated_solver_limits(prob, req.time_limit_seconds)
+        with solver_gate.acquire(is_public=False, wait_seconds=15.0):
+            res = run_optimisation(
+                prob,
+                strategy=req.strategy,
+                time_limit_seconds=effective_time,
+                mode=req.mode,
+            )
         # Re-check stale version before committing/publishing result
         if req.session_id:
             sess = reallocation_service.get_session(req.session_id)
@@ -1179,6 +1453,8 @@ def submit_optimisation_job(
 
     def _broadcast_job(j: Any) -> None:
         targets = ["global"] + ([f"session:{req.session_id}"] if req.session_id else [])
+        if effective_wedding_id is not None:
+            targets.append(f"wedding:{effective_wedding_id}")
         ws_hub.broadcast(
             targets,
             {
@@ -1195,23 +1471,34 @@ def submit_optimisation_job(
         fn=_run_job,
         max_retries=req.max_retries,
         expected_version=req.expected_version,
+        owner_user_id=ctx.user.id,
+        organisation_id=ctx.organisation_id,
+        wedding_id=effective_wedding_id,
+        session_id=req.session_id,
         on_update=_broadcast_job,
     )
     out = {"job": job.to_dict()}
-    idempotency_guard.complete("jobs_optimise", idempotency_key, payload_hash, out)
+    idempotency_guard.complete(idem_scope, idempotency_key, payload_hash, out)
     return out
 
 
 @app.get("/api/jobs/{job_id}")
-def get_optimisation_job(job_id: str) -> dict[str, Any]:
+def get_optimisation_job(
+    job_id: str,
+    ctx: AuthContext = Depends(require_planner_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
     job = job_manager.get(job_id)
     if job is None:
         raise HTTPException(status_code=404, detail=f"Job '{job_id}' not found.")
+    _assert_job_access(db, ctx, job)
     return {"job": job.to_dict()}
 
 
 @app.get("/api/runtime/status")
-def get_runtime_status() -> dict[str, Any]:
+def get_runtime_status(
+    _ctx: AuthContext = Depends(require_runtime_operator),
+) -> dict[str, Any]:
     """Expose real-time Redis cache, idempotency guard, fault-tolerant job/DLQ, and WebSocket metrics."""
     return {
         "cache": result_cache.stats(),
@@ -1222,15 +1509,112 @@ def get_runtime_status() -> dict[str, Any]:
 
 
 @app.post("/api/runtime/cache/clear")
-def clear_runtime_cache() -> dict[str, Any]:
+def clear_runtime_cache(
+    _ctx: AuthContext = Depends(require_runtime_operator),
+) -> dict[str, Any]:
     cleared = result_cache.clear()
     return {"cleared_entries": cleared, "cache": result_cache.stats()}
 
 
+def _is_allowed_ws_origin(websocket: WebSocket) -> bool:
+    origin = (websocket.headers.get("origin") or "").strip().rstrip("/")
+    if not origin:
+        return get_settings().app_env == "development"
+    allowed = get_allowed_origins()
+    if "*" in allowed or origin in allowed:
+        return True
+    host_hdr = (websocket.headers.get("host") or "").strip().lower()
+    parsed = urlparse(origin)
+    if host_hdr and parsed.netloc.lower() == host_hdr and parsed.scheme in {"http", "https"}:
+        return True
+    return False
+
+
+def _extract_ws_header_token(websocket: WebSocket) -> str:
+    auth_hdr = (websocket.headers.get("authorization") or "").strip()
+    if auth_hdr.lower().startswith("bearer "):
+        return auth_hdr[7:].strip()
+    return ""
+
+
+def _authorize_ws_channel(ctx: AuthContext, db: Session, channel: str) -> None:
+    if channel.startswith("wedding:"):
+        raw_wid = channel.split(":", 1)[1]
+        try:
+            wedding_id = int(raw_wid)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail="Invalid wedding channel.") from exc
+        assert_wedding_access(
+            db,
+            ctx,
+            wedding_id,
+            allow_employee=True,
+            allow_couple=True,
+            allow_guest=True,
+        )
+    elif channel.startswith("session:"):
+        session_id = channel.split(":", 1)[1]
+        _assert_session_access(db, ctx, session_id)
+    elif channel == "global":
+        if ctx.role_code != "admin":
+            raise HTTPException(status_code=403, detail="Global channel requires admin role.")
+    else:
+        raise HTTPException(status_code=403, detail="Unsupported channel.")
+
+
 @app.websocket("/ws/seating/{channel}")
 async def seating_realtime_ws(websocket: WebSocket, channel: str) -> None:
-    """Real-time WebSocket stream pushing seating allocations, check-ins, and job updates."""
-    await ws_hub.connect(channel, websocket)
+    """Real-time WebSocket stream with Origin check and Bearer header or first-frame auth (no query JWTs)."""
+    if not _is_allowed_ws_origin(websocket):
+        await websocket.close(code=1008, reason="Origin not allowed.")
+        return
+
+    if "token" in websocket.query_params or "access_token" in websocket.query_params:
+        await websocket.close(
+            code=1008,
+            reason="Query token authentication is disabled; authenticate via first-frame message.",
+        )
+        return
+
+    header_token = _extract_ws_header_token(websocket)
+    already_accepted = False
+    token = header_token
+
+    if not token:
+        await websocket.accept()
+        already_accepted = True
+        try:
+            raw_auth = await asyncio.wait_for(websocket.receive_text(), timeout=5.0)
+            auth_payload = json.loads(raw_auth)
+            if not isinstance(auth_payload, dict) or auth_payload.get("type") != "auth":
+                await websocket.close(code=1008, reason="First frame must authenticate.")
+                return
+            token = str(auth_payload.get("token") or "").strip()
+        except Exception:
+            await websocket.close(code=1008, reason="Authentication required.")
+            return
+        if not token:
+            await websocket.close(code=1008, reason="Authentication required.")
+            return
+
+    db_dep = app.dependency_overrides.get(get_db, get_db)
+    db_gen = db_dep()
+    db = next(db_gen)
+    try:
+        try:
+            ctx = resolve_token_auth_context(db, token)
+            _authorize_ws_channel(ctx, db, channel)
+        except HTTPException:
+            await websocket.close(code=1008, reason="Not authorised for channel.")
+            return
+    finally:
+        close_fn = getattr(db_gen, "close", None)
+        if callable(close_fn):
+            close_fn()
+        else:
+            db.close()
+
+    await ws_hub.connect(channel, websocket, accept=not already_accepted)
     try:
         await websocket.send_json(
             {

@@ -465,7 +465,7 @@ def password_reset_request(
     )
     # Generic response prevents email/role enumeration
     return {
-        "message": "If an eligible account exists for that email, a reset link has been sent."
+        "message": "If an eligible account exists for that email, a reset token has been sent."
     }
 
 

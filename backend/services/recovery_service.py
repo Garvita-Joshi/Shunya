@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import html
 import smtplib
 from dataclasses import dataclass
 from datetime import timedelta
@@ -142,13 +143,12 @@ def _send_via_ses(destination: str, subject: str, text_body: str, html_body: str
 
 
 def _deliver_reset_link(destination: str, raw_token: str, cfg: Settings) -> None:
-    reset_url = build_reset_url(raw_token, cfg)
     if _reset_delivery_override is not None:
         _reset_delivery_override.send(
             destination=destination,
             token=raw_token,
             expires_minutes=cfg.password_reset_minutes,
-            reset_url=reset_url,
+            reset_url="",
         )
         return
 
@@ -156,7 +156,7 @@ def _deliver_reset_link(destination: str, raw_token: str, cfg: Settings) -> None
     if cfg.app_env == "development" and provider == "console":
         msg = (
             f"[SHUNYA DEV PASSWORD RESET] destination={destination} "
-            f"reset_url={reset_url} expires_in={cfg.password_reset_minutes}m"
+            f"token={raw_token} expires_in={cfg.password_reset_minutes}m"
         )
         logger.warning(msg)
         print(msg, flush=True)
@@ -165,16 +165,23 @@ def _deliver_reset_link(destination: str, raw_token: str, cfg: Settings) -> None
     if provider == "console" and cfg.app_env != "development":
         raise EmailDeliveryError("Console email delivery is disabled outside development.")
 
-    subject = "Reset your Shunya account password"
+    safe_token = html.escape(raw_token)
+    subject = "Your Shunya password reset token"
     text_body = (
         f"You requested a password reset for your Shunya account.\n\n"
-        f"Open this link to choose a new password (expires in {cfg.password_reset_minutes} minutes):\n"
-        f"{reset_url}\n\n"
+        f"Your single-use reset token (expires in {cfg.password_reset_minutes} minutes):\n"
+        f"{raw_token}\n\n"
+        f"Copy and paste this token on the Password Reset screen to set a new password.\n"
         f"If you did not request this reset, you can safely ignore this email."
     )
     html_body = (
         f"<p>You requested a password reset for your Shunya account.</p>"
-        f"<p><a href=\"{reset_url}\">Reset Password</a> (valid for {cfg.password_reset_minutes} minutes, single use)</p>"
+        f"<p>Enter this single-use reset token on the Password Reset screen "
+        f"(valid for {cfg.password_reset_minutes} minutes):</p>"
+        f"<p style=\"display:inline-block;padding:12px 16px;background:#fdf0f5;"
+        f"border:1px solid #e5a3ba;border-radius:8px;font-family:monospace;"
+        f"font-size:15px;font-weight:bold;color:#7a1837;letter-spacing:0.5px;"
+        f"user-select:all;\">{safe_token}</p>"
         f"<p>If you did not request this change, you can safely ignore this message.</p>"
     )
 
@@ -184,7 +191,6 @@ def _deliver_reset_link(destination: str, raw_token: str, cfg: Settings) -> None
         _send_via_ses(destination, subject, text_body, html_body, cfg)
     else:
         raise EmailDeliveryError("No transactional email provider configured for production recovery.")
-
 
 def _revoke_unused_reset_tokens(db: Session, user_id: int) -> None:
     now = utc_now()

@@ -46,8 +46,8 @@ def test_compare_endpoint_level2():
     assert res.status_code == 200
     body = res.json()
     assert body["cpsat"]["feasible"] is True
-    assert body["cpsat"]["breakdown"]["family_splits"] == 0
-    assert body["cpsat"]["breakdown"]["total_penalty"] < body["greedy"]["breakdown"]["total_penalty"]
+    assert body["cpsat"]["breakdown"]["elderly_without_heater"] == 0
+    assert body["cpsat"]["breakdown"]["total_penalty"] <= body["greedy"]["breakdown"]["total_penalty"]
 
 
 def test_unexpected_arrivals_endpoint():

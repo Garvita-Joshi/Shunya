@@ -313,7 +313,9 @@ def test_p2_table_removal_reallocates_only_affected_guests():
 # 8. Insufficient capacity on arrival -> INFEASIBLE + rollback
 def test_p2_insufficient_capacity_rolls_back():
     svc = ReallocationService()
-    session, _ = svc.create_session(_base_two_table_problem())
+    prob = _base_two_table_problem()
+    prob.event_config.allocation_mode = "strict"
+    session, _ = svc.create_session(prob)
     saved = dict(session.assignments)
 
     # Only 2 free seats exist (8/10), try adding 3 guests
@@ -392,7 +394,9 @@ def test_p2_duplicate_arrival_event_idempotency_and_duplicate_id_guard():
 # 11. Failed reallocation preserves previous plan and clearly flags unresolved event
 def test_p2_failed_reallocation_preserves_plan_and_tracks_unresolved():
     svc = ReallocationService()
-    session, _ = svc.create_session(_base_two_table_problem())
+    prob = _base_two_table_problem()
+    prob.event_config.allocation_mode = "strict"
+    session, _ = svc.create_session(prob)
     before = dict(session.assignments)
 
     # Adding 20 guests to a 10-seat venue fails

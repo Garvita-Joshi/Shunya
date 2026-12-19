@@ -72,9 +72,9 @@ def test_reserved_seats_enforced_as_hard_capacity_buffer():
         tables=tables,
         constraints=ConstraintConfig(reserved_seats=True),
     )
-    infeas = solve_cpsat(overbooked, time_limit_seconds=5.0)
+    infeas = solve_cpsat(overbooked, time_limit_seconds=5.0, allocation_mode="strict")
     assert infeas.status == "INFEASIBLE"
-    assert validate_hard_constraints(overbooked, {}, include_phase2=True)["all_passed"] is False
+    assert validate_hard_constraints(overbooked, {}, include_phase2=True, allow_partial=False)["all_passed"] is False
 
 
 def test_mandatory_grouping_must_sit_with_feasible_and_conflict_infeasible():
@@ -111,7 +111,7 @@ def test_mandatory_grouping_must_sit_with_feasible_and_conflict_infeasible():
     infeas = solve_cpsat(contradiction, time_limit_seconds=5.0)
     assert infeas.status == "INFEASIBLE"
 
-    # Mandatory companions exceeding single table capacity must also fail cleanly
+    # Mandatory companions exceeding single table capacity must also fail cleanly in strict mode
     too_big = SeatingProblem(
         name="Mandatory Trio Over Capacity",
         guests=[
@@ -121,7 +121,7 @@ def test_mandatory_grouping_must_sit_with_feasible_and_conflict_infeasible():
         ],
         tables=[Table(id=1, capacity=2), Table(id=2, capacity=2)],
     )
-    assert solve_cpsat(too_big, time_limit_seconds=5.0).status == "INFEASIBLE"
+    assert solve_cpsat(too_big, time_limit_seconds=5.0, allocation_mode="strict").status == "INFEASIBLE"
 
 
 def test_mixed_real_world_simultaneous_constraints_across_event_types():

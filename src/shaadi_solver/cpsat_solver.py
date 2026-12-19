@@ -6,9 +6,14 @@ from collections import defaultdict
 import time
 from ortools.sat.python import cp_model
 
-from .greedy_solver import solve_greedy
+from .greedy_solver import _select_greedy_movable_heaters, solve_greedy
 from .models import DiagnosticIssue, Guest, SeatingProblem, SeatingSolution
-from .validator import evaluate_solution, validate_and_diagnose
+from .validator import (
+    analyze_resource_shortages,
+    build_resource_summary_and_reasons,
+    evaluate_solution,
+    validate_and_diagnose,
+)
 
 
 def _compute_optimality_gap(obj_val: float, obj_bound: float) -> float:
@@ -51,6 +56,7 @@ def _non_solution_diagnostic(status_code: int, status_name: str, time_limit: flo
 def _build_warm_start_assignments(
     problem: SeatingProblem,
     forced_assignments: dict[int, int] | None = None,
+    allocation_mode: str = "best_possible",
 ) -> dict[int, int] | None:
     """Construct a fast, hard-constraint-valid initial assignment for CP-SAT warm-starting.
 
@@ -60,17 +66,18 @@ def _build_warm_start_assignments(
        accessible/heater capacity on groups that do not need it.
     3. Falls back to individual placement and then `solve_greedy` if needed.
 
-    Returns None if no valid warm start is found (CP-SAT then searches without hints).
+    In `best_possible` mode, safely allows partial placements when capacity or accessible bays
+    are exhausted while keeping every seated guest 100% hard-constraint compliant.
     """
     active_guests = problem.active_guests()
     avail_tables = problem.available_tables()
     if not active_guests or not avail_tables:
-        return None
+        return {} if (allocation_mode == "best_possible" and not forced_assignments) else None
     if problem.mandatory_grouping_components() or any(
         r.enforcement == "hard" for r in problem.active_diplomacy_rules()
     ):
         # Let solve_greedy's atomic mandatory-group & hard-diplomacy placement handle cleanly
-        greedy_sol = solve_greedy(problem)
+        greedy_sol = solve_greedy(problem, allocation_mode=allocation_mode)
         if not forced_assignments and greedy_sol.feasible and not greedy_sol.hard_violations:
             return greedy_sol.assignments
         return None
@@ -113,6 +120,12 @@ def _build_warm_start_assignments(
         if remaining_cap[tid] <= 0:
             _prune_open_table(tid)
 
+    is_best_possible = allocation_mode == "best_possible"
+    mv_avail = max(0, int(getattr(problem.event_config, "available_movable_heaters", 0) or 0))
+    per_unit = max(1, int(getattr(problem.event_config, "heater_tables_per_unit", 1) or 1))
+    max_mv_tables = mv_avail * per_unit
+    reserved_mv_tables: set[int] = set()
+
     def _can_place_guest(g: Guest, tid: int) -> bool:
         t = table_by_id.get(tid)
         if t is None:
@@ -124,11 +137,22 @@ def _build_warm_start_assignments(
             not t.accessible or remaining_wc[tid] <= 0
         ):
             return False
-        if g.grandparent and cfg.grandparent_comfort and (not t.near_heater or not t.draught_free):
+        if g.has_mandatory_draught_free(cfg) and not t.draught_free:
             return False
+        if g.has_mandatory_warmth(cfg):
+            can_heat = t.near_heater or t.id in reserved_mv_tables or (
+                getattr(t, "movable_heater_eligible", True) and len(reserved_mv_tables) < max_mv_tables
+            )
+            if not can_heat:
+                return False
         if conflict_adj[g.id] & table_occ[tid]:
             return False
         return True
+
+    def _reserve_mv_if_needed(g: Guest, tid: int) -> None:
+        t = table_by_id.get(tid)
+        if t and not t.near_heater and g.has_mandatory_warmth(cfg):
+            reserved_mv_tables.add(tid)
 
     # 0. Counterfactual forced assignments first
     if forced_assignments:
@@ -142,6 +166,7 @@ def _build_warm_start_assignments(
             if not _can_place_guest(g, forced_tid):
                 return None
             _assign(g, forced_tid)
+            _reserve_mv_if_needed(g, forced_tid)
 
     # 1. Locked active guests first
     if cfg.locked_assignments:
@@ -152,6 +177,7 @@ def _build_warm_start_assignments(
                 if not _can_place_guest(g, g.previous_table):
                     return None
                 _assign(g, g.previous_table)
+                _reserve_mv_if_needed(g, g.previous_table)
 
     # 2. Keep previously-seated unlocked guests at their previous table when valid
     for g in active_guests:
@@ -159,6 +185,7 @@ def _build_warm_start_assignments(
             continue
         if _can_place_guest(g, g.previous_table):
             _assign(g, g.previous_table)
+            _reserve_mv_if_needed(g, g.previous_table)
 
     # 3. Group remaining unassigned guests into family blocks (and solos)
     fam_groups: dict[str, list[Guest]] = defaultdict(list)
@@ -175,12 +202,12 @@ def _build_warm_start_assignments(
 
     def _block_priority(grp: list[Guest]) -> tuple[int, int, int, int, int, int]:
         has_wc = any(g.wheelchair for g in grp)
-        has_gp = any(g.grandparent for g in grp)
-        has_eld = any(g.elderly or g.prefers_warm for g in grp)
+        has_mand_warm = any(g.has_mandatory_warmth(cfg) or g.has_mandatory_draught_free(cfg) for g in grp)
+        has_eld = any(g.needs_warmth() for g in grp)
         conf_deg = sum(len(conflict_adj[g.id]) for g in grp)
         return (
             0 if has_wc else 1,
-            0 if has_gp else 1,
+            0 if has_mand_warm else 1,
             0 if has_eld else 1,
             -len(grp),
             -conf_deg,
@@ -194,8 +221,9 @@ def _build_warm_start_assignments(
     for grp in blocks:
         need_space = sum(max(1, g.space_required) for g in grp)
         need_wc = sum(1 for g in grp if g.wheelchair)
-        need_gp = any(g.grandparent for g in grp)
-        need_warm = need_gp or any(g.elderly or g.prefers_warm for g in grp)
+        need_mand_warm = any(g.has_mandatory_warmth(cfg) for g in grp)
+        need_mand_draught = any(g.has_mandatory_draught_free(cfg) for g in grp)
+        need_warm = any(g.needs_warmth() for g in grp)
         grp_ids = {g.id for g in grp}
         has_internal_conflict = any(bool(conflict_adj[g.id] & grp_ids) for g in grp)
 
@@ -211,7 +239,13 @@ def _build_warm_start_assignments(
                     continue
                 if need_wc > 0 and (not t.accessible or remaining_wc[t.id] < need_wc):
                     continue
-                if need_gp and (not t.near_heater or not t.draught_free):
+                if need_mand_draught and not t.draught_free:
+                    continue
+                if need_mand_warm and not (
+                    t.near_heater
+                    or t.id in reserved_mv_tables
+                    or (getattr(t, "movable_heater_eligible", True) and len(reserved_mv_tables) < max_mv_tables)
+                ):
                     continue
                 if any(conflict_adj[g.id] & table_occ[t.id] for g in grp):
                     continue
@@ -256,10 +290,21 @@ def _build_warm_start_assignments(
         if best_tid is not None:
             for g in grp:
                 _assign(g, best_tid)
+                _reserve_mv_if_needed(g, best_tid)
         else:
             unplaced.extend(grp)
 
     # 4. Individual fallback for any guests whose family block did not fit together
+    #    Prioritise wheelchair & warm-needing guests so scarce bays/heaters are never starved.
+    unplaced.sort(
+        key=lambda g: (
+            0 if g.wheelchair else 1,
+            0 if (g.has_mandatory_warmth(cfg) or g.has_mandatory_draught_free(cfg)) else 1,
+            0 if g.needs_warmth() else 1,
+            -len(conflict_adj[g.id]),
+            g.id,
+        )
+    )
     failed_block_heuristic = False
     for g in unplaced:
         fam_id = g.family_id if g.family_id in families else None
@@ -304,18 +349,27 @@ def _build_warm_start_assignments(
                     break
 
         if best_tid is None:
+            if is_best_possible:
+                continue
             failed_block_heuristic = True
             break
         _assign(g, best_tid)
+        _reserve_mv_if_needed(g, best_tid)
 
-    if not failed_block_heuristic and len(assignments) == len(active_guests):
-        violations, _ = evaluate_solution(problem, assignments)
+    if not failed_block_heuristic and (is_best_possible or len(assignments) == len(active_guests)):
+        mv_heaters = _select_greedy_movable_heaters(problem, assignments)
+        violations, _ = evaluate_solution(
+            problem,
+            assignments,
+            heater_assignments=mv_heaters,
+            allow_partial=is_best_possible,
+        )
         if not violations:
             return assignments
 
     # 5. Secondary fallback to standard Greedy baseline (only when no counterfactual pins)
     if not forced_assignments:
-        greedy_sol = solve_greedy(problem)
+        greedy_sol = solve_greedy(problem, allocation_mode=allocation_mode)
         if greedy_sol.feasible and not greedy_sol.hard_violations:
             return greedy_sol.assignments
     return None
@@ -355,6 +409,7 @@ def _lns_cpsat_polish(
     num_workers: int,
     deadline: float,
     forced_assignments: dict[int, int] | None = None,
+    allocation_mode: str = "best_possible",
 ) -> dict[int, int]:
     """Refine a large-scale assignment via exact CP-SAT Large Neighborhood Search (LNS).
 
@@ -363,8 +418,15 @@ def _lns_cpsat_polish(
     batches (<= LNS_MAX_TABLES), solves each batch exactly with CP-SAT, and commits
     strictly improving globally valid solutions.
     """
+    is_best_possible = allocation_mode == "best_possible"
     best_assignments = dict(assignments)
-    best_viols, best_bd = evaluate_solution(problem, best_assignments)
+    best_heaters = _select_greedy_movable_heaters(problem, best_assignments)
+    best_viols, best_bd = evaluate_solution(
+        problem,
+        best_assignments,
+        heater_assignments=best_heaters,
+        allow_partial=is_best_possible,
+    )
     if best_viols:
         return best_assignments
 
@@ -373,7 +435,11 @@ def _lns_cpsat_polish(
     table_by_id = {t.id: t for t in avail_tables}
     weights = problem.weights
 
-    def _is_better(cand_bd) -> bool:
+    def _is_better(cand_assignments: dict[int, int], cand_bd) -> bool:
+        if len(cand_assignments) > len(best_assignments):
+            return True
+        if len(cand_assignments) < len(best_assignments):
+            return False
         if mode == "lexicographic":
             return (cand_bd.guests_moved, cand_bd.total_penalty) < (
                 best_bd.guests_moved,
@@ -596,14 +662,21 @@ def _lns_cpsat_polish(
                 mode=mode,
                 forced_assignments=sub_forced,
                 _allow_decompose=False,
+                allocation_mode="strict",
             )
             if not sub_sol.feasible:
                 continue
 
             cand_assignments = dict(best_assignments)
             cand_assignments.update(sub_sol.assignments)
-            cand_viols, cand_bd = evaluate_solution(problem, cand_assignments)
-            if not cand_viols and _is_better(cand_bd):
+            cand_heaters = _select_greedy_movable_heaters(problem, cand_assignments)
+            cand_viols, cand_bd = evaluate_solution(
+                problem,
+                cand_assignments,
+                heater_assignments=cand_heaters,
+                allow_partial=is_best_possible,
+            )
+            if not cand_viols and _is_better(cand_assignments, cand_bd):
                 best_assignments = cand_assignments
                 best_bd = cand_bd
                 improved_in_pass = True
@@ -823,12 +896,13 @@ def _solve_by_venue_zones(
             mode=mode,
             forced_assignments=z_forced,
             _allow_decompose=False,
+            allocation_mode="strict",
         )
         if not z_sol.feasible:
             return None
         merged_assignments.update(z_sol.assignments)
 
-    viols, _ = evaluate_solution(problem, merged_assignments)
+    viols, _ = evaluate_solution(problem, merged_assignments, allow_partial=False)
     return merged_assignments if not viols else None
 
 
@@ -839,6 +913,8 @@ def _solve_cpsat_large_scale(
     mode: str,
     start: float,
     forced_assignments: dict[int, int] | None = None,
+    allocation_mode: str = "best_possible",
+    warnings: list[DiagnosticIssue] | None = None,
 ) -> SeatingSolution:
     """Scalable CP-SAT solver for mega-scale weddings (500 to 10,000+ guests).
 
@@ -847,7 +923,9 @@ def _solve_cpsat_large_scale(
     2. Exact optimality certification when total_penalty reaches the global lower bound.
     3. Exact CP-SAT Large Neighborhood Search (LNS) over hotspot table batches.
     4. Balanced venue-zone CP-SAT decomposition fallback when tight swaps are needed.
+    5. Graceful partial best-possible allocation when physical resources are short.
     """
+    is_best_possible = allocation_mode == "best_possible"
     deadline = start + time_limit_seconds
     mandatory_moves = _count_mandatory_moves(problem)
     has_previous_seating = any(g.previous_table is not None for g in problem.active_guests())
@@ -855,9 +933,11 @@ def _solve_cpsat_large_scale(
     lower_bound = float(mandatory_moves * weights.guest_movement) if has_previous_seating else 0.0
 
     # Step 1: Fast global constructive solution
-    assignments = _build_warm_start_assignments(problem, forced_assignments=forced_assignments)
+    assignments = _build_warm_start_assignments(
+        problem, forced_assignments=forced_assignments, allocation_mode=allocation_mode
+    )
 
-    # Step 2: If constructive heuristic could not place everyone (e.g., tight swaps),
+    # Step 2: If constructive heuristic could not place everyone (e.g., tight swaps in strict mode),
     # fall back to balanced venue-zone CP-SAT decomposition.
     if assignments is None:
         assignments = _solve_by_venue_zones(
@@ -870,6 +950,8 @@ def _solve_cpsat_large_scale(
             solver_name="CP-SAT",
             status="UNKNOWN",
             feasible=False,
+            allocation_mode=allocation_mode,
+            allocation_status="unresolved",
             assignments={},
             solve_time_ms=elapsed_ms,
             diagnostics=[
@@ -882,13 +964,21 @@ def _solve_cpsat_large_scale(
                     suggestion="Increase the time limit, add buffer seats/tables, or relax tight constraints.",
                 )
             ],
+            warnings=list(warnings or []),
             optimisation_mode=mode,
             movement_stage_status="UNKNOWN" if mode == "lexicographic" else None,
             proven_minimum_movement=False,
         )
 
+    heater_assignments = _select_greedy_movable_heaters(problem, assignments)
+
     # Step 3: Refine with exact CP-SAT LNS over hotspot batches if penalty exceeds lower bound
-    violations, breakdown = evaluate_solution(problem, assignments)
+    violations, breakdown = evaluate_solution(
+        problem,
+        assignments,
+        heater_assignments=heater_assignments,
+        allow_partial=is_best_possible,
+    )
     if not violations and float(breakdown.total_penalty) > lower_bound:
         if time.perf_counter() < deadline - 0.5:
             assignments = _lns_cpsat_polish(
@@ -898,8 +988,15 @@ def _solve_cpsat_large_scale(
                 num_workers,
                 deadline,
                 forced_assignments=forced_assignments,
+                allocation_mode=allocation_mode,
             )
-            violations, breakdown = evaluate_solution(problem, assignments)
+            heater_assignments = _select_greedy_movable_heaters(problem, assignments)
+            violations, breakdown = evaluate_solution(
+                problem,
+                assignments,
+                heater_assignments=heater_assignments,
+                allow_partial=is_best_possible,
+            )
 
     elapsed_ms = (time.perf_counter() - start) * 1000.0
     obj_val = float(breakdown.total_penalty)
@@ -907,17 +1004,45 @@ def _solve_cpsat_large_scale(
     proven_min_move = (
         breakdown.guests_moved == mandatory_moves if has_previous_seating else True
     )
-    is_globally_optimal = len(violations) == 0 and abs(obj_val - obj_bound) < 1e-9
+    is_partial = breakdown.unallocated_count > 0
+    is_globally_optimal = len(violations) == 0 and (not is_partial) and abs(obj_val - obj_bound) < 1e-9
     status = "OPTIMAL" if is_globally_optimal else ("FEASIBLE" if len(violations) == 0 else "INVALID")
+    alloc_status = "invalid" if violations else ("partial" if is_partial else "complete")
+
+    unalloc_list, res_summary = build_resource_summary_and_reasons(
+        problem,
+        assignments,
+        heater_assignments=heater_assignments,
+        status=status,
+    )
+    all_warnings = list(warnings or [])
+    if is_partial and len(violations) == 0:
+        all_warnings.append(
+            DiagnosticIssue(
+                code="PARTIAL_ALLOCATION",
+                severity="warning",
+                message=(
+                    f"Best-possible large-scale solver safely seated {len(assignments)}/{len(problem.active_guests())} guests; "
+                    f"{breakdown.unallocated_count} guest(s) await suitable capacity."
+                ),
+                suggestion="Review unallocated guest reasons and capacity recommendations.",
+            )
+        )
 
     return SeatingSolution(
         solver_name="CP-SAT",
         status=status,
         feasible=len(violations) == 0,
+        allocation_mode=allocation_mode,
+        allocation_status=alloc_status,
         assignments=assignments,
+        heater_assignments=heater_assignments,
+        unallocated_guests=unalloc_list,
+        resource_summary=res_summary,
         solve_time_ms=elapsed_ms,
         breakdown=breakdown,
         hard_violations=violations,
+        warnings=all_warnings,
         objective_value=obj_val,
         objective_bound=round(obj_bound, 4),
         optimality_gap=_compute_optimality_gap(obj_val, obj_bound),
@@ -936,16 +1061,15 @@ def solve_cpsat(
     mode: str = "weighted",
     forced_assignments: dict[int, int] | None = None,
     _allow_decompose: bool = True,
+    allocation_mode: str | None = None,
 ) -> SeatingSolution:
     """Solve the wedding seating problem using Google OR-Tools CP-SAT.
 
-    Supports two optimisation modes:
-    - "weighted": Single-stage weighted linear objective combining family splits,
-      elderly comfort, social relationships, guest movement, and optional VIP stage distance.
-    - "lexicographic": Two-stage minimum-disruption optimisation. Stage 1 minimises
-      existing guest movement strictly; Stage 2 optimises family/elderly/social preferences
-      subject to movement <= Stage 1 optimum. Only claims proven_minimum_movement
-      when Stage 1 returns OPTIMAL.
+    Supports two optimisation modes (`weighted`, `lexicographic`) and two allocation modes:
+    - `best_possible` (default): Graceful degradation using explicit `unalloc` variables so
+      wheelchair bay, heated seat, or capacity shortages yield the highest safe partial
+      arrangement without ever violating mandatory safety, lock, or conflict rules.
+    - `strict`: All active guests must be allocated or INFEASIBLE is returned.
 
     Optional `forced_assignments` pins `{guest_id: table_id}` directly as hard constraints
     for isolated counterfactual simulation without altering `guest.previous_table`.
@@ -954,17 +1078,26 @@ def solve_cpsat(
     if mode not in ("weighted", "lexicographic"):
         raise ValueError(f"Unsupported optimisation mode: {mode}")
 
-    # Fast pre-solve diagnostics for obvious infeasibilities
-    issues = validate_and_diagnose(problem)
+    eff_mode = (allocation_mode or problem.event_config.allocation_mode or "best_possible").strip().lower()
+    if eff_mode not in ("best_possible", "strict"):
+        eff_mode = "best_possible"
+    is_best_possible = eff_mode == "best_possible"
+
+    # Fast pre-solve diagnostics for fatal structural infeasibilities vs recoverable shortages
+    issues = validate_and_diagnose(problem, allocation_mode=eff_mode)
+    warnings = analyze_resource_shortages(problem) if is_best_possible else []
     if issues:
         elapsed_ms = (time.perf_counter() - start) * 1000.0
         return SeatingSolution(
             solver_name="CP-SAT",
             status="INFEASIBLE",
             feasible=False,
+            allocation_mode=eff_mode,
+            allocation_status="infeasible",
             assignments={},
             solve_time_ms=elapsed_ms,
             diagnostics=issues,
+            warnings=warnings,
             optimisation_mode=mode,
         )
 
@@ -973,14 +1106,17 @@ def solve_cpsat(
 
     if not active_guests:
         elapsed_ms = (time.perf_counter() - start) * 1000.0
-        _, breakdown = evaluate_solution(problem, {})
+        _, breakdown = evaluate_solution(problem, {}, allow_partial=is_best_possible)
         return SeatingSolution(
             solver_name="CP-SAT",
             status="OPTIMAL",
             feasible=True,
+            allocation_mode=eff_mode,
+            allocation_status="complete",
             assignments={},
             solve_time_ms=elapsed_ms,
             breakdown=breakdown,
+            warnings=warnings,
             objective_value=0.0,
             objective_bound=0.0,
             optimality_gap=0.0,
@@ -989,7 +1125,55 @@ def solve_cpsat(
             proven_minimum_movement=True,
         )
 
-    # Pre-check any counterfactual forced assignments against active guests and locks
+    if not avail_tables:
+        elapsed_ms = (time.perf_counter() - start) * 1000.0
+        if not is_best_possible:
+            return SeatingSolution(
+                solver_name="CP-SAT",
+                status="INFEASIBLE",
+                feasible=False,
+                allocation_mode=eff_mode,
+                allocation_status="infeasible",
+                assignments={},
+                solve_time_ms=elapsed_ms,
+                diagnostics=[
+                    DiagnosticIssue(
+                        code="NO_TABLES_AVAILABLE",
+                        message="There are no available tables to seat any active guests.",
+                        suggestion="Add at least one available table or reopen an unavailable table.",
+                    )
+                ],
+                optimisation_mode=mode,
+            )
+        _, breakdown = evaluate_solution(problem, {}, allow_partial=True)
+        unalloc_list, res_summary = build_resource_summary_and_reasons(
+            problem, {}, heater_assignments=[], status="OPTIMAL"
+        )
+        return SeatingSolution(
+            solver_name="CP-SAT",
+            status="OPTIMAL",
+            feasible=True,
+            allocation_mode=eff_mode,
+            allocation_status="partial",
+            assignments={},
+            heater_assignments=[],
+            unallocated_guests=unalloc_list,
+            resource_summary=res_summary,
+            solve_time_ms=elapsed_ms,
+            breakdown=breakdown,
+            warnings=warnings,
+            objective_value=float(breakdown.total_penalty),
+            objective_bound=float(breakdown.total_penalty),
+            optimality_gap=0.0,
+            optimisation_mode=mode,
+            movement_stage_status="OPTIMAL" if mode == "lexicographic" else None,
+            proven_minimum_movement=True,
+        )
+
+    mv_avail = max(0, int(getattr(problem.event_config, "available_movable_heaters", 0) or 0))
+    per_unit = max(1, int(getattr(problem.event_config, "heater_tables_per_unit", 1) or 1))
+
+    # Pre-check any counterfactual forced assignments against active guests, locks, and safety rules
     if forced_assignments:
         active_by_id = problem.active_guest_map()
         avail_by_id = {t.id: t for t in avail_tables}
@@ -1001,6 +1185,8 @@ def solve_cpsat(
                     solver_name="CP-SAT",
                     status="INFEASIBLE",
                     feasible=False,
+                    allocation_mode=eff_mode,
+                    allocation_status="infeasible",
                     assignments={},
                     solve_time_ms=elapsed_ms,
                     diagnostics=[
@@ -1019,6 +1205,8 @@ def solve_cpsat(
                     solver_name="CP-SAT",
                     status="INFEASIBLE",
                     feasible=False,
+                    allocation_mode=eff_mode,
+                    allocation_status="infeasible",
                     assignments={},
                     solve_time_ms=elapsed_ms,
                     diagnostics=[
@@ -1036,6 +1224,8 @@ def solve_cpsat(
                     solver_name="CP-SAT",
                     status="INFEASIBLE",
                     feasible=False,
+                    allocation_mode=eff_mode,
+                    allocation_status="infeasible",
                     assignments={},
                     solve_time_ms=elapsed_ms,
                     diagnostics=[
@@ -1057,6 +1247,8 @@ def solve_cpsat(
                     solver_name="CP-SAT",
                     status="INFEASIBLE",
                     feasible=False,
+                    allocation_mode=eff_mode,
+                    allocation_status="infeasible",
                     assignments={},
                     solve_time_ms=elapsed_ms,
                     diagnostics=[
@@ -1080,6 +1272,8 @@ def solve_cpsat(
                     solver_name="CP-SAT",
                     status="INFEASIBLE",
                     feasible=False,
+                    allocation_mode=eff_mode,
+                    allocation_status="infeasible",
                     assignments={},
                     solve_time_ms=elapsed_ms,
                     diagnostics=[
@@ -1094,22 +1288,48 @@ def solve_cpsat(
                     ],
                     optimisation_mode=mode,
                 )
-            if g_obj.grandparent and (not t_obj.near_heater or not t_obj.draught_free):
+            if g_obj.has_mandatory_draught_free(problem.constraints) and not t_obj.draught_free:
                 elapsed_ms = (time.perf_counter() - start) * 1000.0
                 return SeatingSolution(
                     solver_name="CP-SAT",
                     status="INFEASIBLE",
                     feasible=False,
+                    allocation_mode=eff_mode,
+                    allocation_status="infeasible",
                     assignments={},
                     solve_time_ms=elapsed_ms,
                     diagnostics=[
                         DiagnosticIssue(
-                            code="FORCED_GRANDPARENT_COMFORT",
+                            code="FORCED_MANDATORY_DRAUGHT_FREE",
                             message=(
-                                f"Grandparent {g_obj.name} (#{fgid}) requires a warm, draught-free table, "
+                                f"Guest {g_obj.name} (#{fgid}) has a mandatory draught-free requirement, "
                                 f"which Table {ftid} does not satisfy."
                             ),
-                            suggestion="Choose a table with heater access away from draughty zones.",
+                            suggestion="Choose a draught-free table.",
+                        )
+                    ],
+                    optimisation_mode=mode,
+                )
+            if g_obj.has_mandatory_warmth(problem.constraints) and not (
+                t_obj.near_heater or (mv_avail > 0 and getattr(t_obj, "movable_heater_eligible", True))
+            ):
+                elapsed_ms = (time.perf_counter() - start) * 1000.0
+                return SeatingSolution(
+                    solver_name="CP-SAT",
+                    status="INFEASIBLE",
+                    feasible=False,
+                    allocation_mode=eff_mode,
+                    allocation_status="infeasible",
+                    assignments={},
+                    solve_time_ms=elapsed_ms,
+                    diagnostics=[
+                        DiagnosticIssue(
+                            code="FORCED_MANDATORY_WARMTH",
+                            message=(
+                                f"Guest {g_obj.name} (#{fgid}) has a mandatory warmth requirement, "
+                                f"which Table {ftid} cannot satisfy with fixed or movable heating."
+                            ),
+                            suggestion="Choose a heated table or allocate an eligible movable heater.",
                         )
                     ],
                     optimisation_mode=mode,
@@ -1125,39 +1345,66 @@ def solve_cpsat(
             mode=mode,
             start=start,
             forced_assignments=forced_assignments,
+            allocation_mode=eff_mode,
+            warnings=warnings,
         )
 
     model = cp_model.CpModel()
-
-    # Decision variables: x[(guest_id, table_id)] in {0, 1} for active guests & eligible tables.
-    # Skipping unavailable tables, inaccessible tables (when enforced), and cold/draughty tables
-    # for grandparents (when enforced) directly encodes H3, H5, H7, and H_GP.
     cfg = problem.constraints
     guest_map = problem.guest_map()
+
+    # Movable heater variables: only for unheated eligible tables when movable heater inventory > 0
+    mv_heat: dict[int, cp_model.IntVar] = {}
+    if mv_avail > 0:
+        for t in avail_tables:
+            if not t.near_heater and getattr(t, "movable_heater_eligible", True):
+                mv_heat[t.id] = model.NewBoolVar(f"mv_heat_t{t.id}")
+
+    heaters_activated: cp_model.IntVar | None = None
+    if mv_heat:
+        heaters_activated = model.NewIntVar(0, mv_avail, "movable_heaters_used")
+        model.Add(cp_model.LinearExpr.Sum(list(mv_heat.values())) <= heaters_activated * per_unit)
+
+    # Decision variables: x[(guest_id, table_id)] in {0, 1} + optional unalloc[guest_id]
     x: dict[tuple[int, int], cp_model.IntVar] = {}
+    unalloc: dict[int, cp_model.IntVar] = {}
     eligible_tables_for_guest: dict[int, list[int]] = {}
     eligible_guests_for_table: dict[int, list[int]] = {t.id: [] for t in avail_tables}
 
     for g in active_guests:
         eligible_tids: list[int] = []
+        need_mand_warm = g.has_mandatory_warmth(cfg)
+        need_mand_draught = g.has_mandatory_draught_free(cfg)
         for t in avail_tables:
             if cfg.wheelchair_accessibility and g.wheelchair and (
                 not t.accessible
                 or (t.wheelchair_spots is not None and t.wheelchair_spots <= 0)
             ):
                 continue
-            if cfg.grandparent_comfort and g.grandparent and (not t.near_heater or not t.draught_free):
+            if need_mand_draught and not t.draught_free:
+                continue
+            if need_mand_warm and not t.near_heater and t.id not in mv_heat:
                 continue
             var = model.NewBoolVar(f"x_g{g.id}_t{t.id}")
             x[(g.id, t.id)] = var
             eligible_tids.append(t.id)
             eligible_guests_for_table[t.id].append(g.id)
+            if need_mand_warm and not t.near_heater and t.id in mv_heat:
+                model.AddImplication(var, mv_heat[t.id])
         eligible_tables_for_guest[g.id] = eligible_tids
+        if is_best_possible:
+            uvar = model.NewBoolVar(f"unalloc_g{g.id}")
+            unalloc[g.id] = uvar
+            if g.locked or (forced_assignments and g.id in forced_assignments):
+                model.Add(uvar == 0)
 
-    # H1: Every active guest gets assigned to exactly one eligible table
+    # H1: Every active guest is assigned to 1 table (or explicit unalloc in best_possible mode)
     for g in active_guests:
         tids = eligible_tables_for_guest[g.id]
-        model.AddExactlyOne(x[(g.id, tid)] for tid in tids)
+        choice_vars = [x[(g.id, tid)] for tid in tids]
+        if is_best_possible:
+            choice_vars.append(unalloc[g.id])
+        model.AddExactlyOne(choice_vars)
 
     # H2 & H_RES: Table physical space capacity (minus reserved_seats when enabled) cannot be exceeded
     # H3b: Table physical wheelchair bay limits cannot be exceeded
@@ -1175,13 +1422,13 @@ def solve_cpsat(
                 if wc_vars:
                     model.Add(cp_model.LinearExpr.Sum(wc_vars) <= t.wheelchair_spots)
 
-    # H4: Conflicting active guests cannot share the same table (direct binary clause avoids Linear2 overhead)
+    # H4: Conflicting active guests cannot share the same table
     for a, b in problem.symmetric_conflicts():
         for t in avail_tables:
             if (a, t.id) in x and (b, t.id) in x:
                 model.AddBoolOr([x[(a, t.id)].Not(), x[(b, t.id)].Not()])
 
-    # H_GROUP: Mandatory sit-together guests (must_sit_with) occupy the exact same table
+    # H_GROUP: Mandatory sit-together guests (must_sit_with) occupy the exact same table (or both unalloc)
     for a, b in problem.mandatory_grouping_pairs():
         for t in avail_tables:
             in_a = (a, t.id) in x
@@ -1192,12 +1439,15 @@ def solve_cpsat(
                 model.Add(x[(a, t.id)] == 0)
             elif in_b:
                 model.Add(x[(b, t.id)] == 0)
+        if is_best_possible and a in unalloc and b in unalloc:
+            model.Add(unalloc[a] == unalloc[b])
 
     # H6: Locked active guests retain their previous_table
     if cfg.locked_assignments:
         for g in active_guests:
             if g.locked and g.previous_table is not None:
-                model.Add(x[(g.id, g.previous_table)] == 1)
+                if (g.id, g.previous_table) in x:
+                    model.Add(x[(g.id, g.previous_table)] == 1)
 
     # H_CF: Counterfactual forced assignments (if provided)
     if forced_assignments:
@@ -1241,6 +1491,8 @@ def solve_cpsat(
                             model.Add(x[(lead, t.id)] == 0)
                         elif in_b:
                             model.Add(x[(gid, t.id)] == 0)
+                    if is_best_possible and lead in unalloc and gid in unalloc:
+                        model.Add(unalloc[lead] == unalloc[gid])
 
         elif rule.rule_type == "must_stay_separate" and src and tgt:
             src_set = set(src)
@@ -1336,29 +1588,80 @@ def solve_cpsat(
                             if table_by_id[tid].distance_from_stage > 1:
                                 model.Add(x[(gid, tid)] == 0)
 
-    # Build soft-constraint expressions
+    # Build soft-constraint expressions & hierarchical unallocated / comfort expressions
     weights = problem.weights
 
-    # S3: Minimum movement — count previously seated active guests assigned to a different table ID
-    #     New guests (previous_table is None) and cancelled guests are never counted.
+    # Hierarchy Tier 1 & 2: Unallocated active guests (wheelchair priority > all other active guests)
+    wc_unalloc_vars = [unalloc[g.id] for g in active_guests if g.wheelchair and g.id in unalloc]
+    gen_unalloc_vars = [unalloc[g.id] for g in active_guests if not g.wheelchair and g.id in unalloc]
+    wc_unalloc_expr: cp_model.LinearExpr | int = (
+        cp_model.LinearExpr.Sum(wc_unalloc_vars) if wc_unalloc_vars else 0
+    )
+    gen_unalloc_expr: cp_model.LinearExpr | int = (
+        cp_model.LinearExpr.Sum(gen_unalloc_vars) if gen_unalloc_vars else 0
+    )
+
+    # Per-guest warmth-miss indicators (only 1 variable per warm-needing guest; fixed OR movable heater!)
+    # heat_miss[g.id] == 1 iff guest g is SEATED at a table without fixed or active movable heating.
+    heat_miss: dict[int, cp_model.IntVar] = {}
+    comfort_miss_terms: list[cp_model.IntVar] = []
+    for g in active_guests:
+        wants_heat = (
+            (cfg.comfort_preferences and (g.elderly or g.prefers_warm))
+            or g.grandparent
+        )
+        if not wants_heat and not g.draught_sensitive:
+            continue
+        if wants_heat:
+            cold_tids = [tid for tid in eligible_tables_for_guest[g.id] if not table_by_id[tid].near_heater]
+            if cold_tids:
+                hm = model.NewBoolVar(f"heat_miss_g{g.id}")
+                heat_miss[g.id] = hm
+                for tid in cold_tids:
+                    if tid in mv_heat:
+                        model.AddBoolOr([x[(g.id, tid)].Not(), mv_heat[tid], hm])
+                    else:
+                        model.AddImplication(x[(g.id, tid)], hm)
+                # Stage 1 hierarchy protects vulnerable elderly/grandparents above soft cohesion;
+                # casual prefers_warm is weighed against family cohesion cleanly in Stage 2.
+                if g.elderly or g.grandparent:
+                    comfort_miss_terms.append(hm)
+        if g.grandparent or g.draught_sensitive:
+            for tid in eligible_tables_for_guest[g.id]:
+                if not table_by_id[tid].draught_free:
+                    comfort_miss_terms.append(x[(g.id, tid)])
+
+    comfort_misses_expr: cp_model.LinearExpr | int = (
+        cp_model.LinearExpr.Sum(comfort_miss_terms) if comfort_miss_terms else 0
+    )
+
+    # S3: Minimum movement — count previously seated active guests assigned to a DIFFERENT table ID
+    #     New guests (previous_table is None), cancelled guests, and unallocated guests never count as moved.
+    moved_terms: list[cp_model.LinearExpr] = []
     stay_vars: list[cp_model.IntVar] = []
     mandatory_moves = 0
+    has_previous_seating = False
     for g in active_guests:
         if g.previous_table is None:
             continue
+        has_previous_seating = True
+        u_term = unalloc[g.id] if is_best_possible and g.id in unalloc else 0
         if (g.id, g.previous_table) in x:
-            stay_vars.append(x[(g.id, g.previous_table)])
+            sv = x[(g.id, g.previous_table)]
+            stay_vars.append(sv)
+            if is_best_possible and g.id in unalloc:
+                moved_terms.append(1 - sv - unalloc[g.id])
+            else:
+                moved_terms.append(1 - sv)
         else:
-            # Previous table is unavailable or no longer eligible -> relocation is mandatory
             mandatory_moves += 1
+            if is_best_possible and g.id in unalloc:
+                moved_terms.append(1 - u_term)
+            else:
+                moved_terms.append(1)
 
-    has_previous_seating = bool(stay_vars) or mandatory_moves > 0
     if has_previous_seating:
-        movement_expr: cp_model.LinearExpr | int = (
-            (len(stay_vars) + mandatory_moves) - cp_model.LinearExpr.Sum(stay_vars)
-            if stay_vars
-            else mandatory_moves
-        )
+        movement_expr: cp_model.LinearExpr | int = cp_model.LinearExpr.Sum(moved_terms)
     else:
         movement_expr = 0
 
@@ -1369,12 +1672,20 @@ def solve_cpsat(
     sg_split_meta: list[tuple[cp_model.IntVar, str]] = []
     rel_apart_meta: list[tuple[cp_model.IntVar, int, int]] = []
     rel_together_meta: list[tuple[cp_model.IntVar, int, int]] = []
+    pref_terms_built = False
 
     def build_preference_terms() -> tuple[list[cp_model.IntVar], list[int], int]:
-        """Add family, social-group & sparse relationship variables; return (vars, coeffs, const_offset)."""
+        """Add heater cost, comfort, family, social-group & sparse relationship vars; return (vars, coeffs, const_offset)."""
+        nonlocal pref_terms_built
+        pref_terms_built = True
         obj_vars: list[cp_model.IntVar] = []
         obj_coeffs: list[int] = []
         const_penalty = 0
+
+        # Movable heater unit activation penalty (prevents activating unneeded heaters)
+        if heaters_activated is not None and weights.heater_unit_cost > 0:
+            obj_vars.append(heaters_activated)
+            obj_coeffs.append(weights.heater_unit_cost)
 
         # S1: Family grouping — extra tables beyond 1 per active family of size >= 2
         if cfg.family_grouping and weights.family_split > 0:
@@ -1420,12 +1731,20 @@ def solve_cpsat(
                     obj_vars.append(sg_split)
                     obj_coeffs.append(weights.social_group_split)
 
-        # S2, S4, S5, S_COMFORT: Guest-table linear preference penalties combined cleanly per (guest, table)
+        # S2, S4, S5, S_COMFORT: Warmth misses (respecting fixed + movable heaters) + VIP + facility comfort
         for g in active_guests:
-            need_elderly = cfg.comfort_preferences and weights.elderly_no_heater > 0 and g.elderly
+            warm_w = 0
+            if cfg.comfort_preferences:
+                if g.elderly and weights.elderly_no_heater > 0:
+                    warm_w += weights.elderly_no_heater
+                if g.prefers_warm and weights.warm_preference > 0:
+                    warm_w += weights.warm_preference
+            if warm_w > 0 and g.id in heat_miss:
+                obj_vars.append(heat_miss[g.id])
+                obj_coeffs.append(warm_w)
+
             eff_vip = g.vip_priority if g.vip_priority > 0 else (1 if g.vip else 0)
             need_vip = cfg.vip_stage_proximity and weights.vip_distance > 0 and eff_vip > 0
-            need_warm = cfg.comfort_preferences and weights.warm_preference > 0 and g.prefers_warm
             extra_comfort = [
                 p for p in g.comfort_preferences if p not in ("heater", "draught_free")
             ]
@@ -1434,19 +1753,15 @@ def solve_cpsat(
                 and weights.comfort_facility > 0
                 and len(extra_comfort) > 0
             )
-            if not (need_elderly or need_vip or need_warm or need_facility):
+            if not (need_vip or need_facility):
                 continue
             for t in avail_tables:
                 var = x.get((g.id, t.id))
                 if var is None:
                     continue
                 coeff = 0
-                if need_elderly and not t.near_heater:
-                    coeff += weights.elderly_no_heater
                 if need_vip and t.distance_from_stage > 0:
                     coeff += weights.vip_distance * eff_vip * t.distance_from_stage
-                if need_warm and not t.near_heater:
-                    coeff += weights.warm_preference
                 if need_facility:
                     t_facs = set(t.facilities)
                     for pref in extra_comfort:
@@ -1489,6 +1804,11 @@ def solve_cpsat(
                                 model.AddBoolOr([x[(b, tid)].Not(), x[(a, tid)], apart_var])
                             else:
                                 model.AddImplication(x[(b, tid)], apart_var)
+                        if is_best_possible:
+                            if a in unalloc:
+                                model.AddImplication(unalloc[a], apart_var)
+                            if b in unalloc:
+                                model.AddImplication(unalloc[b], apart_var)
                         obj_vars.append(apart_var)
                         obj_coeffs.append(eff_w)
                 else:
@@ -1670,13 +1990,46 @@ def solve_cpsat(
             s.parameters.max_presolve_iterations = 1
         return s
 
-    def apply_hints_from_assignments(hint_assignments: dict[int, int] | None) -> None:
-        """Apply a complete, consistent solution hint across x, y, split, and relationship vars."""
+    def apply_hints_from_assignments(
+        hint_assignments: dict[int, int] | None,
+        hint_heaters: list[int] | None = None,
+    ) -> None:
+        """Apply a complete, consistent solution hint across x, unalloc, mv_heat, comfort, y, split, and relationship vars."""
         model.ClearHints()
-        if not hint_assignments:
+        if hint_assignments is None:
             return
+        h_set = (
+            {int(tid) for tid in hint_heaters}
+            if hint_heaters is not None
+            else set(_select_greedy_movable_heaters(problem, hint_assignments))
+        )
         for (gid, tid), var in x.items():
             model.AddHint(var, 1 if hint_assignments.get(gid) == tid else 0)
+        if unalloc:
+            for gid, uvar in unalloc.items():
+                model.AddHint(uvar, 0 if gid in hint_assignments else 1)
+        if mv_heat:
+            import math
+
+            active_mv = 0
+            for tid, mvar in mv_heat.items():
+                is_on = tid in h_set
+                model.AddHint(mvar, 1 if is_on else 0)
+                if is_on:
+                    active_mv += 1
+            if heaters_activated is not None:
+                model.AddHint(
+                    heaters_activated,
+                    min(mv_avail, math.ceil(active_mv / per_unit)) if active_mv else 0,
+                )
+        for gid, hm_var in heat_miss.items():
+            tid = hint_assignments.get(gid)
+            if tid is None:
+                model.AddHint(hm_var, 0)
+            else:
+                t_obj = table_by_id.get(tid)
+                is_warm = bool(t_obj and (t_obj.near_heater or tid in h_set))
+                model.AddHint(hm_var, 0 if is_warm else 1)
         if y_vars_meta or split_vars_meta:
             fam_used_tables: dict[str, set[int]] = defaultdict(set)
             for gid, tid in hint_assignments.items():
@@ -1701,14 +2054,16 @@ def solve_cpsat(
                 used = len(sg_used_tables[sg_tag])
                 model.AddHint(sgsplit_var, max(0, used - 1))
         for apart_var, a, b in rel_apart_meta:
+            both_in = a in hint_assignments and b in hint_assignments
             model.AddHint(
                 apart_var,
-                0 if hint_assignments.get(a) == hint_assignments.get(b) else 1,
+                0 if (both_in and hint_assignments.get(a) == hint_assignments.get(b)) else 1,
             )
         for together_var, a, b in rel_together_meta:
+            both_in = a in hint_assignments and b in hint_assignments
             model.AddHint(
                 together_var,
-                1 if hint_assignments.get(a) == hint_assignments.get(b) else 0,
+                1 if (both_in and hint_assignments.get(a) == hint_assignments.get(b)) else 0,
             )
         for aux_var, spec in dip_aux_hints:
             kind, data, loc = spec
@@ -1747,25 +2102,110 @@ def solve_cpsat(
                     break
         return out
 
+    def extract_heaters(solved: cp_model.CpSolver, assigned: dict[int, int]) -> list[int]:
+        if not mv_heat:
+            return []
+        activated = sorted(tid for tid, mvar in mv_heat.items() if solved.Value(mvar) == 1)
+        if not activated:
+            return []
+        occupied_warm_needs = {
+            tid
+            for gid, tid in assigned.items()
+            if tid in mv_heat and (guest_map[gid].needs_warmth() or guest_map[gid].has_mandatory_warmth(cfg))
+        }
+        return [tid for tid in activated if tid in occupied_warm_needs]
+
     # Fast warm-start solution (~10 ms on 400 guests) so CP-SAT starts from a valid incumbent
     warm_start_assignments = _build_warm_start_assignments(
-        problem, forced_assignments=forced_assignments
+        problem, forced_assignments=forced_assignments, allocation_mode=eff_mode
     )
 
     def _model_counts() -> tuple[int, int]:
         proto = model.Proto()
         return len(proto.variables), len(proto.constraints)
 
+    def _finalize_solution(
+        *,
+        assignments: dict[int, int],
+        heater_assignments: list[int],
+        status_name: str,
+        obj_bound: float,
+        movement_stage_status: str | None = None,
+        proven_min_move: bool = False,
+    ) -> SeatingSolution:
+        elapsed_ms = (time.perf_counter() - start) * 1000.0
+        violations, breakdown = evaluate_solution(
+            problem,
+            assignments,
+            heater_assignments=heater_assignments,
+            allow_partial=is_best_possible,
+        )
+        obj_val = float(breakdown.total_penalty)
+        if status_name == "OPTIMAL":
+            obj_bound = obj_val
+        elif obj_bound > obj_val:
+            obj_bound = obj_val
+
+        is_partial = breakdown.unallocated_count > 0
+        alloc_status = "invalid" if violations else ("partial" if is_partial else "complete")
+        unalloc_list, res_summary = build_resource_summary_and_reasons(
+            problem,
+            assignments,
+            heater_assignments=heater_assignments,
+            status=status_name if not violations else "INVALID",
+        )
+        all_warnings = list(warnings)
+        if is_partial and not violations:
+            all_warnings.append(
+                DiagnosticIssue(
+                    code="PARTIAL_ALLOCATION",
+                    severity="warning",
+                    message=(
+                        f"Best-possible CP-SAT safely seated {len(assignments)}/{len(active_guests)} guests; "
+                        f"{breakdown.unallocated_count} guest(s) await suitable capacity."
+                    ),
+                    suggestion="Review unallocated guest reasons and resource recommendations below.",
+                )
+            )
+        n_vars, n_cons = _model_counts()
+        return SeatingSolution(
+            solver_name="CP-SAT",
+            status=status_name if not violations else "INVALID",
+            feasible=len(violations) == 0,
+            allocation_mode=eff_mode,
+            allocation_status=alloc_status,
+            assignments=assignments,
+            heater_assignments=heater_assignments,
+            unallocated_guests=unalloc_list,
+            resource_summary=res_summary,
+            solve_time_ms=elapsed_ms,
+            breakdown=breakdown,
+            hard_violations=violations,
+            warnings=all_warnings,
+            objective_value=obj_val,
+            objective_bound=round(obj_bound, 4),
+            optimality_gap=_compute_optimality_gap(obj_val, obj_bound),
+            optimisation_mode=mode,
+            movement_stage_status=movement_stage_status,
+            proven_minimum_movement=proven_min_move,
+            num_variables=n_vars,
+            num_constraints=n_cons,
+        )
+
     # -----------------------------------------------------------------------
     # Mode A: Lexicographic (Two-Stage Minimum-Disruption Optimisation)
     # -----------------------------------------------------------------------
     if mode == "lexicographic" and has_previous_seating:
         stage1_limit = max(0.5, time_limit_seconds * 0.5)
-        model.Minimize(movement_expr)
+        if is_best_possible:
+            model.Minimize(
+                100_000 * wc_unalloc_expr + 10_000 * gen_unalloc_expr + movement_expr
+            )
+        else:
+            model.Minimize(movement_expr)
         apply_hints_from_assignments(warm_start_assignments)
 
         solver1 = _make_solver(stage1_limit)
-
         s1_code = solver1.Solve(model)
         s1_status = solver1.StatusName(s1_code)
 
@@ -1776,9 +2216,12 @@ def solve_cpsat(
                 solver_name="CP-SAT",
                 status=s1_status,
                 feasible=False,
+                allocation_mode=eff_mode,
+                allocation_status="infeasible" if s1_code == cp_model.INFEASIBLE else "unresolved",
                 assignments={},
                 solve_time_ms=elapsed_ms,
                 diagnostics=[_non_solution_diagnostic(s1_code, s1_status, stage1_limit)],
+                warnings=warnings,
                 optimisation_mode="lexicographic",
                 movement_stage_status=s1_status,
                 proven_minimum_movement=False,
@@ -1786,17 +2229,30 @@ def solve_cpsat(
                 num_constraints=n_cons,
             )
 
-        min_moved = int(round(solver1.ObjectiveValue()))
-        s1_bound = float(solver1.BestObjectiveBound())
         stage1_assignments = extract_assignments(solver1)
+        stage1_heaters = extract_heaters(solver1, stage1_assignments)
         proven_min_move = s1_code == cp_model.OPTIMAL
 
-        # Pin movement to Stage 1 achieved value and lazily build secondary preference terms
-        model.Add(movement_expr <= min_moved)
-        pref_vars, pref_coeffs, pref_const = build_preference_terms()
+        ach_wc = sum(solver1.Value(v) for v in wc_unalloc_vars)
+        ach_gen = sum(solver1.Value(v) for v in gen_unalloc_vars)
+        ach_moves = sum(
+            1
+            for g in active_guests
+            if g.previous_table is not None
+            and g.id in stage1_assignments
+            and stage1_assignments[g.id] != g.previous_table
+        )
 
-        # Warm-start Stage 2 with Stage 1 solution hints across x, y, split, and relationship vars
-        apply_hints_from_assignments(stage1_assignments)
+        if is_best_possible:
+            if wc_unalloc_vars:
+                model.Add(wc_unalloc_expr <= ach_wc)
+            if gen_unalloc_vars:
+                model.Add(gen_unalloc_expr <= ach_gen)
+        model.Add(movement_expr <= ach_moves)
+        s1_move_bound = float(ach_moves) if s1_code == cp_model.OPTIMAL else 0.0
+
+        pref_vars, pref_coeffs, pref_const = build_preference_terms()
+        apply_hints_from_assignments(stage1_assignments, stage1_heaters)
 
         elapsed_s1 = time.perf_counter() - start
         remaining_limit = max(0.5, time_limit_seconds - elapsed_s1)
@@ -1804,70 +2260,88 @@ def solve_cpsat(
         if pref_vars:
             model.Minimize(cp_model.LinearExpr.WeightedSum(pref_vars, pref_coeffs) + pref_const)
             solver2 = _make_solver(remaining_limit)
-
             s2_code = solver2.Solve(model)
-            s2_status = solver2.StatusName(s2_code)
 
             if s2_code in (cp_model.OPTIMAL, cp_model.FEASIBLE):
                 assignments = extract_assignments(solver2)
-                pref_val = float(solver2.ObjectiveValue())
+                heater_assignments = extract_heaters(solver2, assignments)
                 pref_bound = float(solver2.BestObjectiveBound())
-                # Overall status is OPTIMAL only if BOTH stages proved OPTIMAL
                 final_status = (
                     "OPTIMAL"
                     if (s1_code == cp_model.OPTIMAL and s2_code == cp_model.OPTIMAL)
                     else "FEASIBLE"
                 )
             else:
-                # Fall back to guaranteed valid Stage 1 solution
                 assignments = stage1_assignments
-                _, tmp_breakdown = evaluate_solution(problem, assignments)
-                pref_val = float(
-                    tmp_breakdown.family_split_penalty
-                    + tmp_breakdown.elderly_penalty
-                    + tmp_breakdown.vip_penalty
-                    + tmp_breakdown.warm_pref_penalty
-                    + tmp_breakdown.relationship_penalty
-                    + tmp_breakdown.social_group_split_penalty
-                    + tmp_breakdown.comfort_penalty
-                    + tmp_breakdown.diplomacy_penalty
-                )
+                heater_assignments = stage1_heaters
                 pref_bound = float(pref_const)
                 final_status = "FEASIBLE"
         else:
             assignments = stage1_assignments
-            pref_val = float(pref_const)
+            heater_assignments = stage1_heaters
             pref_bound = float(pref_const)
             final_status = s1_status
 
-        elapsed_ms = (time.perf_counter() - start) * 1000.0
-        violations, breakdown = evaluate_solution(problem, assignments)
-        obj_val = float(breakdown.total_penalty)
-        obj_bound = pref_bound + weights.guest_movement * s1_bound
-        if obj_bound > obj_val:
-            obj_bound = obj_val
-        n_vars, n_cons = _model_counts()
-
-        return SeatingSolution(
-            solver_name="CP-SAT",
-            status=final_status,
-            feasible=len(violations) == 0,
+        return _finalize_solution(
             assignments=assignments,
-            solve_time_ms=elapsed_ms,
-            breakdown=breakdown,
-            hard_violations=violations,
-            objective_value=obj_val,
-            objective_bound=round(obj_bound, 4),
-            optimality_gap=_compute_optimality_gap(obj_val, obj_bound),
-            optimisation_mode="lexicographic",
+            heater_assignments=heater_assignments,
+            status_name=final_status,
+            obj_bound=pref_bound + weights.guest_movement * s1_move_bound,
             movement_stage_status=s1_status,
-            proven_minimum_movement=proven_min_move,
-            num_variables=n_vars,
-            num_constraints=n_cons,
+            proven_min_move=proven_min_move,
         )
 
     # -----------------------------------------------------------------------
-    # Mode B: Weighted Single-Stage Optimisation (default & Phase 1)
+    # Mode B: Hierarchical Best-Possible Allocation & Comfort Protection
+    # -----------------------------------------------------------------------
+    s1_optimal = True
+    stage_hint_assigns = warm_start_assignments
+    stage_hint_heaters: list[int] | None = None
+
+    if is_best_possible and (wc_unalloc_vars or gen_unalloc_vars or comfort_miss_terms):
+        tier1_limit = min(max(0.6, time_limit_seconds * 0.4), 2.5)
+        model.Minimize(100_000 * wc_unalloc_expr + 10_000 * gen_unalloc_expr + comfort_misses_expr)
+        apply_hints_from_assignments(warm_start_assignments)
+
+        solver1 = _make_solver(tier1_limit)
+        s1_code = solver1.Solve(model)
+        s1_status = solver1.StatusName(s1_code)
+
+        if s1_code not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+            elapsed_ms = (time.perf_counter() - start) * 1000.0
+            n_vars, n_cons = _model_counts()
+            return SeatingSolution(
+                solver_name="CP-SAT",
+                status=s1_status,
+                feasible=False,
+                allocation_mode=eff_mode,
+                allocation_status="infeasible" if s1_code == cp_model.INFEASIBLE else "unresolved",
+                assignments={},
+                solve_time_ms=elapsed_ms,
+                diagnostics=[_non_solution_diagnostic(s1_code, s1_status, tier1_limit)],
+                warnings=warnings,
+                optimisation_mode=mode,
+                num_variables=n_vars,
+                num_constraints=n_cons,
+            )
+
+        s1_optimal = s1_code == cp_model.OPTIMAL
+        stage_hint_assigns = extract_assignments(solver1)
+        stage_hint_heaters = extract_heaters(solver1, stage_hint_assigns)
+
+        ach_wc = sum(solver1.Value(v) for v in wc_unalloc_vars)
+        ach_gen = sum(solver1.Value(v) for v in gen_unalloc_vars)
+        ach_comfort = int(round(solver1.ObjectiveValue())) - 100_000 * ach_wc - 10_000 * ach_gen
+
+        if wc_unalloc_vars:
+            model.Add(wc_unalloc_expr <= ach_wc)
+        if gen_unalloc_vars:
+            model.Add(gen_unalloc_expr <= ach_gen)
+        if comfort_miss_terms:
+            model.Add(comfort_misses_expr <= max(0, ach_comfort))
+
+    # -----------------------------------------------------------------------
+    # Mode C: Secondary Weighted Soft Preferences (Heater Cost, Cohesion, Social)
     # -----------------------------------------------------------------------
     pref_vars, pref_coeffs, pref_const = build_preference_terms()
     has_objective = (
@@ -1886,23 +2360,37 @@ def solve_cpsat(
             weighted_expr = weighted_expr + weights.guest_movement * movement_expr
         model.Minimize(weighted_expr)
 
-    apply_hints_from_assignments(warm_start_assignments)
+    apply_hints_from_assignments(stage_hint_assigns, stage_hint_heaters)
 
-    solver = _make_solver(time_limit_seconds)
+    elapsed_so_far = time.perf_counter() - start
+    remaining_budget = max(0.5, time_limit_seconds - elapsed_so_far) if is_best_possible else time_limit_seconds
+    solver = _make_solver(remaining_budget)
 
     status_code = solver.Solve(model)
-    elapsed_ms = (time.perf_counter() - start) * 1000.0
     status_name = solver.StatusName(status_code)
-    n_vars, n_cons = _model_counts()
 
     if status_code not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+        if is_best_possible and stage_hint_assigns is not None:
+            return _finalize_solution(
+                assignments=stage_hint_assigns,
+                heater_assignments=stage_hint_heaters or _select_greedy_movable_heaters(problem, stage_hint_assigns),
+                status_name="FEASIBLE",
+                obj_bound=float(pref_const),
+                movement_stage_status="OPTIMAL" if (mode == "lexicographic" and not has_previous_seating) else None,
+                proven_min_move=(mode == "lexicographic" and not has_previous_seating),
+            )
+        elapsed_ms = (time.perf_counter() - start) * 1000.0
+        n_vars, n_cons = _model_counts()
         return SeatingSolution(
             solver_name="CP-SAT",
             status=status_name,
             feasible=False,
+            allocation_mode=eff_mode,
+            allocation_status="infeasible" if status_code == cp_model.INFEASIBLE else "unresolved",
             assignments={},
             solve_time_ms=elapsed_ms,
             diagnostics=[_non_solution_diagnostic(status_code, status_name, time_limit_seconds)],
+            warnings=warnings,
             optimisation_mode=mode,
             movement_stage_status=status_name if mode == "lexicographic" else None,
             proven_minimum_movement=False,
@@ -1911,29 +2399,24 @@ def solve_cpsat(
         )
 
     assignments = extract_assignments(solver)
-    violations, breakdown = evaluate_solution(problem, assignments)
-    obj_val = float(breakdown.total_penalty)
+    heater_assignments = extract_heaters(solver, assignments)
+    final_status = (
+        "OPTIMAL" if (s1_optimal and status_code == cp_model.OPTIMAL) else (
+            "FEASIBLE" if status_code in (cp_model.OPTIMAL, cp_model.FEASIBLE) else status_name
+        )
+    )
     obj_bound = float(solver.BestObjectiveBound()) if has_objective else 0.0
-    if status_code == cp_model.OPTIMAL:
-        obj_bound = obj_val
-
-    return SeatingSolution(
-        solver_name="CP-SAT",
-        status=status_name,
-        feasible=len(violations) == 0,
+    return _finalize_solution(
         assignments=assignments,
-        solve_time_ms=elapsed_ms,
-        breakdown=breakdown,
-        hard_violations=violations,
-        objective_value=obj_val,
-        objective_bound=round(obj_bound, 4),
-        optimality_gap=_compute_optimality_gap(obj_val, obj_bound),
-        optimisation_mode=mode,
+        heater_assignments=heater_assignments,
+        status_name=final_status,
+        obj_bound=obj_bound,
         movement_stage_status="OPTIMAL" if (mode == "lexicographic" and not has_previous_seating) else None,
-        proven_minimum_movement=(
-            (status_code == cp_model.OPTIMAL and breakdown.guests_moved == 0)
+        proven_min_move=(
+            (final_status == "OPTIMAL" and not any(
+                g.previous_table is not None and assignments.get(g.id) != g.previous_table
+                for g in active_guests
+            ))
             or (mode == "lexicographic" and not has_previous_seating)
         ),
-        num_variables=n_vars,
-        num_constraints=n_cons,
     )

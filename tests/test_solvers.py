@@ -49,7 +49,7 @@ def test_11_guests_10_seats_infeasible_with_diagnostic():
     problem = SeatingProblem(guests=guests, tables=tables)
 
     for solver in (solve_greedy, solve_cpsat):
-        sol = solver(problem)
+        sol = solver(problem, allocation_mode="strict")
         assert sol.feasible is False
         assert sol.status == "INFEASIBLE"
         codes = {d.code for d in sol.diagnostics}
@@ -127,7 +127,7 @@ def test_no_accessible_seats_infeasible_with_diagnostic():
     problem = SeatingProblem(guests=guests, tables=tables)
 
     for solver in (solve_greedy, solve_cpsat):
-        sol = solver(problem)
+        sol = solver(problem, allocation_mode="strict")
         assert sol.feasible is False
         assert sol.status == "INFEASIBLE"
         codes = {d.code for d in sol.diagnostics}
@@ -256,7 +256,7 @@ def test_conflict_clique_infeasible_detected_by_cpsat():
     tables = [Table(id=1, capacity=5), Table(id=2, capacity=5)]
     problem = SeatingProblem(guests=guests, tables=tables)
 
-    cpsat = solve_cpsat(problem)
+    cpsat = solve_cpsat(problem, allocation_mode="strict")
     assert cpsat.feasible is False
     assert cpsat.status == "INFEASIBLE"
     assert len(cpsat.diagnostics) >= 1
@@ -268,11 +268,11 @@ def test_conflict_clique_infeasible_detected_by_cpsat():
 
 
 def test_level2_20_guests_constraints():
-    """Level 2 (20 guests) dataset solves cleanly with CP-SAT strictly outperforming Greedy."""
+    """Level 2 (20 guests) dataset: strict preserves weighted tradeoff; best_possible prioritizes comfort."""
     problem = SeatingProblem.from_json_file(DATA_DIR / "level2_constraints_20.json")
 
-    greedy = solve_greedy(problem)
-    cpsat = solve_cpsat(problem)
+    greedy = solve_greedy(problem, allocation_mode="strict")
+    cpsat = solve_cpsat(problem, allocation_mode="strict")
 
     assert cpsat.feasible is True
     assert cpsat.status == "OPTIMAL"
@@ -282,6 +282,11 @@ def test_level2_20_guests_constraints():
 
     if greedy.feasible and greedy.breakdown is not None:
         assert cpsat.breakdown.total_penalty < greedy.breakdown.total_penalty
+
+    best_cpsat = solve_cpsat(problem, allocation_mode="best_possible")
+    assert best_cpsat.feasible is True
+    assert best_cpsat.breakdown is not None
+    assert best_cpsat.breakdown.elderly_without_heater == 0
 
 
 def test_level2_dynamic_reallocation_dataset():

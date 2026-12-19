@@ -216,7 +216,15 @@ def compare_solvers(
 
     effective_time = enforce_authenticated_solver_limits(problem, req.time_limit_seconds)
     norm_problem = problem.to_dict()
-    cache_key = result_cache.build_key("compare", norm_problem, {"time_limit_seconds": effective_time})
+    cache_key = result_cache.build_key(
+        "compare",
+        norm_problem,
+        {
+            "time_limit_seconds": effective_time,
+            "tenant_org_id": ctx.organisation_id,
+            "tenant_user_id": ctx.user.id,
+        },
+    )
     cached = result_cache.get(cache_key)
     if cached is not None:
         return {**cached, "cache": {"hit": True, "key": cache_key, "backend_mode": redis_backend.mode}}
@@ -427,6 +435,8 @@ def _assert_job_access(db: Session, ctx: AuthContext, job: JobRecord) -> None:
 class Phase2InitRequest(BaseModel):
     scenario_id: Optional[str] = None
     problem: Optional[dict[str, Any]] = None
+    initial_assignments: Optional[dict[str, int]] = None
+    initial_heater_assignments: Optional[list[int]] = None
     wedding_id: Optional[int] = Field(default=None, ge=1)
     mode: str = Field(default="lexicographic", pattern="^(weighted|lexicographic)$")
     time_limit_seconds: float = Field(default=10.0, ge=0.5, le=120.0)
@@ -651,6 +661,12 @@ def init_phase2_session(
     else:
         raise HTTPException(status_code=400, detail="Provide either scenario_id or problem payload.")
 
+    parsed_init = (
+        {int(k): int(v) for k, v in req.initial_assignments.items()}
+        if req.initial_assignments is not None
+        else None
+    )
+
     effective_time = enforce_authenticated_solver_limits(problem, req.time_limit_seconds)
     try:
         with solver_gate.acquire(is_public=False):
@@ -658,6 +674,8 @@ def init_phase2_session(
                 problem=problem,
                 mode=req.mode,
                 time_limit_seconds=effective_time,
+                initial_assignments=parsed_init,
+                initial_heater_assignments=req.initial_heater_assignments,
             )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
@@ -846,6 +864,7 @@ class GuestExplainRequest(BaseModel):
     include_relocation: bool = Field(default=True)
     mode: str = Field(default="lexicographic", pattern="^(weighted|lexicographic)$")
     time_limit_seconds: float = Field(default=3.0, ge=0.2, le=30.0)
+    heater_assignments: list[int] = Field(default_factory=list)
 
 
 class AlternativeExplainRequest(BaseModel):
@@ -930,6 +949,7 @@ def explain_guest_endpoint(
             guest_id=req.guest_id,
             solver_status=req.solver_status,
             solver_name=req.solver_name,
+            heater_assignments=req.heater_assignments,
         )
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
@@ -1126,10 +1146,13 @@ def solve_generalised_event(
         "strategy": req.strategy,
         "mode": req.mode,
         "time_limit_seconds": effective_time,
+        "tenant_org_id": ctx.organisation_id,
+        "tenant_user_id": ctx.user.id,
     }
+    idem_scope = f"events_solve:org{ctx.organisation_id}:u{ctx.user.id}"
     try:
         replayed, payload_hash = idempotency_guard.acquire(
-            "events_solve",
+            idem_scope,
             idempotency_key,
             {"problem": norm_problem, **solve_params},
         )
@@ -1144,7 +1167,7 @@ def solve_generalised_event(
     cached = result_cache.get(cache_key)
     if cached is not None:
         out = {**cached, "cache": {"hit": True, "key": cache_key, "backend_mode": redis_backend.mode}}
-        idempotency_guard.complete("events_solve", idempotency_key, payload_hash, out)
+        idempotency_guard.complete(idem_scope, idempotency_key, payload_hash, out)
         return out
 
     try:
@@ -1156,7 +1179,7 @@ def solve_generalised_event(
                 mode=req.mode,
             )
     except ValueError as exc:
-        idempotency_guard.release("events_solve", idempotency_key)
+        idempotency_guard.release(idem_scope, idempotency_key)
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     base_payload = {
@@ -1166,7 +1189,7 @@ def solve_generalised_event(
     }
     result_cache.put(cache_key, base_payload)
     out = {**base_payload, "cache": {"hit": False, "key": cache_key, "backend_mode": redis_backend.mode}}
-    idempotency_guard.complete("events_solve", idempotency_key, payload_hash, out)
+    idempotency_guard.complete(idem_scope, idempotency_key, payload_hash, out)
     return out
 
 

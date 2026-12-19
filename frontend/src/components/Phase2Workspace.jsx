@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
+  Activity,
   AlertTriangle,
   CheckCircle2,
   Database,
@@ -19,7 +20,6 @@ import {
 import {
   applyPhase2Event,
   connectSeatingWebSocket,
-  fetchPhase2Scenarios,
   initPhase2Session,
   resetPhase2Session,
 } from '../api'
@@ -49,12 +49,15 @@ function SeatingMiniGrid({
   tables,
   guests,
   assignments,
+  heaterAssignments = [],
+  unallocatedGuestIds = [],
   relocatedSet,
   newSet,
   selectedGuestId,
   onSelectGuest,
   selectedTableId,
   onSelectTable,
+  headerRight = null,
 }) {
   const guestMap = useMemo(() => {
     const m = new Map()
@@ -105,16 +108,25 @@ function SeatingMiniGrid({
     [filteredTables, safePage]
   )
 
+  const heaterSet = useMemo(() => new Set(heaterAssignments || []), [heaterAssignments])
+  const unallocatedList = useMemo(
+    () => (unallocatedGuestIds || []).map((gid) => guestMap.get(gid)).filter(Boolean),
+    [unallocatedGuestIds, guestMap]
+  )
+
   return (
     <div className="jaipur-card rounded-2xl overflow-hidden flex flex-col">
-      <div className="jaipur-card-header px-5 py-3.5 flex items-center justify-between">
+      <div className="jaipur-card-header px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h3 className="font-royal text-base font-bold text-[#7a1837]">{title}</h3>
           <p className="text-[11px] text-[#7c5647]">{subtitle}</p>
         </div>
-        <span className="rounded-full bg-white/90 border border-[#e0c0aa] px-2.5 py-0.5 font-mono text-[11px] font-semibold text-[#5a1730]">
-          {Object.keys(assignments || {}).length} seated
-        </span>
+        <div className="flex flex-wrap items-center gap-2">
+          {headerRight}
+          <span className="rounded-full bg-white/90 border border-[#e0c0aa] px-2.5 py-0.5 font-mono text-[11px] font-semibold text-[#5a1730]">
+            {Object.keys(assignments || {}).length} seated
+          </span>
+        </div>
       </div>
 
       {tables.length > MINI_PAGE_SIZE && (
@@ -155,10 +167,10 @@ function SeatingMiniGrid({
       )}
 
       <div
-        className={`p-3.5 grid gap-2.5 max-h-[430px] overflow-y-auto ${
+        className={`p-4 grid gap-3 max-h-[520px] overflow-y-auto ${
           isDense
-            ? 'grid-cols-2 sm:grid-cols-3 md:grid-cols-4'
-            : 'grid-cols-1 sm:grid-cols-2 md:grid-cols-3'
+            ? 'grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5'
+            : 'grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4'
         }`}
       >
         {visibleTables.map((t) => {
@@ -232,15 +244,47 @@ function SeatingMiniGrid({
                 )}
               </div>
 
-              <div className="mt-2 text-[10px] text-slate-400">
-                {[t.near_heater ? 'Heater' : null, t.accessible ? 'Accessible' : null]
-                  .filter(Boolean)
-                  .join(' · ') || 'Standard'}
+              <div className="mt-2 flex flex-wrap gap-1.5 text-[10px] text-slate-500">
+                {(t.near_heater || heaterSet.has(t.id)) && (
+                  <span className="rounded bg-amber-50 border border-amber-200 px-1.5 py-0.2 text-amber-800 font-medium">
+                    {t.near_heater ? 'Fixed Heater' : 'Movable Heater'}
+                  </span>
+                )}
+                {t.accessible && (
+                  <span className="rounded bg-indigo-50 border border-indigo-200 px-1.5 py-0.2 text-indigo-800 font-medium">
+                    Accessible
+                  </span>
+                )}
+                {!t.near_heater && !heaterSet.has(t.id) && !t.accessible && <span>Standard</span>}
               </div>
             </div>
           )
         })}
       </div>
+
+      {unallocatedList.length > 0 && (
+        <div className="border-t border-amber-200 bg-amber-50/75 px-4 py-2.5 text-[11px] text-amber-950 flex flex-wrap items-center gap-1.5">
+          <span className="font-bold text-amber-900 mr-1">
+            Pending / Unallocated ({unallocatedList.length}):
+          </span>
+          {unallocatedList.slice(0, 24).map((g) => (
+            <button
+              key={g.id}
+              type="button"
+              onClick={() => onSelectGuest && onSelectGuest(g.id)}
+              className="rounded-md border border-amber-300 bg-white px-2 py-0.5 font-mono text-[10px] text-amber-950 hover:bg-amber-100 cursor-pointer"
+            >
+              #{g.id} {g.name}
+              {g.wheelchair ? ' (W)' : g.elderly ? ' (E)' : ''}
+            </button>
+          ))}
+          {unallocatedList.length > 24 && (
+            <span className="font-mono text-[10px] text-amber-800">
+              +{unallocatedList.length - 24} more
+            </span>
+          )}
+        </div>
+      )}
 
       <div className="min-h-[36px] border-t border-slate-100 bg-slate-50/70 px-4 py-1.5 text-[11px] text-slate-600 flex items-center justify-between">
         {hovered ? (
@@ -267,12 +311,13 @@ export default function Phase2Workspace({
   onOpenDatasetModal,
   pendingDataset = null,
   onConsumePendingDataset,
+  preEventProblem = null,
+  preEventAssignments = null,
+  preEventHeaters = null,
   onSessionSync,
   externalBotUpdate = null,
   onConsumeExternalBotUpdate,
 }) {
-  const [scenarios, setScenarios] = useState([])
-  const [selectedSourceId, setSelectedSourceId] = useState('p2_small_20')
   const [mode, setMode] = useState('lexicographic')
   const [timeLimit, setTimeLimit] = useState(8.0)
 
@@ -280,8 +325,8 @@ export default function Phase2Workspace({
   const [sessionVersion, setSessionVersion] = useState(1)
   const [wsStatus, setWsStatus] = useState('disconnected')
   const [lastLiveBroadcast, setLastLiveBroadcast] = useState('')
+  const [liveLog, setLiveLog] = useState([])
   const [problem, setProblem] = useState(null)
-  const [beforeAssignments, setBeforeAssignments] = useState({})
   const [afterAssignments, setAfterAssignments] = useState({})
   const [greedy, setGreedy] = useState(null)
   const [cpsat, setCpsat] = useState(null)
@@ -316,64 +361,63 @@ export default function Phase2Workspace({
 
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState(null)
+  const lastSyncedKeyRef = useRef('')
 
-  useEffect(() => {
-    let cancelled = false
-    async function load() {
-      try {
-        const data = await fetchPhase2Scenarios()
-        if (cancelled) return
-        setScenarios(data.scenarios || [])
-        if (data.default_weights) setWeights(data.default_weights)
-      } catch (err) {
-        if (!cancelled) setError(err.message)
-      }
-    }
-    load()
-    return () => {
-      cancelled = true
-    }
+  const pushLiveLog = useCallback((text, version = null, kind = 'info') => {
+    const ts = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+    setLiveLog((prev) => [{ ts, version, text, kind }, ...prev].slice(0, 6))
   }, [])
 
-  const applyInitResponse = useCallback((data) => {
-    setSessionId(data.session_id)
-    setSessionVersion(data.version || 1)
-    setLastLiveBroadcast('')
-    setProblem(data.problem)
-    setWeights({
-      family_split: data.problem.weights.family_split,
-      elderly_no_heater: data.problem.weights.elderly_no_heater,
-      guest_movement: data.problem.weights.guest_movement,
-    })
-    setBeforeAssignments(data.assignments)
-    setAfterAssignments(data.assignments)
-    setGreedy(data.greedy)
-    setCpsat(data.cpsat)
-    setRelocatedIds([])
-    setRetainedIds(Object.keys(data.assignments).map(Number))
-    setAddedIds([])
-    setUnresolvedEvents([])
-    setLastRolledBack(false)
-    setLastStatusMessage(
-      `Initialised valid seating plan for "${data.problem.name || 'Dataset'}" (${data.cpsat.allocated_count} guests, CP-SAT: ${data.cpsat.status}).`
-    )
-    setSelectedGuestId(data.problem.guests[0]?.id ?? null)
-    setSelectedTableId(data.problem.tables[0]?.id ?? null)
-  }, [])
+  const applyInitResponse = useCallback(
+    (data) => {
+      setSessionId(data.session_id)
+      setSessionVersion(data.version || 1)
+      setLastLiveBroadcast('')
+      setProblem(data.problem)
+      setWeights({
+        family_split: data.problem.weights.family_split,
+        elderly_no_heater: data.problem.weights.elderly_no_heater,
+        guest_movement: data.problem.weights.guest_movement,
+      })
+      setAfterAssignments(data.assignments)
+      setGreedy(data.greedy)
+      setCpsat(data.cpsat)
+      setRelocatedIds([])
+      setRetainedIds(Object.keys(data.assignments).map(Number))
+      setAddedIds([])
+      setUnresolvedEvents([])
+      setLastRolledBack(false)
+      const msg = `Synced seating plan for "${data.problem.name || 'Active Event'}" (${data.cpsat.allocated_count} guests seated). Live monitoring active.`
+      setLastStatusMessage(msg)
+      setLiveLog([
+        {
+          ts: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+          version: data.version || 1,
+          text: msg,
+          kind: 'sync',
+        },
+      ])
+      setSelectedGuestId(data.problem.guests[0]?.id ?? null)
+      setSelectedTableId(data.problem.tables[0]?.id ?? null)
+    },
+    []
+  )
 
   const handleInitSession = useCallback(
-    async (sourceId = selectedSourceId, explicitProblem = null, weddingId = null) => {
+    async (
+      explicitProblem = null,
+      weddingId = null,
+      initialAssignments = null,
+      initialHeaterAssignments = null
+    ) => {
+      if (!explicitProblem) return
       setLoading(true)
       setError(null)
       try {
-        const customMatch =
-          explicitProblem ||
-          customDatasets.find((d) => d.id === sourceId)?.problem ||
-          null
-
         const data = await initPhase2Session({
-          scenarioId: customMatch ? null : sourceId,
-          problem: customMatch,
+          problem: explicitProblem,
+          initialAssignments,
+          initialHeaterAssignments,
           weddingId,
           mode,
           timeLimitSeconds: Number(timeLimit) || 8.0,
@@ -385,16 +429,31 @@ export default function Phase2Workspace({
         setLoading(false)
       }
     },
-    [selectedSourceId, customDatasets, mode, timeLimit, applyInitResponse]
+    [mode, timeLimit, applyInitResponse]
   )
 
-  // Auto-initialise when a user loads a custom dataset directly into Phase 2
+  // Auto-initialise when user explicitly loads a dataset into Live-Event Reallocation
   useEffect(() => {
-    if (!pendingDataset) return
-    setSelectedSourceId(pendingDataset.id)
-    handleInitSession(pendingDataset.id, pendingDataset.problem, pendingDataset.weddingId || null)
+    if (!pendingDataset?.problem) return
+    lastSyncedKeyRef.current = `${pendingDataset.id || ''}:${pendingDataset.problem.name || ''}:${pendingDataset.problem.guests?.length || 0}`
+    handleInitSession(
+      pendingDataset.problem,
+      pendingDataset.weddingId || null,
+      pendingDataset.assignments || null,
+      pendingDataset.heaterAssignments || null
+    )
     if (onConsumePendingDataset) onConsumePendingDataset()
   }, [pendingDataset, handleInitSession, onConsumePendingDataset])
+
+  // Seamlessly carry over the same seating plan from Pre-Event Allocation with live monitoring
+  useEffect(() => {
+    if (pendingDataset || externalBotUpdate || !preEventProblem) return
+    const assignKeys = preEventAssignments ? Object.entries(preEventAssignments) : []
+    const sig = `${preEventProblem.name || ''}|g:${preEventProblem.guests?.length || 0}|t:${preEventProblem.tables?.length || 0}|a:${assignKeys.length}:${assignKeys.slice(0, 6).map(([k, v]) => `${k}=${v}`).join(',')}`
+    if (lastSyncedKeyRef.current === sig) return
+    lastSyncedKeyRef.current = sig
+    handleInitSession(preEventProblem, null, preEventAssignments, preEventHeaters)
+  }, [pendingDataset, externalBotUpdate, preEventProblem, preEventAssignments, preEventHeaters, handleInitSession])
 
   // Report live session state up so AutoChatbot commands run on the exact active session
   useEffect(() => {
@@ -419,11 +478,12 @@ export default function Phase2Workspace({
           if (evt.cpsat) setCpsat(evt.cpsat)
           if (evt.message) {
             setLastLiveBroadcast(`Live WS v${evt.version || '?'}: ${evt.message}`)
+            pushLiveLog(evt.message, evt.version || null, 'ws')
           }
         }
       },
     })
-  }, [sessionId])
+  }, [sessionId, pushLiveLog])
 
   // Apply updates triggered from the Auto-Rickshaw Chatbot directly into the live view
   useEffect(() => {
@@ -436,7 +496,6 @@ export default function Phase2Workspace({
       setSessionId(res.session_id || externalBotUpdate.session_id)
       if (res.version) setSessionVersion(res.version)
       setProblem(res.problem)
-      setBeforeAssignments(res.before_assignments)
       setAfterAssignments(res.after_assignments)
       setBeforeRelScore(res.before_relationship_score ?? null)
       setGreedy(res.greedy)
@@ -449,9 +508,10 @@ export default function Phase2Workspace({
       setUnresolvedEvents(res.unresolved_events || [])
       setLastRolledBack(Boolean(res.rolled_back))
       setLastStatusMessage(res.message || '')
+      if (res.message) pushLiveLog(res.message, res.version || null, res.rolled_back ? 'warn' : 'event')
     }
     if (onConsumeExternalBotUpdate) onConsumeExternalBotUpdate()
-  }, [externalBotUpdate, applyInitResponse, onConsumeExternalBotUpdate])
+  }, [externalBotUpdate, applyInitResponse, onConsumeExternalBotUpdate, pushLiveLog])
 
   const sendEvent = async (eventType, payload = {}) => {
     if (!sessionId) return
@@ -470,7 +530,6 @@ export default function Phase2Workspace({
       })
       if (res.version) setSessionVersion(res.version)
       setProblem(res.problem)
-      setBeforeAssignments(res.before_assignments)
       setAfterAssignments(res.after_assignments)
       setBeforeRelScore(res.before_relationship_score ?? null)
       setGreedy(res.greedy)
@@ -483,6 +542,7 @@ export default function Phase2Workspace({
       setUnresolvedEvents(res.unresolved_events || [])
       setLastRolledBack(Boolean(res.rolled_back))
       setLastStatusMessage(res.message)
+      if (res.message) pushLiveLog(res.message, res.version || null, res.rolled_back ? 'warn' : 'event')
     } catch (err) {
       if (err.status === 409 && err.detailObj?.current_version) {
         setSessionVersion(err.detailObj.current_version)
@@ -505,7 +565,6 @@ export default function Phase2Workspace({
       })
       if (data.version) setSessionVersion(data.version)
       setProblem(data.problem)
-      setBeforeAssignments(data.assignments)
       setAfterAssignments(data.assignments)
       setGreedy(data.greedy)
       setCpsat(data.cpsat)
@@ -514,7 +573,9 @@ export default function Phase2Workspace({
       setAddedIds([])
       setUnresolvedEvents([])
       setLastRolledBack(false)
-      setLastStatusMessage('Scenario reset to initial committed seating arrangement.')
+      const msg = 'Reset live arrangement to Pre-Event committed seating plan.'
+      setLastStatusMessage(msg)
+      pushLiveLog(msg, data.version || null, 'sync')
     } catch (err) {
       setError(err.message)
     } finally {
@@ -586,7 +647,6 @@ export default function Phase2Workspace({
   )
   const selectedGuest = activeGuests.find((g) => g.id === selectedGuestId) || null
   const selectedTable = (problem?.tables || []).find((t) => t.id === selectedTableId) || null
-  const isCustomSelected = customDatasets.some((d) => d.id === selectedSourceId)
 
   const relocatedSet = useMemo(() => new Set(relocatedIds), [relocatedIds])
   const newSet = useMemo(() => new Set(addedIds), [addedIds])
@@ -632,42 +692,24 @@ export default function Phase2Workspace({
           </div>
         </div>
 
-        {/* Session Setup & Mode Bar */}
+        {/* Live Monitoring Controls Bar */}
         <div className="p-5 space-y-4">
-        <div className="flex flex-wrap items-end justify-between gap-4">
-          <div className="flex flex-wrap items-end gap-3">
-            <div>
-              <label className="block text-[11px] font-semibold text-[#6e4b3d] mb-1 flex items-center gap-1.5">
-                <Database className="h-3 w-3 text-[#9f1d45]" />
-                Wedding Dataset / Scenario
-                {isCustomSelected && (
-                  <span className="rounded bg-amber-100 px-1.5 py-0.2 text-[9px] font-bold text-amber-800">
-                    CUSTOM
-                  </span>
-                )}
-              </label>
-              <select
-                value={selectedSourceId}
-                onChange={(e) => setSelectedSourceId(e.target.value)}
-                className="rounded-xl border border-[#dfb89e] bg-white px-3 py-2 text-xs font-medium text-[#3b1521] focus:border-[#9f1d45] focus:outline-none max-w-xs sm:max-w-sm"
-              >
-                {customDatasets.length > 0 && (
-                  <optgroup label="Custom Loaded Datasets">
-                    {customDatasets.map((d) => (
-                      <option key={d.id} value={d.id}>
-                        ★ {d.title} ({d.problem.guests.length}g / {d.problem.tables.length}t)
-                      </option>
-                    ))}
-                  </optgroup>
-                )}
-                <optgroup label="Built-in Live-Event Reallocation Scenarios">
-                  {scenarios.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.title}
-                    </option>
-                  ))}
-                </optgroup>
-              </select>
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="rounded-xl border border-[#dfb89e] bg-[#fffaf4] px-3.5 py-2 flex items-center gap-2.5">
+              <span
+                className={`h-2.5 w-2.5 rounded-full ${
+                  wsStatus === 'connected' ? 'bg-emerald-500 animate-pulse' : 'bg-amber-400'
+                }`}
+              />
+              <div>
+                <div className="text-[10px] font-bold uppercase tracking-wider text-[#8a5a48]">
+                  Live Monitored Plan
+                </div>
+                <div className="text-xs font-bold text-[#3b1521] max-w-[220px] truncate">
+                  {problem?.name || preEventProblem?.name || 'No Event Loaded'}
+                </div>
+              </div>
             </div>
 
             <div>
@@ -699,22 +741,13 @@ export default function Phase2Workspace({
               />
             </div>
 
-            <button
-              type="button"
-              disabled={loading}
-              onClick={() => handleInitSession(selectedSourceId)}
-              className="rounded-xl bg-gradient-to-r from-[#9f1d45] to-[#c96228] px-4 py-2 text-xs font-semibold text-[#fffaf2] shadow-xs hover:brightness-105 disabled:opacity-50 transition cursor-pointer"
-            >
-              {loading && !sessionId ? 'Initialising...' : 'Load Initial Arrangement'}
-            </button>
-
             {onOpenDatasetModal && (
               <button
                 type="button"
                 onClick={onOpenDatasetModal}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-[#e5a3ba] bg-[#fdf0f5] px-3.5 py-2 text-xs font-semibold text-[#9f1d45] hover:bg-[#fae0ea] transition cursor-pointer"
+                className="mt-4 inline-flex items-center gap-1.5 rounded-xl border border-[#e5a3ba] bg-[#fdf0f5] px-3.5 py-2 text-xs font-semibold text-[#9f1d45] hover:bg-[#fae0ea] transition cursor-pointer"
               >
-                <Upload className="h-3.5 w-3.5" /> Upload New Dataset
+                <Upload className="h-3.5 w-3.5" /> Upload Dataset
               </button>
             )}
           </div>
@@ -734,7 +767,7 @@ export default function Phase2Workspace({
                 onClick={handleReset}
                 className="inline-flex items-center gap-1 rounded-xl border border-[#e0c0aa] bg-white px-3 py-2 text-xs font-semibold text-[#5e382b] hover:bg-[#fdf2e9] transition cursor-pointer"
               >
-                <RotateCcw className="h-3.5 w-3.5" /> Reset Session
+                <RotateCcw className="h-3.5 w-3.5" /> Reset Plan
               </button>
             </div>
           )}
@@ -744,7 +777,7 @@ export default function Phase2Workspace({
         <div className="pt-3 border-t border-[#efddd0] flex flex-wrap items-center gap-4 text-[11px] text-[#6e4b3d]">
           <span className="font-semibold text-[#4a1a28]">Seat Legend:</span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-full bg-emerald-500" /> Existing Retained
+            <span className="h-2.5 w-2.5 rounded-full bg-emerald-500" /> Retained from Pre-Event
           </span>
           <span className="inline-flex items-center gap-1.5">
             <span className="h-2.5 w-2.5 rounded-full bg-blue-500" /> New Arrival
@@ -768,30 +801,40 @@ export default function Phase2Workspace({
         </div>
       )}
 
-      {!sessionId && (
-        <div
-          className="jaipur-card rounded-2xl p-12 text-center space-y-3 overflow-hidden"
-          style={{
-            backgroundImage:
-              'linear-gradient(rgba(255, 250, 245, 0.85), rgba(255, 245, 240, 0.90)), url("/jaipur/08-pink-arches.jpg")',
-            backgroundSize: 'cover',
-            backgroundPosition: 'center',
-          }}
-        >
-          <div className="mx-auto h-20 w-16 jharokha-frame overflow-hidden border-2 border-[#d97706] shadow-md">
-            <img
-              src="/jaipur/02-alta-hands.jpg"
-              alt="Ceremonial Ready"
-              className="h-full w-full object-cover object-center"
-            />
-          </div>
-          <h3 className="font-royal text-2xl font-bold text-[#7a1837]">
-            Ready for Live Royal Dynamic Reallocation
+      {!sessionId && loading && (
+        <div className="jaipur-card rounded-2xl p-8 text-center max-w-md mx-auto space-y-2">
+          <Activity className="h-6 w-6 text-[#9f1d45] mx-auto animate-pulse" />
+          <h3 className="font-royal text-lg font-bold text-[#7a1837]">
+            Syncing Pre-Event Seating Plan
           </h3>
-          <p className="text-xs text-[#6e4b3d] max-w-lg mx-auto">
-            Choose a built-in wedding scenario (20–400 guests) or upload your own JSON/CSV dataset, then click{' '}
-            <strong className="text-[#9f1d45]">Load Initial Arrangement</strong> to test live arrivals, locks, cancellations, and table outages.
+          <p className="text-xs text-[#6e4b3d]">
+            Attaching live monitoring and WebSocket state to your event arrangement...
           </p>
+        </div>
+      )}
+
+      {!sessionId && !loading && (
+        <div className="jaipur-card rounded-2xl p-6 text-center max-w-md mx-auto space-y-3">
+          <div className="mx-auto h-11 w-11 rounded-xl border border-[#d97706] bg-[#fdf0f5] flex items-center justify-center">
+            <Database className="h-5 w-5 text-[#9f1d45]" />
+          </div>
+          <h3 className="font-royal text-xl font-bold text-[#7a1837]">
+            No Active Event Plan Yet
+          </h3>
+          <p className="text-xs text-[#6e4b3d] leading-relaxed">
+            Upload a CSV/JSON roster here or configure an event in Event Planning to view it automatically in Live Monitoring.
+          </p>
+          {onOpenDatasetModal && (
+            <div className="pt-1 flex justify-center">
+              <button
+                type="button"
+                onClick={onOpenDatasetModal}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#9f1d45] to-[#c23b5a] px-4 py-2 text-xs font-bold text-[#fff8f0] shadow-xs hover:opacity-95 transition cursor-pointer"
+              >
+                <Upload className="h-3.5 w-3.5" /> Upload CSV / JSON Dataset
+              </button>
+            </div>
+          )}
         </div>
       )}
 
@@ -1197,38 +1240,65 @@ export default function Phase2Workspace({
             </div>
           </section>
 
-          {/* Before & After Seating Arrangements */}
-          <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
-            <SeatingMiniGrid
-              title="Before Event (Previous Valid Plan)"
-              subtitle="Committed arrangement prior to the latest event"
-              tables={problem.tables}
-              guests={problem.guests}
-              assignments={beforeAssignments}
-              relocatedSet={new Set()}
-              newSet={new Set()}
-              selectedGuestId={selectedGuestId}
-              onSelectGuest={setSelectedGuestId}
-              selectedTableId={selectedTableId}
-              onSelectTable={setSelectedTableId}
-            />
-            <SeatingMiniGrid
-              title="After Event (Current Committed Plan)"
-              subtitle="Green = Retained · Blue = New · Amber = Relocated (click guest for WHY)"
-              tables={problem.tables}
-              guests={problem.guests}
-              assignments={afterAssignments}
-              relocatedSet={relocatedSet}
-              newSet={newSet}
-              selectedGuestId={selectedGuestId}
-              onSelectGuest={(gid) => {
-                setSelectedGuestId(gid)
-                setExplainedGuestId(gid)
-              }}
-              selectedTableId={selectedTableId}
-              onSelectTable={setSelectedTableId}
-            />
-          </div>
+          {/* Live Seating Plan (Synced from Pre-Event with Real-Time Monitoring) */}
+          <SeatingMiniGrid
+            title="Live Seating Plan & Real-Time Monitor"
+            subtitle="Synced directly from Event Planning · Green = Retained · Blue = New · Amber = Relocated (click any guest for WHY)"
+            tables={problem.tables}
+            guests={problem.guests}
+            assignments={afterAssignments}
+            heaterAssignments={cpsat?.heater_assignments || []}
+            unallocatedGuestIds={cpsat?.unallocated_guest_ids || []}
+            relocatedSet={relocatedSet}
+            newSet={newSet}
+            selectedGuestId={selectedGuestId}
+            onSelectGuest={(gid) => {
+              setSelectedGuestId(gid)
+              setExplainedGuestId(gid)
+            }}
+            selectedTableId={selectedTableId}
+            onSelectTable={setSelectedTableId}
+            headerRight={
+              <span
+                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[10px] font-mono font-semibold ${
+                  wsStatus === 'connected'
+                    ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                    : 'bg-amber-50 border-amber-200 text-amber-800'
+                }`}
+              >
+                <Activity className="h-3 w-3" />
+                {wsStatus === 'connected' ? 'LIVE WS' : 'WS SYNC'} · v{sessionVersion}
+              </span>
+            }
+          />
+
+          {/* Compact Live Monitoring Feed */}
+          {liveLog.length > 0 && (
+            <section className="jaipur-card rounded-2xl px-5 py-3.5">
+              <div className="flex items-center justify-between mb-2">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-[#7a1837] flex items-center gap-1.5">
+                  <Activity className="h-3.5 w-3.5 text-emerald-600" />
+                  Live Monitoring Activity Feed
+                </h3>
+                <span className="font-mono text-[10px] text-[#7c5647]">
+                  Session {sessionId} · {wsStatus}
+                </span>
+              </div>
+              <div className="divide-y divide-[#efddd0] text-xs">
+                {liveLog.map((item, idx) => (
+                  <div key={idx} className="py-1.5 flex items-center justify-between gap-3">
+                    <span className={item.kind === 'warn' ? 'text-red-700 font-medium' : 'text-[#3b1521]'}>
+                      {item.text}
+                    </span>
+                    <span className="shrink-0 font-mono text-[10px] text-[#8a5a48]">
+                      {item.version ? `v${item.version} · ` : ''}
+                      {item.ts}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
 
           {/* Phase 4A Interactive Social Relationship Graph in Dynamic Session */}
           <SocialGraphPanel

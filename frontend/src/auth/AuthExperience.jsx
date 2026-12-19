@@ -57,8 +57,14 @@ const ROLE_TABS = [
 export default function AuthExperience({ onAuthenticated, initialTab = 'organisation', sessionNotice }) {
   const startInReset = initialTab === 'reset'
   const normalizedInitial = initialTab === 'admin' ? 'organisation' : initialTab
-  const [activeTab, setActiveTab] = useState(startInReset ? 'organisation' : normalizedInitial)
-  const [showReset, setShowReset] = useState(startInReset)
+  // Inline Password Reset state (also reads ?token= on /auth/reset)
+  const initialUrlToken =
+    typeof window !== 'undefined'
+      ? new URLSearchParams(window.location.search).get('token') || ''
+      : ''
+  const startResetFromUrl = startInReset || Boolean(initialUrlToken)
+  const [activeTab, setActiveTab] = useState(startResetFromUrl ? 'organisation' : normalizedInitial)
+  const [showReset, setShowReset] = useState(startResetFromUrl)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState(null)
   const [info, setInfo] = useState(null)
@@ -91,10 +97,11 @@ export default function AuthExperience({ onAuthenticated, initialTab = 'organisa
   const [fullName, setFullName] = useState('')
 
   // Inline Password Reset state
-  const [resetMode, setResetMode] = useState('request') // 'request' | 'confirm'
+  const [resetMode, setResetMode] = useState(initialUrlToken ? 'confirm' : 'request') // 'request' | 'confirm'
   const [resetEmail, setResetEmail] = useState('')
-  const [resetToken, setResetToken] = useState('')
+  const [resetToken, setResetToken] = useState(initialUrlToken)
   const [newPassword, setNewPassword] = useState('')
+  const [confirmNewPassword, setConfirmNewPassword] = useState('')
 
   const switchTab = (tabId) => {
     setActiveTab(tabId)
@@ -238,9 +245,19 @@ export default function AuthExperience({ onAuthenticated, initialTab = 'organisa
 
   const handlePasswordResetSubmit = async (e) => {
     e.preventDefault()
-    setLoading(true)
     setError(null)
     setInfo(null)
+    if (!(resetMode === 'request' && activeTab !== 'employee')) {
+      if (newPassword !== confirmNewPassword) {
+        setError('New password and confirmation password do not match.')
+        return
+      }
+      if (newPassword.length < 8) {
+        setError('New password must be at least 8 characters with upper, lower, and numeric characters.')
+        return
+      }
+    }
+    setLoading(true)
     try {
       if (resetMode === 'request' && activeTab !== 'employee') {
         const res = await requestPasswordReset(resetEmail)
@@ -250,6 +267,10 @@ export default function AuthExperience({ onAuthenticated, initialTab = 'organisa
         setInfo(res.message)
         setResetToken('')
         setNewPassword('')
+        setConfirmNewPassword('')
+        if (typeof window !== 'undefined' && window.location.search.includes('token=')) {
+          window.history.replaceState({}, '', '/auth')
+        }
       }
     } catch (err) {
       setError(err.message)
@@ -444,9 +465,22 @@ export default function AuthExperience({ onAuthenticated, initialTab = 'organisa
                         <input
                           type="password"
                           required
+                          minLength={8}
                           value={newPassword}
                           onChange={(e) => setNewPassword(e.target.value)}
                           placeholder="Min 8 chars, upper, lower & digit"
+                          className="mt-1 w-full rounded-xl border border-[#dfbda7] bg-white px-3 py-2 text-xs"
+                        />
+                      </label>
+                      <label className="block text-xs sm:col-span-2">
+                        <span className="font-semibold text-[#5a2b20]">Confirm New Password</span>
+                        <input
+                          type="password"
+                          required
+                          minLength={8}
+                          value={confirmNewPassword}
+                          onChange={(e) => setConfirmNewPassword(e.target.value)}
+                          placeholder="Re-enter your new password"
                           className="mt-1 w-full rounded-xl border border-[#dfbda7] bg-white px-3 py-2 text-xs"
                         />
                       </label>
@@ -1023,27 +1057,38 @@ export default function AuthExperience({ onAuthenticated, initialTab = 'organisa
                       </div>
                     )}
 
-                    <button
-                      type="submit"
-                      disabled={
-                        loading ||
-                        !destination.trim() ||
-                        !memberPassword ||
-                        (memberFlowMode === 'onboard' && activeTab === 'couple' && !fullName.trim()) ||
-                        (memberFlowMode === 'onboard' && activeTab === 'guest' && !accessCode.trim())
-                      }
-                      className="rounded-xl bg-gradient-to-r from-[#9f1d45] to-[#c23b5a] px-5 py-2.5 text-xs font-bold text-[#fff8f0] shadow-xs disabled:opacity-60 cursor-pointer"
-                    >
-                      {loading
-                        ? 'Please wait...'
-                        : memberFlowMode === 'login'
-                          ? activeTab === 'couple'
-                            ? 'Sign In'
-                            : 'Relative / Guest Sign In'
-                          : activeTab === 'couple'
-                            ? 'Create Bride / Groom Account'
-                            : 'Verify Access Code & Join Wedding'}
-                    </button>
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <button
+                        type="submit"
+                        disabled={
+                          loading ||
+                          !destination.trim() ||
+                          !memberPassword ||
+                          (memberFlowMode === 'onboard' && activeTab === 'couple' && !fullName.trim()) ||
+                          (memberFlowMode === 'onboard' && activeTab === 'guest' && !accessCode.trim())
+                        }
+                        className="rounded-xl bg-gradient-to-r from-[#9f1d45] to-[#c23b5a] px-5 py-2.5 text-xs font-bold text-[#fff8f0] shadow-xs disabled:opacity-60 cursor-pointer"
+                      >
+                        {loading
+                          ? 'Please wait...'
+                          : memberFlowMode === 'login'
+                            ? activeTab === 'couple'
+                              ? 'Sign In'
+                              : 'Relative / Guest Sign In'
+                            : activeTab === 'couple'
+                              ? 'Create Bride / Groom Account'
+                              : 'Verify Access Code & Join Wedding'}
+                      </button>
+                      {memberFlowMode === 'login' && (
+                        <button
+                          type="button"
+                          onClick={() => openInlineReset('request')}
+                          className="text-xs font-semibold text-[#9f1d45] hover:underline cursor-pointer"
+                        >
+                          Forgot / Reset password?
+                        </button>
+                      )}
+                    </div>
                   </form>
                 </div>
               )}

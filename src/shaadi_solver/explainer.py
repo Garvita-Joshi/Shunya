@@ -60,6 +60,7 @@ def explain_guest_seat(
     guest_id: int,
     solver_status: str = "UNKNOWN",
     solver_name: str = "CP-SAT",
+    heater_assignments: list[int] | None = None,
 ) -> dict[str, Any]:
     """Generate a deterministic, verified explanation for a guest's current seat ("Why this seat?")."""
     guest_map = problem.guest_map()
@@ -69,6 +70,7 @@ def explain_guest_seat(
     guest = guest_map[guest_id]
     table_map = problem.table_map()
     active_by_id = problem.active_guest_map()
+    mv_heated_set = {int(tid) for tid in (heater_assignments or [])}
 
     if guest.cancelled:
         return {
@@ -93,25 +95,38 @@ def explain_guest_seat(
 
     assigned_tid = assignments.get(guest.id)
     if assigned_tid is None or assigned_tid not in table_map:
+        from .validator import build_resource_summary_and_reasons
+
+        unalloc_reasons, _ = build_resource_summary_and_reasons(
+            problem,
+            assignments,
+            heater_assignments=list(mv_heated_set),
+            status=solver_status,
+        )
+        entry = next((item for item in unalloc_reasons if item["guest_id"] == guest.id), None)
+        reason_text = entry["reason"] if entry else "No valid seat was available under mandatory constraints."
+        rec_text = (
+            entry["recommendation"]
+            if entry
+            else "Increase suitable table capacity or relax strict constraints."
+        )
         return {
             "guest_id": guest.id,
             "guest_name": guest.name,
             "status": "UNALLOCATED",
             "assigned_table_id": None,
-            "summary": f"{guest.name} is currently unallocated in this {solver_name} output ({solver_status}).",
-            "supported_reasons": [
-                "No valid seat was assigned to this guest in the inspected arrangement."
-            ],
+            "summary": f"{guest.name} was left unallocated ({solver_name}: {solver_status}) — {reason_text}",
+            "supported_reasons": [reason_text, f"Recommended fix: {rec_text}"],
             "hard_constraints_satisfied": [
                 {
                     "code": "H1_UNIQUE_ALLOCATION",
                     "satisfied": False,
-                    "detail": "Every active guest must receive a table assignment.",
+                    "detail": reason_text,
                 }
             ],
             "epistemic_note": (
-                "An incomplete heuristic output does not prove global infeasibility; "
-                "only CP-SAT returning INFEASIBLE proves no valid arrangement exists."
+                "Mandatory safety, bay capacity, and conflict rules were preserved without relaxation; "
+                "in best-possible mode, overflow guests are flagged with concrete resource recommendations."
             ),
         }
 
@@ -304,8 +319,9 @@ def explain_guest_seat(
 
     # Individual soft comfort & movement contributions
     weights = problem.weights
-    elderly_pen = weights.elderly_no_heater if (guest.elderly and not table.near_heater) else 0
-    warm_pen = weights.warm_preference if (guest.prefers_warm and not table.near_heater) else 0
+    is_heated = table.near_heater or (table.id in mv_heated_set)
+    elderly_pen = weights.elderly_no_heater if (guest.elderly and not is_heated) else 0
+    warm_pen = weights.warm_preference if (guest.prefers_warm and not is_heated) else 0
     vip_pen = weights.vip_distance * table.distance_from_stage if guest.vip else 0
     relocated = guest.previous_table is not None and guest.previous_table != assigned_tid
     retained = guest.previous_table is not None and guest.previous_table == assigned_tid
@@ -328,13 +344,15 @@ def explain_guest_seat(
 
     if guest.wheelchair and table.accessible:
         reasons.append(f"Table {table.id} satisfies mandatory wheelchair accessibility.")
-    if guest.grandparent and table.near_heater and table.draught_free:
-        reasons.append(f"Table {table.id} provides mandatory heater warmth and draught protection for grandparents.")
-    elif (guest.elderly or guest.prefers_warm) and table.near_heater:
-        reasons.append(f"Table {table.id} provides heater access for thermal comfort.")
-    elif guest.elderly and not table.near_heater:
+    if guest.grandparent and is_heated and table.draught_free:
+        heat_desc = "fixed heater" if table.near_heater else "assigned movable heater"
+        reasons.append(f"Table {table.id} provides {heat_desc} warmth and draught protection.")
+    elif (guest.elderly or guest.prefers_warm) and is_heated:
+        heat_desc = "fixed heater access" if table.near_heater else "assigned movable heater coverage"
+        reasons.append(f"Table {table.id} provides {heat_desc} for thermal comfort.")
+    elif guest.elderly and not is_heated:
         reasons.append(
-            f"Heater preference was compromised at Table {table.id} (+{elderly_pen} penalty) to satisfy tighter constraints."
+            f"Heater preference was compromised at Table {table.id} (+{elderly_pen} penalty) because heated capacity was exhausted."
         )
 
     if guest.family_id:

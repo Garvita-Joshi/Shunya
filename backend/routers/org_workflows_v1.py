@@ -220,7 +220,7 @@ def _build_or_load_wedding_problem(db: Session, wedding: Wedding) -> SeatingProb
                 )
         return problem
 
-    if len(profiles) >= 4:
+    if profiles:
         guests = []
         wc_count = 0
         gp_count = 0
@@ -250,31 +250,33 @@ def _build_or_load_wedding_problem(db: Session, wedding: Wedding) -> SeatingProb
                     vip_priority=1 if eff_vip else 0,
                 )
             )
-        num_tables = max(2, (len(guests) + 7) // 8)
-        acc_tables_needed = max(1, (wc_count + 1) // 2)
-        warm_tables_needed = max(2, (gp_count + 5) // 6)
-        tables = [
-            Table(
-                id=i + 1,
-                name=f"Table {i + 1}",
-                capacity=8,
-                accessible=(i < acc_tables_needed),
-                near_heater=(i < warm_tables_needed),
-                draught_free=(i < warm_tables_needed),
-                wheelchair_spots=max(2, wc_count) if i < acc_tables_needed else None,
-                distance_from_stage=(i // 3) + 1,
-            )
-            for i in range(num_tables)
-        ]
+        stored_tables = (
+            [Table.from_dict(t) for t in stored.get("tables", [])]
+            if isinstance(stored, dict) and stored.get("tables")
+            else None
+        )
+        if stored_tables is None:
+            num_tables = max(2, (len(guests) + 7) // 8)
+            acc_tables_needed = max(1, (wc_count + 1) // 2) if wc_count > 0 else 0
+            warm_tables_needed = max(1, (gp_count + 5) // 6) if gp_count > 0 else 0
+            tables = [
+                Table(
+                    id=i + 1,
+                    name=f"Table {i + 1}",
+                    capacity=8,
+                    accessible=(i < acc_tables_needed),
+                    near_heater=(i < warm_tables_needed),
+                    draught_free=(i < warm_tables_needed),
+                    wheelchair_spots=max(2, wc_count) if i < acc_tables_needed else None,
+                    distance_from_stage=(i // 3) + 1,
+                )
+                for i in range(num_tables)
+            ]
+        else:
+            tables = stored_tables
         return SeatingProblem(name=wedding.title, guests=guests, tables=tables)
 
-    return generate_wedding_scenario(
-        num_guests=24,
-        num_tables=4,
-        table_capacity=8,
-        seed=2026 + wedding.id,
-        name=wedding.title,
-    )
+    return SeatingProblem(name=wedding.title, guests=[], tables=[])
 
 
 # ---------------------------------------------------------------------------
@@ -876,7 +878,7 @@ def org_or_employee_solve_wedding_seating(
 
     norm_problem = problem.to_dict()
     cache_key = result_cache.build_key(
-        f"wedding_solve:{wedding_id}",
+        f"org:{wedding.organisation_id}:wedding:{wedding_id}:solve",
         norm_problem,
         {"solver": payload.solver, "time_limit_seconds": effective_time},
     )

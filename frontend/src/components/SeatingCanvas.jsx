@@ -126,9 +126,29 @@ export default function SeatingCanvas({
 
   const unallocatedGuests = useMemo(() => {
     if (!solution) return []
-    const ids = solution.unallocated_guest_ids || []
-    return ids.map((id) => guestMap.get(id)).filter(Boolean)
+    const ids =
+      solution.unallocated_guest_ids ||
+      (solution.unallocated_guests || []).map((item) => item?.guest_id).filter((id) => id != null)
+    return ids.map((id) => guestMap.get(Number(id))).filter(Boolean)
   }, [solution, guestMap])
+
+  const heaterSet = useMemo(
+    () => new Set((solution?.heater_assignments || []).map((tid) => Number(tid))),
+    [solution?.heater_assignments]
+  )
+
+  const unallocDetailsMap = useMemo(() => {
+    const m = new Map()
+    ;(solution?.unallocated_guests || []).forEach((item) => {
+      if (item?.guest_id != null) m.set(Number(item.guest_id), item)
+    })
+    return m
+  }, [solution?.unallocated_guests])
+
+  const resSummary = solution?.resource_summary || null
+  const isPartialOutcome =
+    solution?.allocation_status === 'partial' ||
+    (solution?.feasible && unallocatedGuests.length > 0)
 
   const isCpsatProvenInfeasible =
     activeView === 'cpsat' && solution?.status === 'INFEASIBLE'
@@ -362,6 +382,84 @@ export default function SeatingCanvas({
               'Greedy could not place all guests under its sequential ordering.'}{' '}
             Switch to or run CP-SAT to verify whether a valid seating plan exists.
           </div>
+        </div>
+      )}
+
+      {/* Active Resource Utilization & Recommendations Banner */}
+      {solution && !isCpsatProvenInfeasible && !isCpsatTimeoutOrUnknown && resSummary && (
+        <div
+          className={`border-b px-5 py-3 text-xs ${
+            isPartialOutcome || resSummary.comfort_preferences_unmet > 0
+              ? 'border-amber-200 bg-amber-50/70'
+              : 'border-emerald-200/70 bg-emerald-50/40'
+          }`}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-3 font-medium text-slate-800">
+              <span>
+                Seated:{' '}
+                <strong className="font-mono text-[#7a1837]">
+                  {resSummary.allocated_guests}/{resSummary.total_active_guests}
+                </strong>
+                {resSummary.unallocated_guests_count > 0 && (
+                  <span className="ml-1 rounded bg-amber-200/80 px-1.5 py-0.5 text-[10px] font-bold text-amber-950">
+                    {resSummary.unallocated_guests_count} pending
+                  </span>
+                )}
+              </span>
+              <span>
+                Wheelchair:{' '}
+                <strong className="font-mono">
+                  {resSummary.wheelchair_accommodated}/{resSummary.wheelchair_requested}
+                </strong>
+                <span className="text-[11px] text-slate-500">
+                  {' '}(Bays: {resSummary.wheelchair_bays_used}/{resSummary.wheelchair_bays_available})
+                </span>
+              </span>
+              <span>
+                Warmth Covered:{' '}
+                <strong className="font-mono">
+                  {resSummary.elderly_warm_satisfied}/{resSummary.elderly_and_warm_requested}
+                </strong>
+                {resSummary.comfort_preferences_unmet > 0 && (
+                  <span className="text-[11px] text-amber-800">
+                    {' '}({resSummary.comfort_preferences_unmet} unmet comfort pref)
+                  </span>
+                )}
+              </span>
+              <span>
+                Heaters:{' '}
+                <strong className="font-mono">{resSummary.fixed_heated_tables}</strong> fixed
+                {(resSummary.movable_heaters_available > 0 || resSummary.movable_heaters_used > 0) && (
+                  <span className="ml-1 text-[11px] text-orange-800">
+                    &middot; <strong className="font-mono">{resSummary.movable_heaters_used}/{resSummary.movable_heaters_available}</strong> movable
+                  </span>
+                )}
+              </span>
+            </div>
+            {solution.allocation_mode && (
+              <span className="rounded-full border border-slate-300 bg-white px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase text-slate-700">
+                {solution.allocation_mode === 'best_possible' ? 'Best-Possible Mode' : 'Strict Mode'}
+                {isPartialOutcome ? ' · Partial' : ''}
+              </span>
+            )}
+          </div>
+          {Array.isArray(resSummary.recommendations) && resSummary.recommendations.length > 0 && (
+            <ul className="mt-2 space-y-0.5 border-t border-amber-200/70 pt-2 text-[11px] text-amber-950 list-disc pl-4">
+              {resSummary.recommendations.map((rec, idx) => (
+                <li key={idx}>
+                  {typeof rec === 'string' ? (
+                    rec
+                  ) : (
+                    <>
+                      <strong>{rec.title}</strong>
+                      {rec.detail ? ` — ${rec.detail}` : ''}
+                    </>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
       )}
 
@@ -674,10 +772,18 @@ export default function SeatingCanvas({
                         )}
                         {table.near_heater && (
                           <span
-                            title="Near Heater"
-                            className="inline-flex items-center rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800"
+                            title="Fixed Near-Heater Table"
+                            className="inline-flex items-center rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-900"
                           >
-                            <Flame className="h-2.5 w-2.5 mr-0.5" /> Heater
+                            <Flame className="h-2.5 w-2.5 mr-0.5" /> Fixed Heater
+                          </span>
+                        )}
+                        {!table.near_heater && heaterSet.has(table.id) && (
+                          <span
+                            title="Portable / Movable Heater Assigned by Solver"
+                            className="inline-flex items-center rounded bg-orange-100 border border-orange-300 px-1.5 py-0.5 text-[10px] font-semibold text-orange-900"
+                          >
+                            <Flame className="h-2.5 w-2.5 mr-0.5" /> Portable Heater
                           </span>
                         )}
                         {table.accessible && (
@@ -824,29 +930,42 @@ export default function SeatingCanvas({
 
       {/* Unallocated Guests Panel */}
       {solution && unallocatedGuests.length > 0 && (
-        <div className="border-t border-slate-200 bg-red-50/40 px-5 py-3.5">
-          <div className="text-xs font-bold text-red-900 mb-2">
-            Unallocated Guests ({unallocatedGuests.length})
+        <div className="border-t border-slate-200 bg-amber-50/40 px-5 py-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+            <span className="text-xs font-bold text-amber-950">
+              Pending / Unallocated Guests ({unallocatedGuests.length}) — click any guest for WHY explanation
+            </span>
           </div>
-          <div className="flex flex-wrap gap-1.5">
-            {unallocatedGuests.map((g) => (
-              <span
-                key={g.id}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-white px-2.5 py-1 text-xs text-slate-800"
-              >
-                <span className="font-mono text-slate-500">#{g.id}</span>
-                <span className="font-medium">{g.name}</span>
-                {g.family_id && (
-                  <span className="font-mono text-[10px] text-slate-500">({g.family_id})</span>
-                )}
-                {g.wheelchair && (
-                  <span className="rounded bg-slate-900 px-1 text-[10px] text-white">W</span>
-                )}
-                {g.elderly && (
-                  <span className="rounded bg-amber-100 px-1 text-[10px] text-amber-800">E</span>
-                )}
-              </span>
-            ))}
+          <div className="space-y-1.5">
+            {unallocatedGuests.map((g) => {
+              const info = unallocDetailsMap.get(g.id)
+              return (
+                <button
+                  key={g.id}
+                  type="button"
+                  onClick={() => onInspectGuest && onInspectGuest(g.id)}
+                  className="w-full text-left flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-white px-3 py-1.5 text-xs text-slate-800 hover:border-[#9f1d45] transition cursor-pointer"
+                >
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="font-mono text-slate-500">#{g.id}</span>
+                    <span className="font-semibold text-slate-900">{g.name}</span>
+                    {g.family_id && (
+                      <span className="font-mono text-[10px] text-slate-500">({g.family_id})</span>
+                    )}
+                    {g.wheelchair && (
+                      <span className="rounded bg-slate-900 px-1 text-[10px] text-white">W</span>
+                    )}
+                    {g.elderly && (
+                      <span className="rounded bg-amber-100 px-1 text-[10px] text-amber-800">E</span>
+                    )}
+                  </div>
+                  <span className="text-[11px] text-amber-900">
+                    {info?.reason || 'No compatible seat under mandatory constraints'}
+                    {info?.recommendation ? ` · Fix: ${info.recommendation}` : ''}
+                  </span>
+                </button>
+              )
+            })}
           </div>
         </div>
       )}

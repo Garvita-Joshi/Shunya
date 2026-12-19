@@ -1,0 +1,23 @@
+# AWS Lambda Python 3.12 container image for Shunya FastAPI + OR-Tools CP-SAT + Mangum
+FROM public.ecr.aws/lambda/python:3.12
+
+# Copy dependency list first for layer caching
+COPY requirements.txt ${LAMBDA_TASK_ROOT}/requirements.txt
+
+# Install Python & native dependencies (including ortools + mangum)
+RUN pip install --no-cache-dir --upgrade pip && \
+    pip install --no-cache-dir -r ${LAMBDA_TASK_ROOT}/requirements.txt
+
+# Copy backend application, core solver package, and Alembic migrations
+COPY alembic.ini ${LAMBDA_TASK_ROOT}/alembic.ini
+COPY alembic/ ${LAMBDA_TASK_ROOT}/alembic/
+COPY src/ ${LAMBDA_TASK_ROOT}/src/
+COPY backend/ ${LAMBDA_TASK_ROOT}/backend/
+
+# Default runtime configuration for Lambda (ephemeral /tmp storage + production-safe defaults)
+ENV APP_ENV=production \
+    SHUNYA_DATA_DIR=/tmp/shunya_data \
+    PYTHONPATH=${LAMBDA_TASK_ROOT}:${LAMBDA_TASK_ROOT}/src
+
+# Invoke Mangum ASGI adapter
+CMD ["backend.lambda_handler.handler"]

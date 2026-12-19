@@ -92,6 +92,8 @@ export async function fetchPhase2Scenarios() {
 export async function initPhase2Session({
   scenarioId = null,
   problem = null,
+  initialAssignments = null,
+  initialHeaterAssignments = null,
   weddingId = null,
   mode = 'lexicographic',
   timeLimitSeconds = 8.0,
@@ -107,6 +109,12 @@ export async function initPhase2Session({
     payload.problem = problem
   } else if (scenarioId) {
     payload.scenario_id = scenarioId
+  }
+  if (initialAssignments && Object.keys(initialAssignments).length > 0) {
+    payload.initial_assignments = initialAssignments
+  }
+  if (initialHeaterAssignments && initialHeaterAssignments.length > 0) {
+    payload.initial_heater_assignments = initialHeaterAssignments
   }
 
   const res = await authFetch(`${PHASE2_BASE}/session/init`, {
@@ -276,6 +284,7 @@ export async function fetchGuestExplanation({
   includeRelocation = true,
   mode = 'lexicographic',
   timeLimitSeconds = 3.0,
+  heaterAssignments = [],
 }) {
   const res = await authFetch('/api/explain/guest', {
     method: 'POST',
@@ -289,6 +298,7 @@ export async function fetchGuestExplanation({
       include_relocation: includeRelocation,
       mode,
       time_limit_seconds: timeLimitSeconds,
+      heater_assignments: heaterAssignments || [],
     }),
   })
   if (!res.ok) {

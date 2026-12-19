@@ -85,12 +85,17 @@ export default function ConstraintConfigurator({
   onChangeConstraints,
   onChangeWeights,
   onChangeMode,
+  onChangeEventConfig,
 }) {
   const [expanded, setExpanded] = useState(false)
 
   const constraints = problem?.constraints || {}
   const weights = problem?.weights || {}
-  const mode = problem?.event_config?.optimisation_mode || 'weighted'
+  const evCfg = problem?.event_config || {}
+  const mode = evCfg.optimisation_mode || 'weighted'
+  const allocationMode = evCfg.allocation_mode || 'best_possible'
+  const movableHeaters = evCfg.available_movable_heaters ?? 0
+  const tablesPerHeater = evCfg.heater_tables_per_unit ?? 1
 
   const toggleRule = (ruleId) => {
     if (!onChangeConstraints) return
@@ -158,8 +163,9 @@ export default function ConstraintConfigurator({
 
               <div className="mt-2.5 flex flex-wrap gap-2 border-t border-[#f1dce3] pt-2.5">
                 {CONFIGURABLE_HARD_ITEMS.map((item) => {
+                  const defaultBool = item.id === 'grandparent_comfort' ? false : true
                   const enabled =
-                    constraints[item.id] !== undefined ? Boolean(constraints[item.id]) : true
+                    constraints[item.id] !== undefined ? Boolean(constraints[item.id]) : defaultBool
                   return (
                     <label
                       key={item.id}
@@ -181,6 +187,56 @@ export default function ConstraintConfigurator({
                   )
                 })}
               </div>
+
+              {onChangeEventConfig && (
+                <div className="mt-2.5 grid grid-cols-1 gap-2.5 border-t border-[#f1dce3] pt-2.5 sm:grid-cols-3">
+                  <label className="block text-[11px]">
+                    <span className="font-semibold text-[#5c1630]">Allocation Mode</span>
+                    <select
+                      value={allocationMode}
+                      onChange={(e) =>
+                        onChangeEventConfig({ ...evCfg, allocation_mode: e.target.value })
+                      }
+                      className="mt-1 w-full rounded-lg border border-[#dfbfa8] bg-white px-2.5 py-1.5 text-xs font-medium text-[#3b1c26]"
+                    >
+                      <option value="best_possible">Best-Possible (Safe Partial on Shortages)</option>
+                      <option value="strict">Strict Complete (All-or-Infeasible)</option>
+                    </select>
+                  </label>
+                  <label className="block text-[11px]">
+                    <span className="font-semibold text-[#5c1630]">Movable Heaters Inventory</span>
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      value={movableHeaters}
+                      onChange={(e) =>
+                        onChangeEventConfig({
+                          ...evCfg,
+                          available_movable_heaters: Math.max(0, Number(e.target.value) || 0),
+                        })
+                      }
+                      className="mt-1 w-full rounded-lg border border-[#dfbfa8] bg-white px-2.5 py-1.5 font-mono text-xs text-[#3b1c26]"
+                    />
+                  </label>
+                  <label className="block text-[11px]">
+                    <span className="font-semibold text-[#5c1630]">Tables per Movable Heater</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={10}
+                      value={tablesPerHeater}
+                      onChange={(e) =>
+                        onChangeEventConfig({
+                          ...evCfg,
+                          heater_tables_per_unit: Math.max(1, Number(e.target.value) || 1),
+                        })
+                      }
+                      className="mt-1 w-full rounded-lg border border-[#dfbfa8] bg-white px-2.5 py-1.5 font-mono text-xs text-[#3b1c26]"
+                    />
+                  </label>
+                </div>
+              )}
             </div>
           </div>
         </div>

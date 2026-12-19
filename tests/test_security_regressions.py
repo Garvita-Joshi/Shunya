@@ -11,7 +11,7 @@ import pytest
 from alembic import command
 from alembic.config import Config as AlembicConfig
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import inspect, select
 from starlette.websockets import WebSocketDisconnect
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -21,11 +21,13 @@ if str(REPO_ROOT) not in sys.path:
 from backend.app import app  # noqa: E402
 from backend.auth import _get_jwt_secret, hash_password as legacy_hash_password  # noqa: E402
 from backend.core.bootstrap import _ensure_guest_profile_columns  # noqa: E402
-from backend.core.config import ROOT_DIR, get_settings  # noqa: E402
+from backend.core.config import ROOT_DIR, get_allowed_origins, get_settings  # noqa: E402
 from backend.core.database import build_engine, build_session_factory, get_db  # noqa: E402
+from backend.core.rate_limit import rate_limiter  # noqa: E402
 from backend.core.security import hash_password  # noqa: E402
+from backend.core.solver_limits import solver_gate  # noqa: E402
 from backend.db import init_and_seed_db, set_db_path  # noqa: E402
-from backend.models import Organisation, User, seed_roles_and_permissions  # noqa: E402
+from backend.models import GuestProfile, Organisation, User, Wedding, seed_roles_and_permissions  # noqa: E402
 from backend.services.dev_seed import disable_dev_test_accounts_outside_dev, seed_dev_test_accounts  # noqa: E402
 from backend.services.redis_runtime import result_cache  # noqa: E402
 
@@ -257,42 +259,54 @@ def test_cross_tenant_session_job_and_websocket_isolation(sec_env) -> None:
         == 403
     )
 
-    # WebSocket security checks:
-    # 1. Missing token rejected
+    # WebSocket security checks (first-frame auth / Bearer header only — no query JWTs):
+    # 1. Query-string JWT rejected immediately
     with pytest.raises(WebSocketDisconnect):
-        with client.websocket_connect(f"/ws/seating/wedding:{w_a}"):
+        with client.websocket_connect(f"/ws/seating/wedding:{w_a}?token={org_a_tok}"):
             pass
 
-    # 2. Disallowed Origin rejected even with valid token
+    # 2. Missing / non-auth first frame rejected
+    with pytest.raises(WebSocketDisconnect):
+        with client.websocket_connect(f"/ws/seating/wedding:{w_a}") as ws:
+            ws.send_json({"type": "not_auth"})
+            ws.receive_json()
+
+    # 3. Disallowed Origin rejected even with valid Bearer header
     with pytest.raises(WebSocketDisconnect):
         with client.websocket_connect(
-            f"/ws/seating/wedding:{w_a}?token={org_a_tok}",
-            headers={"origin": "https://evil.attacker"},
+            f"/ws/seating/wedding:{w_a}",
+            headers={"origin": "https://evil.attacker", "authorization": f"Bearer {org_a_tok}"},
         ):
             pass
 
-    # 3. Cross-tenant wedding & session subscriptions by Org B rejected
+    # 4. Cross-tenant wedding & session subscriptions by Org B rejected via first-frame auth
     with pytest.raises(WebSocketDisconnect):
-        with client.websocket_connect(f"/ws/seating/wedding:{w_a}?token={org_b_tok}"):
-            pass
+        with client.websocket_connect(f"/ws/seating/wedding:{w_a}") as ws:
+            ws.send_json({"type": "auth", "token": org_b_tok})
+            ws.receive_json()
     with pytest.raises(WebSocketDisconnect):
-        with client.websocket_connect(f"/ws/seating/session:{sess_a}?token={org_b_tok}"):
-            pass
+        with client.websocket_connect(f"/ws/seating/session:{sess_a}") as ws:
+            ws.send_json({"type": "auth", "token": org_b_tok})
+            ws.receive_json()
 
-    # 4. Non-admin subscribing to global rejected
+    # 5. Non-admin subscribing to global rejected
     with pytest.raises(WebSocketDisconnect):
-        with client.websocket_connect(f"/ws/seating/global?token={org_a_tok}"):
-            pass
+        with client.websocket_connect("/ws/seating/global") as ws:
+            ws.send_json({"type": "auth", "token": org_a_tok})
+            ws.receive_json()
 
-    # 5. Guest of Wedding A can subscribe to wedding:<w_a> cleanly (with allowed Origin), but NOT session:<sess_a>
+    # 6. Guest of Wedding A can subscribe to wedding:<w_a> cleanly via first-frame auth (allowed Origin),
+    #    but NOT session:<sess_a>
     with pytest.raises(WebSocketDisconnect):
-        with client.websocket_connect(f"/ws/seating/session:{sess_a}?token={guest_a_tok}"):
-            pass
+        with client.websocket_connect(f"/ws/seating/session:{sess_a}") as ws:
+            ws.send_json({"type": "auth", "token": guest_a_tok})
+            ws.receive_json()
 
     with client.websocket_connect(
-        f"/ws/seating/wedding:{w_a}?token={guest_a_tok}",
+        f"/ws/seating/wedding:{w_a}",
         headers={"origin": "http://127.0.0.1:5173"},
     ) as ws:
+        ws.send_json({"type": "auth", "token": guest_a_tok})
         hello = ws.receive_json()
         assert hello["type"] == "connected"
 
@@ -397,3 +411,151 @@ def test_production_secrets_demo_account_migration_and_legacy_routes_disabled(
         assert dev_org is not None and dev_org.is_active is False and dev_org.password_hash is None
         assert real_org is not None and real_org.is_active is True
     eng.dispose()
+
+
+def test_rate_limiting_solver_concurrency_and_phase1_resource_limits(
+    sec_env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, _ = sec_env
+    rate_limiter.reset()
+    try:
+        # 1. Public Phase 1 resource limits reject oversized guest payloads cleanly (422)
+        oversized = {
+            "guests": [{"id": i + 1, "name": f"G{i+1}"} for i in range(65)],
+            "tables": [{"id": 1, "capacity": 80}],
+        }
+        assert client.post("/api/phase1/compare", json={"problem": oversized}).status_code == 422
+
+        # 2. Public Phase 1 rate limiting triggers 429 + Retry-After
+        rate_limiter.reset()
+        monkeypatch.setenv("SHUNYA_RATE_LIMIT_PUBLIC_SOLVE_MAX", "2")
+        sample = client.get("/api/phase1/scenarios").json()["scenarios"][0]["problem"]
+        assert client.post("/api/phase1/solve/greedy", json={"problem": sample}).status_code == 200
+        assert client.post("/api/phase1/solve/greedy", json={"problem": sample}).status_code == 200
+        throttled = client.post("/api/phase1/solve/greedy", json={"problem": sample})
+        assert throttled.status_code == 429
+        assert "Retry-After" in throttled.headers
+
+        # 3. Auth login & register rate limits trigger 429
+        monkeypatch.setenv("SHUNYA_RATE_LIMIT_AUTH_LOGIN_MAX", "2")
+        monkeypatch.setenv("SHUNYA_RATE_LIMIT_AUTH_REGISTER_MAX", "1")
+        assert (
+            client.post(
+                "/api/v1/auth/organisation/register",
+                json={"name": "RL Org", "org_code": "RL1", "owner_name": "RL Owner", "email": "rl@test.in", "password": "Password123"},
+            ).status_code
+            == 201
+        )
+        reg_429 = client.post(
+            "/api/v1/auth/organisation/register",
+            json={"name": "RL Org 2", "org_code": "RL2", "owner_name": "RL Owner", "email": "rl2@test.in", "password": "Password123"},
+        )
+        assert reg_429.status_code == 429
+
+        assert client.post("/api/v1/auth/organisation/login", json={"email": "rl@test.in", "password": "Password123"}).status_code == 200
+        login_res2 = client.post("/api/v1/auth/organisation/login", json={"email": "rl@test.in", "password": "Password123"})
+        assert login_res2.status_code == 200
+        tok = login_res2.json()["access_token"]
+        assert client.post("/api/v1/auth/organisation/login", json={"email": "rl@test.in", "password": "Password123"}).status_code == 429
+
+        # 4. Authenticated solver concurrency gate limits parallel solves on 2-vCPU EC2
+        with solver_gate.acquire(is_public=False):
+            with solver_gate.acquire(is_public=False):
+                busy = client.post("/api/events/solve", headers=_h(tok), json={"problem": sample, "strategy": "greedy"})
+                assert busy.status_code == 429
+    finally:
+        rate_limiter.reset()
+        solver_gate.reload_from_env()
+
+
+def test_cors_allows_https_ec2_origin_and_alembic_0004_backward_compat(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # 1. Verify CORS_ALLOW_ORIGINS=https://13.204.53.154 for HTTP preflight and WebSocket origin
+    monkeypatch.setenv("CORS_ALLOW_ORIGINS", "https://13.204.53.154")
+    assert get_allowed_origins() == ["https://13.204.53.154"]
+
+    client = TestClient(app)
+    ok_preflight = client.options(
+        "/api/health",
+        headers={
+            "Origin": "https://13.204.53.154",
+            "Access-Control-Request-Method": "POST",
+        },
+    )
+    assert ok_preflight.status_code == 200
+    assert ok_preflight.headers.get("access-control-allow-origin") == "https://13.204.53.154"
+
+    bad_preflight = client.options(
+        "/api/health",
+        headers={
+            "Origin": "https://evil.attacker",
+            "Access-Control-Request-Method": "POST",
+        },
+    )
+    assert bad_preflight.headers.get("access-control-allow-origin") is None
+
+    # WebSocket origin check accepts https://13.204.53.154 and rejects untrusted origins (raises before auth/token)
+    with pytest.raises(WebSocketDisconnect):
+        with client.websocket_connect("/ws/seating/wedding:1", headers={"origin": "https://evil.attacker"}):
+            pass
+
+    # Note: with allowed origin https://13.204.53.154, socket is accepted for first-frame auth
+    with client.websocket_connect("/ws/seating/wedding:1", headers={"origin": "https://13.204.53.154"}) as ws:
+        ws.send_json({"type": "auth", "token": "invalid"})
+        with pytest.raises(WebSocketDisconnect):
+            ws.receive_json()
+
+    # 2. Backward-compatible Alembic 0004 migration on an existing DB where bootstrap already added columns
+    db_file = tmp_path / "existing_0003_with_bootstrap.db"
+    db_url = f"sqlite:///{db_file.as_posix()}"
+    cfg = AlembicConfig(str(ROOT_DIR / "alembic.ini"))
+    cfg.set_main_option("sqlalchemy.url", db_url)
+    cfg.attributes["database_url"] = db_url
+
+    command.upgrade(cfg, "0003_phase_e_operations")
+    eng = build_engine(db_url)
+    # Simulate an existing instance where bootstrap already ran ALTER TABLE and seeded/saved a guest row
+    _ensure_guest_profile_columns(eng)
+    sf = build_session_factory(eng)
+    with sf() as db:
+        roles = seed_roles_and_permissions(db)
+        org = Organisation(name="Jaipur Org", org_code="JPR", contact_email="j@jpr.in")
+        db.add(org)
+        db.flush()
+        w = Wedding(
+            organisation_id=org.id,
+            title="Heritage Wedding",
+            couple_names="A & B",
+            start_date="2026-12-20",
+            end_date="2026-12-22",
+        )
+        db.add(w)
+        db.flush()
+        db.add(
+            GuestProfile(
+                wedding_id=w.id,
+                solver_guest_id=101,
+                full_name="Dadi Ji",
+                wheelchair=True,
+                elderly=True,
+                grandparent=True,
+                prefers_warm=True,
+                vip=False,
+            )
+        )
+        db.commit()
+    eng.dispose()
+
+    # Upgrading to head (0004) must succeed idempotently and preserve the existing guest row & flags
+    command.upgrade(cfg, "head")
+    eng2 = build_engine(db_url)
+    cols = {c["name"] for c in inspect(eng2).get_columns("guest_profiles")}
+    assert {"wheelchair", "elderly", "grandparent", "prefers_warm", "vip"}.issubset(cols)
+    with build_session_factory(eng2)() as db:
+        saved = db.scalar(select(GuestProfile).where(GuestProfile.solver_guest_id == 101))
+        assert saved is not None
+        assert saved.full_name == "Dadi Ji"
+        assert saved.wheelchair is True
+        assert saved.elderly is True
+    eng2.dispose()

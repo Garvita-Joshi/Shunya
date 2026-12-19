@@ -9,6 +9,11 @@ from sqlalchemy.orm import Session
 
 from backend.core.config import get_settings
 from backend.core.database import get_db
+from backend.core.rate_limit import (
+    enforce_auth_login_rate_limit,
+    enforce_auth_register_rate_limit,
+    enforce_password_reset_rate_limit,
+)
 from backend.core.security import clear_refresh_cookie, set_refresh_cookie
 from backend.schemas.auth import (
     CoupleRegisterRequest,
@@ -69,6 +74,7 @@ def organisation_register(
     response: Response,
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
+    enforce_auth_register_rate_limit(request, route_key="org_register")
     cfg = get_settings()
     org, user = register_organisation(
         db,
@@ -113,6 +119,7 @@ def organisation_login(
     response: Response,
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
+    enforce_auth_login_rate_limit(request, route_key="org_login", identifier=payload.email)
     cfg = get_settings()
     user, org = authenticate_organisation(
         db,
@@ -145,6 +152,7 @@ def employee_login(
     response: Response,
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
+    enforce_auth_login_rate_limit(request, route_key="emp_login", identifier=payload.employee_code)
     cfg = get_settings()
     user, profile, _ = authenticate_employee(
         db,
@@ -177,6 +185,7 @@ def couple_register(
     response: Response,
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
+    enforce_auth_register_rate_limit(request, route_key="couple_register")
     cfg = get_settings()
     if payload.access_code and payload.access_code.strip():
         user, membership, _ = complete_couple_onboarding(
@@ -225,6 +234,7 @@ def couple_login(
     response: Response,
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
+    enforce_auth_login_rate_limit(request, route_key="couple_login", identifier=payload.identifier)
     cfg = get_settings()
     user = authenticate_member_login(
         db,
@@ -257,6 +267,7 @@ def guest_login(
     response: Response,
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
+    enforce_auth_login_rate_limit(request, route_key="guest_login", identifier=payload.identifier)
     cfg = get_settings()
     user = authenticate_member_login(
         db,
@@ -288,6 +299,7 @@ def refresh_session(
     response: Response,
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
+    enforce_auth_login_rate_limit(request, route_key="refresh")
     cfg = get_settings()
     raw_refresh = request.cookies.get(cfg.refresh_cookie_name)
     if not raw_refresh:
@@ -357,8 +369,10 @@ def get_me(
 @router.post("/invitations/validate")
 def invitations_validate(
     payload: InvitationValidateRequest,
+    request: Request,
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
+    enforce_auth_login_rate_limit(request, route_key="invite_validate", identifier=payload.access_code)
     return validate_invitation_code(db, access_code=payload.access_code)
 
 
@@ -369,6 +383,7 @@ def couple_onboard(
     response: Response,
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
+    enforce_auth_register_rate_limit(request, route_key="couple_onboard")
     cfg = get_settings()
     user, membership, _ = complete_couple_onboarding(
         db,
@@ -405,6 +420,7 @@ def guest_onboard(
     response: Response,
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
+    enforce_auth_register_rate_limit(request, route_key="guest_onboard")
     cfg = get_settings()
     user, membership, _ = complete_guest_onboarding(
         db,
@@ -440,6 +456,7 @@ def password_reset_request(
     request: Request,
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
+    enforce_password_reset_rate_limit(request, route_key="request")
     request_public_password_reset(
         db,
         email=payload.email,
@@ -459,6 +476,7 @@ def password_reset_confirm(
     response: Response,
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
+    enforce_password_reset_rate_limit(request, route_key="confirm")
     confirm_password_reset(
         db,
         token=payload.token,
@@ -477,6 +495,7 @@ def password_change(
     authorization: str | None = Header(default=None),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
+    enforce_auth_login_rate_limit(request, route_key="password_change")
     cfg = get_settings()
     token = _extract_bearer_token(authorization)
     if not token:

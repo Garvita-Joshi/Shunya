@@ -19,6 +19,8 @@ from shaadi_solver import Guest, SOLVER_STRATEGIES, SeatingProblem, Table  # noq
 from shaadi_solver.generator import generate_wedding_scenario  # noqa: E402
 
 from backend.core.database import get_db
+from backend.core.rate_limit import enforce_authenticated_solver_rate_limit
+from backend.core.solver_limits import enforce_authenticated_solver_limits, solver_gate
 from backend.core.rbac import (
     AuthContext,
     assert_org_ownership,
@@ -837,6 +839,7 @@ def org_or_employee_solve_wedding_seating(
 ) -> dict[str, Any]:
     """Invoke CP-SAT/Greedy solver with Redis-style result caching, optimistic concurrency, idempotency, and WebSocket push."""
     wedding = assert_wedding_planner_access(db, ctx, wedding_id, allow_employee=True)
+    enforce_authenticated_solver_rate_limit(request, user_id=ctx.user.id)
     idem_scope = f"wedding_solve:{wedding_id}"
     try:
         replayed, payload_hash = idempotency_guard.acquire(
@@ -865,6 +868,7 @@ def org_or_employee_solve_wedding_seating(
         )
 
     problem = _build_or_load_wedding_problem(db, wedding)
+    effective_time = enforce_authenticated_solver_limits(problem, payload.time_limit_seconds)
     strategy = SOLVER_STRATEGIES.get(payload.solver)
     if strategy is None:
         idempotency_guard.release(idem_scope, idempotency_key)
@@ -874,7 +878,7 @@ def org_or_employee_solve_wedding_seating(
     cache_key = result_cache.build_key(
         f"wedding_solve:{wedding_id}",
         norm_problem,
-        {"solver": payload.solver, "time_limit_seconds": payload.time_limit_seconds},
+        {"solver": payload.solver, "time_limit_seconds": effective_time},
     )
     cached_solve = result_cache.get(cache_key)
     cache_hit = cached_solve is not None
@@ -882,10 +886,11 @@ def org_or_employee_solve_wedding_seating(
         assignments = dict(cached_solve["assignments"])
         summary = dict(cached_solve["summary"])
     else:
-        result = strategy.solve(
-            problem,
-            time_limit_seconds=payload.time_limit_seconds,
-        )
+        with solver_gate.acquire(is_public=False):
+            result = strategy.solve(
+                problem,
+                time_limit_seconds=effective_time,
+            )
         assignments = {str(gid): tid for gid, tid in result.assignments.items()}
         summary = {
             "solver": result.solver_name,

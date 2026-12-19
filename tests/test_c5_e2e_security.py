@@ -227,9 +227,12 @@ def test_complete_multi_role_end_to_end_lifecycle_and_no_secret_leakage(e2e_env)
     assert returning.status_code == 200
     assert returning.json()["user"]["role"] == "guest"
 
-    # 6. Existing Phase 1 CP-SAT solver API remains completely functional on the same app
+    # 6. Existing Phase 1 public demo & authenticated CP-SAT solver API remain functional
     presets = client.get("/api/presets").json()["presets"]
     level1 = next(p["problem"] for p in presets if p["id"] == "level1_basic_10")
-    cmp_res = client.post("/api/compare", json={"problem": level1, "time_limit_seconds": 5.0})
+    p1_res = client.post("/api/phase1/compare", json={"problem": level1, "time_limit_seconds": 5.0})
+    assert p1_res.status_code == 200
+    assert p1_res.json()["cpsat"]["feasible"] is True
+    cmp_res = client.post("/api/compare", headers=_hdr(org_tok), json={"problem": level1, "time_limit_seconds": 5.0})
     assert cmp_res.status_code == 200
     assert cmp_res.json()["cpsat"]["feasible"] is True

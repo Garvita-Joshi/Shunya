@@ -11,6 +11,7 @@ import os
 import threading
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from collections import OrderedDict, defaultdict, deque
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
@@ -367,10 +368,13 @@ class JobRecord:
 class FaultTolerantJobManager:
     """Manages async optimisation jobs with exponential-backoff retries, version guard, and Dead Letter Queue."""
 
-    def __init__(self) -> None:
+    def __init__(self, max_workers: int | None = None) -> None:
         self._lock = threading.Lock()
         self._jobs: dict[str, JobRecord] = {}
         self._dlq: deque[dict[str, Any]] = deque(maxlen=100)
+        raw_workers = os.environ.get("SHUNYA_MAX_JOB_WORKERS", "").strip()
+        workers = max(1, int(raw_workers)) if raw_workers.isdigit() else (max_workers or 2)
+        self._executor = ThreadPoolExecutor(max_workers=workers, thread_name_prefix="shunya-job")
 
     def submit(
         self,
@@ -454,8 +458,7 @@ class FaultTolerantJobManager:
                     if attempt < job.max_retries:
                         time.sleep(backoff_base_seconds * (2 ** (attempt - 1)))
 
-        thread = threading.Thread(target=_runner, daemon=True)
-        thread.start()
+        self._executor.submit(_runner)
         return job
 
     def get(self, job_id: str) -> Optional[JobRecord]:
@@ -501,9 +504,10 @@ class SeatingWebSocketHub:
         with self._lock:
             self._loop = loop
 
-    async def connect(self, channel: str, websocket: WebSocket) -> None:
+    async def connect(self, channel: str, websocket: WebSocket, *, accept: bool = True) -> None:
         self.register_loop(asyncio.get_running_loop())
-        await websocket.accept()
+        if accept:
+            await websocket.accept()
         with self._lock:
             self._channels[channel].add(websocket)
 

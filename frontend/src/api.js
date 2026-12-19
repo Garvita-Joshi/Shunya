@@ -476,10 +476,15 @@ export function connectSeatingWebSocket(channel, { onMessage, onStatusChange } =
         if (onStatusChange) onStatusChange('disconnected')
         return
       }
-      const sep = baseUrl.includes('?') ? '&' : '?'
-      ws = new WebSocket(`${baseUrl}${sep}token=${encodeURIComponent(token)}`)
+      ws = new WebSocket(baseUrl)
       ws.onopen = () => {
-        if (onStatusChange) onStatusChange('connected')
+        // Authenticate via first WebSocket message frame (never put reusable JWTs in URL query strings)
+        try {
+          ws.send(JSON.stringify({ type: 'auth', token }))
+        } catch {
+          if (onStatusChange) onStatusChange('disconnected')
+          return
+        }
         pingTimer = window.setInterval(() => {
           if (ws && ws.readyState === WebSocket.OPEN) {
             ws.send('ping')
@@ -489,6 +494,9 @@ export function connectSeatingWebSocket(channel, { onMessage, onStatusChange } =
       ws.onmessage = (evt) => {
         try {
           const data = JSON.parse(evt.data)
+          if (data?.type === 'connected') {
+            if (onStatusChange) onStatusChange('connected')
+          }
           if (data?.type !== 'pong' && onMessage) onMessage(data)
         } catch {
           // Ignore malformed frame

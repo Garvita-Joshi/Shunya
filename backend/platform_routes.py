@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 from typing import Any, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
@@ -37,6 +37,7 @@ from .auth import (
     require_roles,
     verify_password,
 )
+from .core.rate_limit import enforce_auth_login_rate_limit, enforce_auth_register_rate_limit
 from .db import (
     create_notification,
     get_db_connection,
@@ -384,7 +385,8 @@ def get_demo_accounts() -> dict[str, Any]:
 
 
 @router.post("/auth/login")
-def login(req: LoginRequest) -> dict[str, Any]:
+def login(req: LoginRequest, request: Request) -> dict[str, Any]:
+    enforce_auth_login_rate_limit(request, route_key="legacy_login", identifier=req.email)
     email = req.email.strip().lower()
     with get_db_connection() as conn:
         row = conn.execute(
@@ -423,8 +425,9 @@ def login(req: LoginRequest) -> dict[str, Any]:
 
 
 @router.post("/auth/register")
-def register(req: RegisterRequest) -> dict[str, Any]:
+def register(req: RegisterRequest, request: Request) -> dict[str, Any]:
     """Self-registration for guests (and couples) with role restriction for security."""
+    enforce_auth_register_rate_limit(request, route_key="legacy_register")
     allowed_self_roles = ("guest", "couple")
     if req.role not in allowed_self_roles:
         raise HTTPException(

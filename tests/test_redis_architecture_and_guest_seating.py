@@ -109,7 +109,8 @@ def test_distributed_cache_optimistic_concurrency_idempotency_and_ws(arch_env) -
     sess_id = init_res.json()["session_id"]
     assert init_res.json()["version"] == 1
 
-    with client.websocket_connect(f"/ws/seating/session:{sess_id}?token={org_tok}") as ws:
+    with client.websocket_connect(f"/ws/seating/session:{sess_id}") as ws:
+        ws.send_json({"type": "auth", "token": org_tok})
         hello = ws.receive_json()
         assert hello["type"] == "connected"
 
@@ -276,7 +277,8 @@ def test_relative_pre_event_and_live_seating_participation(arch_env) -> None:
     ).json()["access_token"]
 
     # Solve seating via WebSocket + OCC
-    with client.websocket_connect(f"/ws/seating/wedding:{w_id}?token={rel_tok}") as ws:
+    with client.websocket_connect(f"/ws/seating/wedding:{w_id}") as ws:
+        ws.send_json({"type": "auth", "token": rel_tok})
         assert ws.receive_json()["type"] == "connected"
         solve_res = client.post(
             f"/api/v1/org/weddings/{w_id}/seating/solve",

@@ -27,6 +27,14 @@ from shaadi_solver import (
 client = TestClient(app)
 
 
+def _auth_headers() -> dict[str, str]:
+    tok = client.post(
+        "/api/v1/auth/organisation/login",
+        json={"email": "org@shunya.test", "password": "12345"},
+    ).json()["access_token"]
+    return {"Authorization": f"Bearer {tok}"}
+
+
 def _base_two_table_problem() -> SeatingProblem:
     """8 guests seated across 2 tables of capacity 5 (2 free buffer seats)."""
     return SeatingProblem(
@@ -473,6 +481,7 @@ def test_p2_independent_validator_flags_cancelled_and_unavailable_and_locked():
 
 # 14. FastAPI Phase 2 endpoints end-to-end lifecycle test
 def test_p2_api_lifecycle_init_events_add_table_reset():
+    headers = _auth_headers()
     sc_res = client.get("/api/phase2/scenarios")
     assert sc_res.status_code == 200
     ids = [s["id"] for s in sc_res.json()["scenarios"]]
@@ -481,6 +490,7 @@ def test_p2_api_lifecycle_init_events_add_table_reset():
 
     init = client.post(
         "/api/phase2/session/init",
+        headers=headers,
         json={"scenario_id": "p2_small_20", "mode": "lexicographic"},
     )
     assert init.status_code == 200
@@ -491,6 +501,7 @@ def test_p2_api_lifecycle_init_events_add_table_reset():
     # Add 1 unexpected guest
     e1 = client.post(
         f"/api/phase2/session/{sid}/event",
+        headers=headers,
         json={
             "event_id": "api-evt-1",
             "event_type": "add_guests",
@@ -505,6 +516,7 @@ def test_p2_api_lifecycle_init_events_add_table_reset():
     # Add a new table
     e2 = client.post(
         f"/api/phase2/session/{sid}/event",
+        headers=headers,
         json={
             "event_id": "api-evt-table",
             "event_type": "add_table",
@@ -518,6 +530,7 @@ def test_p2_api_lifecycle_init_events_add_table_reset():
     # Reset back to initial 20 guests, 3 tables
     rst = client.post(
         f"/api/phase2/session/{sid}/reset",
+        headers=headers,
         json={"mode": "lexicographic"},
     )
     assert rst.status_code == 200

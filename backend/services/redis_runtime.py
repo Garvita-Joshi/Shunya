@@ -344,6 +344,10 @@ class JobRecord:
     max_retries: int = 3
     expected_version: Optional[int] = None
     committed_version: Optional[int] = None
+    owner_user_id: Optional[int] = None
+    organisation_id: Optional[int] = None
+    wedding_id: Optional[int] = None
+    session_id: Optional[str] = None
     error: Optional[str] = None
     retryable: bool = True
     created_at: str = field(default_factory=_utc_iso)
@@ -375,6 +379,10 @@ class FaultTolerantJobManager:
         fn: Callable[[JobRecord], dict[str, Any]],
         max_retries: int = 3,
         expected_version: Optional[int] = None,
+        owner_user_id: Optional[int] = None,
+        organisation_id: Optional[int] = None,
+        wedding_id: Optional[int] = None,
+        session_id: Optional[str] = None,
         backoff_base_seconds: float = 0.05,
         on_update: Optional[Callable[[JobRecord], None]] = None,
     ) -> JobRecord:
@@ -383,6 +391,10 @@ class FaultTolerantJobManager:
             job_type=job_type,
             max_retries=max(1, max_retries),
             expected_version=expected_version,
+            owner_user_id=owner_user_id,
+            organisation_id=organisation_id,
+            wedding_id=wedding_id,
+            session_id=session_id,
         )
         job.transition("PENDING", "Queued for execution")
         with self._lock:

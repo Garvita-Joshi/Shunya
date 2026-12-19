@@ -43,11 +43,6 @@ import GuestExplainDrawer from './components/GuestExplainDrawer'
 import InputEditor from './components/InputEditor'
 import Phase2Workspace from './components/Phase2Workspace'
 import SeatingCanvas from './components/SeatingCanvas'
-import CoupleDashboard from './platform/CoupleDashboard'
-import EmployeeDashboard from './platform/EmployeeDashboard'
-import GuestDashboard from './platform/GuestDashboard'
-import OrganisationDashboard from './platform/OrganisationDashboard'
-import SupportCenter from './platform/SupportCenter'
 import HomePage from './pages/HomePage'
 import AuthExperience from './auth/AuthExperience'
 import { ProtectedRoute, defaultRouteForRole, useAuth } from './auth/AuthContext'
@@ -61,15 +56,6 @@ import CoupleDashboardD from './dashboards/CoupleDashboardD'
 import EmployeeDashboardD from './dashboards/EmployeeDashboardD'
 import GuestDashboardD from './dashboards/GuestDashboardD'
 import OrganisationDashboardD from './dashboards/OrganisationDashboardD'
-import {
-  fetchCurrentUser,
-  fetchNotifications,
-  fetchWeddingSeating,
-  getStoredToken,
-  markAllNotificationsRead,
-  markNotificationRead,
-  setStoredToken,
-} from './platform/platformApi'
 import {
   loadSavedCustomDatasets,
   saveCustomDatasets,
@@ -214,7 +200,9 @@ export default function App() {
   }
 
   const handleSignOut = async () => {
-    setStoredToken('')
+    if (typeof window !== 'undefined') {
+      window.localStorage.removeItem('shunya_platform_token')
+    }
     await signOutV1(false)
     setNotifications([])
     setUnreadCount(0)
@@ -231,6 +219,7 @@ export default function App() {
       if (targetMode === 'live') {
         setPendingPhase2Dataset({
           id: `wedding_${weddingId}`,
+          weddingId,
           title: res.wedding?.title || loadedProb.name,
           source: 'Platform Wedding',
           createdAt: new Date().toISOString(),

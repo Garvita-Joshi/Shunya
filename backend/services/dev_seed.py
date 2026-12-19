@@ -9,7 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from backend.core.config import Settings, get_settings
-from backend.core.security import hash_password, hash_secret_value
+from backend.core.security import hash_password, hash_secret_value, verify_password
 from backend.models import (
     BudgetItem,
     EmployeeAssignment,
@@ -627,3 +627,35 @@ def seed_dev_test_accounts(db: Session, settings: Settings | None = None) -> Non
         )
 
     db.commit()
+
+
+def disable_dev_test_accounts_outside_dev(db: Session, settings: Settings | None = None) -> int:
+    """Safely deactivate any seeded SaaS test accounts still using DEV_TEST_PASSWORD outside development."""
+    cfg = settings or get_settings()
+    if cfg.app_env == "development":
+        return 0
+
+    now = utc_now()
+    test_emails = [
+        "org@shunya.test",
+        "employee@shunya.test",
+        "bride@shunya.test",
+        "groom@shunya.test",
+        "guest@shunya.test",
+        "admin@shunya.test",
+    ]
+    users = db.scalars(select(User).where(User.email.in_(test_emails))).all()
+    disabled = 0
+    for user in users:
+        if user.password_hash and verify_password(DEV_TEST_PASSWORD, user.password_hash):
+            user.is_active = False
+            user.password_hash = None
+            user.token_version += 1
+            emp = db.scalar(select(EmployeeProfile).where(EmployeeProfile.user_id == user.id))
+            if emp is not None:
+                emp.is_active = False
+                emp.deactivated_at = emp.deactivated_at or now
+            disabled += 1
+    if disabled:
+        db.commit()
+    return disabled

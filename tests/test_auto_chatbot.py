@@ -21,6 +21,14 @@ from shaadi_solver import (  # noqa: E402
 client = TestClient(app)
 
 
+def _auth_headers() -> dict[str, str]:
+    tok = client.post(
+        "/api/v1/auth/organisation/login",
+        json={"email": "org@shunya.test", "password": "12345"},
+    ).json()["access_token"]
+    return {"Authorization": f"Bearer {tok}"}
+
+
 def _diplomacy_problem() -> SeatingProblem:
     return SeatingProblem(
         name="Auto Chatbot Diplomacy Venue",
@@ -41,7 +49,8 @@ def _diplomacy_problem() -> SeatingProblem:
 
 
 def test_chatbot_status_endpoint():
-    res = client.get("/api/chatbot/status")
+    headers = _auth_headers()
+    res = client.get("/api/chatbot/status", headers=headers)
     assert res.status_code == 200
     body = res.json()
     assert "provider" in body
@@ -51,6 +60,7 @@ def test_chatbot_status_endpoint():
     # Calling /api/chatbot/command without session_id or problem auto-initialises default scenario
     auto_res = client.post(
         "/api/chatbot/command",
+        headers=headers,
         json={"message": "Table 1 heater is broken"},
     )
     assert auto_res.status_code == 200
@@ -65,6 +75,7 @@ def test_chatbot_cancel_heater_broken_and_diplomacy_pipeline():
     # 1. Start session with a diplomatic business/rishta seat-together command
     r1 = client.post(
         "/api/chatbot/command",
+        headers=_auth_headers(),
         json={
             "problem": problem.to_dict(),
             "message": "Iska rishta fix karne ke liye seat Aarav Sharma and Meera Kapoor together for a profitable business deal",
@@ -82,6 +93,7 @@ def test_chatbot_cancel_heater_broken_and_diplomacy_pipeline():
     # 2. Sudden deterioration: relation between Meera Kapoor & Rohan Singh is bad -> separate
     r2 = client.post(
         "/api/chatbot/command",
+        headers=_auth_headers(),
         json={
             "session_id": session_id,
             "message": "Relation between Meera Kapoor and Rohan Singh is not the same, cannot allocate near",
@@ -97,6 +109,7 @@ def test_chatbot_cancel_heater_broken_and_diplomacy_pipeline():
     # 3. Urgent facility fault: Table 1 heater is broken -> Dadi Amma (#105) moves cleanly to Table 2 (heated)
     r3 = client.post(
         "/api/chatbot/command",
+        headers=_auth_headers(),
         json={
             "session_id": session_id,
             "message": "Table 1 heater is broken and not working",
@@ -115,6 +128,7 @@ def test_chatbot_cancel_heater_broken_and_diplomacy_pipeline():
     # 4. Urgent absence: Kabir Verma is not coming -> excluded completely
     r4 = client.post(
         "/api/chatbot/command",
+        headers=_auth_headers(),
         json={
             "session_id": session_id,
             "message": "Kabir Verma is not coming, cancel him",
@@ -135,6 +149,7 @@ def test_chatbot_ambiguous_first_name_triggers_clarification_without_mutating():
 
     res = client.post(
         "/api/chatbot/command",
+        headers=_auth_headers(),
         json={
             "problem": problem.to_dict(),
             "message": "Aarav is not coming, cancel",

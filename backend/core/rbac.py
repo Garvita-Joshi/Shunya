@@ -79,6 +79,69 @@ def get_current_auth_context(
     )
 
 
+def resolve_token_auth_context(db: Session, token: str) -> AuthContext:
+    """Resolve an AuthContext directly from a raw Bearer token (used by WebSocket handshakes)."""
+    user = get_user_from_access_token(db, token, get_settings())
+    role_code = user.role.code
+    perms = frozenset(get_user_permissions(db, user))
+    org, org_role = get_user_organisation_context(db, user)
+    emp = db.scalar(select(EmployeeProfile).where(EmployeeProfile.user_id == user.id))
+
+    if role_code == "employee" and (emp is None or not emp.is_active):
+        raise HTTPException(status_code=403, detail="Employee profile is inactive.")
+    if role_code in {"organisation", "employee"} and org is not None and org.approval_status in {"REJECTED", "SUSPENDED"}:
+        raise HTTPException(status_code=403, detail="Organisation access is blocked.")
+
+    return AuthContext(
+        user=user,
+        role_code=role_code,
+        permissions=perms,
+        organisation=org,
+        org_role=org_role,
+        employee_profile=emp,
+    )
+
+
+def require_planner_context(
+    ctx: AuthContext = Depends(get_current_auth_context),
+) -> AuthContext:
+    """Require an authenticated user allowed to run private solver/reallocation/job workflows."""
+    if ctx.role_code not in {"admin", "organisation", "employee", "bride", "groom"}:
+        raise HTTPException(
+            status_code=403,
+            detail="Planner, organisation, staff, or couple authentication required.",
+        )
+    if ctx.role_code in {"organisation", "employee"}:
+        if ctx.organisation is None:
+            raise HTTPException(status_code=403, detail="No organisation associated with account.")
+        if ctx.organisation.approval_status in {"REJECTED", "SUSPENDED"}:
+            raise HTTPException(
+                status_code=403,
+                detail=f"Organisation '{ctx.organisation.org_code}' access is '{ctx.organisation.approval_status}'.",
+            )
+    return ctx
+
+
+def require_runtime_operator(
+    ctx: AuthContext = Depends(get_current_auth_context),
+) -> AuthContext:
+    """Require an authenticated operator (admin, organisation, or staff) for runtime/cache endpoints."""
+    if ctx.role_code not in {"admin", "organisation", "employee"}:
+        raise HTTPException(
+            status_code=403,
+            detail="Runtime telemetry and cache controls require admin, organisation, or staff access.",
+        )
+    if ctx.role_code in {"organisation", "employee"}:
+        if ctx.organisation is None:
+            raise HTTPException(status_code=403, detail="No organisation associated with account.")
+        if ctx.organisation.approval_status in {"REJECTED", "SUSPENDED"}:
+            raise HTTPException(
+                status_code=403,
+                detail=f"Organisation '{ctx.organisation.org_code}' access is '{ctx.organisation.approval_status}'.",
+            )
+    return ctx
+
+
 def require_roles(*allowed_roles: str) -> Callable[..., AuthContext]:
     """FastAPI dependency enforcing that the authenticated user has one of the allowed roles."""
 

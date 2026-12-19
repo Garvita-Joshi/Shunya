@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 from pathlib import Path
 from typing import Any, Optional
@@ -43,7 +44,21 @@ from .db import (
     utc_now_iso,
 )
 
-router = APIRouter(prefix="/api/platform", tags=["Platform RBAC & Wedding Management"])
+def _require_legacy_platform_enabled() -> None:
+    app_env = os.environ.get("APP_ENV", "development").strip().lower()
+    explicit = os.environ.get("ENABLE_LEGACY_PLATFORM_ROUTES", "").strip().lower() == "true"
+    if app_env != "development" and not explicit:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Legacy /api/platform routes are disabled outside development. Use /api/v1/*.",
+        )
+
+
+router = APIRouter(
+    prefix="/api/platform",
+    tags=["Platform RBAC & Wedding Management"],
+    dependencies=[Depends(_require_legacy_platform_enabled)],
+)
 
 
 # ---------------------------------------------------------------------------
@@ -324,7 +339,9 @@ def _hydrate_ticket(conn: Any, row: Any) -> dict[str, Any]:
 
 @router.get("/auth/demo-accounts")
 def get_demo_accounts() -> dict[str, Any]:
-    """Return seeded demo accounts (for quick role testing in the UI)."""
+    """Return seeded demo accounts strictly in local development mode."""
+    if os.environ.get("APP_ENV", "development").strip().lower() != "development":
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Demo accounts are disabled in production.")
     return {
         "accounts": [
             {

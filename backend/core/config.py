@@ -7,7 +7,13 @@ from dataclasses import dataclass
 from pathlib import Path
 
 ROOT_DIR = Path(__file__).resolve().parent.parent.parent
-DATA_DIR = ROOT_DIR / "data"
+_IS_AWS_LAMBDA = bool(os.environ.get("AWS_LAMBDA_FUNCTION_NAME") or os.environ.get("AWS_EXECUTION_ENV"))
+_CUSTOM_DATA_DIR = os.environ.get("SHUNYA_DATA_DIR", "").strip()
+DATA_DIR = (
+    Path(_CUSTOM_DATA_DIR)
+    if _CUSTOM_DATA_DIR
+    else (Path("/tmp/shunya_data") if _IS_AWS_LAMBDA else ROOT_DIR / "data")
+)
 DEFAULT_SAAS_DB_PATH = DATA_DIR / "shunya_saas.db"
 _DEV_FALLBACK_JWT_SECRET = "shunya-dev-only-jwt-secret-change-me-in-production-64bytes-min"
 
@@ -35,6 +41,24 @@ def _parse_bool(raw: str | None, default: bool) -> bool:
     if raw is None:
         return default
     return raw.strip().lower() in {"1", "true", "yes", "on"}
+
+
+_DEFAULT_DEV_ORIGINS = [
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+    "http://localhost:4173",
+    "http://127.0.0.1:4173",
+    "http://localhost:8000",
+    "http://127.0.0.1:8000",
+]
+
+
+def get_allowed_origins() -> list[str]:
+    """Return explicit CORS and WebSocket allowed origins from CORS_ALLOW_ORIGINS."""
+    raw = os.environ.get("CORS_ALLOW_ORIGINS", "").strip()
+    if raw:
+        return [o.strip().rstrip("/") for o in raw.split(",") if o.strip()]
+    return list(_DEFAULT_DEV_ORIGINS)
 
 
 @dataclass(frozen=True)

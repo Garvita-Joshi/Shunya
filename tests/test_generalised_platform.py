@@ -31,6 +31,16 @@ from shaadi_solver.generator import generate_event_scenario  # noqa: E402
 client = TestClient(app)
 
 
+def _auth_headers() -> dict[str, str]:
+    tok = client.post(
+        "/api/v1/auth/organisation/login",
+        json={"email": "org@shunya.test", "password": "12345"},
+    ).json()["access_token"]
+    return {"Authorization": f"Bearer {tok}"}
+
+client = TestClient(app)
+
+
 def test_reserved_seats_enforced_as_hard_capacity_buffer():
     """Tables with capacity=5 and reserved_seats=2 only allow 3 physical seat-units."""
     guests = [Guest(id=101 + i, name=f"Guest {i+1}") for i in range(6)]
@@ -273,6 +283,7 @@ def test_platform_endpoints_schema_create_solve_and_benchmarks():
 
     create_res = client.post(
         "/api/events/create",
+        headers=_auth_headers(),
         json={
             "event_name": "Jaipur Tech Summit",
             "event_type": "conference",
@@ -291,6 +302,7 @@ def test_platform_endpoints_schema_create_solve_and_benchmarks():
 
     solve_res = client.post(
         "/api/events/solve",
+        headers=_auth_headers(),
         json={
             "problem": created["problem"],
             "strategy": "compare",

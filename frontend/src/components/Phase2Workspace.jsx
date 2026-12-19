@@ -362,7 +362,7 @@ export default function Phase2Workspace({
   }, [])
 
   const handleInitSession = useCallback(
-    async (sourceId = selectedSourceId, explicitProblem = null) => {
+    async (sourceId = selectedSourceId, explicitProblem = null, weddingId = null) => {
       setLoading(true)
       setError(null)
       try {
@@ -374,6 +374,7 @@ export default function Phase2Workspace({
         const data = await initPhase2Session({
           scenarioId: customMatch ? null : sourceId,
           problem: customMatch,
+          weddingId,
           mode,
           timeLimitSeconds: Number(timeLimit) || 8.0,
         })
@@ -391,7 +392,7 @@ export default function Phase2Workspace({
   useEffect(() => {
     if (!pendingDataset) return
     setSelectedSourceId(pendingDataset.id)
-    handleInitSession(pendingDataset.id, pendingDataset.problem)
+    handleInitSession(pendingDataset.id, pendingDataset.problem, pendingDataset.weddingId || null)
     if (onConsumePendingDataset) onConsumePendingDataset()
   }, [pendingDataset, handleInitSession, onConsumePendingDataset])
 

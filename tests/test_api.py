@@ -15,6 +15,14 @@ from backend.app import app
 client = TestClient(app)
 
 
+def _auth_headers() -> dict[str, str]:
+    tok = client.post(
+        "/api/v1/auth/organisation/login",
+        json={"email": "org@shunya.test", "password": "12345"},
+    ).json()["access_token"]
+    return {"Authorization": f"Bearer {tok}"}
+
+
 def test_health_and_presets():
     res = client.get("/api/health")
     assert res.status_code == 200
@@ -34,7 +42,7 @@ def test_compare_endpoint_level2():
     presets = client.get("/api/presets").json()["presets"]
     level2 = next(p["problem"] for p in presets if p["id"] == "level2_constraints_20")
 
-    res = client.post("/api/compare", json={"problem": level2})
+    res = client.post("/api/compare", headers=_auth_headers(), json={"problem": level2})
     assert res.status_code == 200
     body = res.json()
     assert body["cpsat"]["feasible"] is True
@@ -46,11 +54,12 @@ def test_unexpected_arrivals_endpoint():
     presets = client.get("/api/presets").json()["presets"]
     level3 = next(p["problem"] for p in presets if p["id"] == "level3_medium_50")
 
-    initial = client.post("/api/compare", json={"problem": level3}).json()
+    initial = client.post("/api/compare", headers=_auth_headers(), json={"problem": level3}).json()
     assert initial["cpsat"]["feasible"] is True
 
     sim = client.post(
         "/api/unexpected",
+        headers=_auth_headers(),
         json={
             "problem": level3,
             "current_assignments": initial["cpsat"]["assignments"],
@@ -136,8 +145,10 @@ def test_phase1_all_seven_scenarios_and_endpoints():
 
 def test_custom_dataset_generate_validate_and_solve():
     # Generate a custom dataset
+    headers = _auth_headers()
     gen_res = client.post(
         "/api/datasets/generate",
+        headers=headers,
         json={
             "name": "Custom Sangeet 24",
             "num_guests": 24,
@@ -154,12 +165,12 @@ def test_custom_dataset_generate_validate_and_solve():
     assert gen_body["summary"]["total_seats"] == 30
 
     # Validate the generated dataset
-    val_res = client.post("/api/datasets/validate", json={"problem": gen_body["problem"]})
+    val_res = client.post("/api/datasets/validate", headers=headers, json={"problem": gen_body["problem"]})
     assert val_res.status_code == 200
     assert val_res.json()["summary"]["guest_count"] == 24
 
     # Reject empty guests payload
-    bad_res = client.post("/api/datasets/validate", json={"problem": {"guests": [], "tables": []}})
+    bad_res = client.post("/api/datasets/validate", headers=headers, json={"problem": {"guests": [], "tables": []}})
     assert bad_res.status_code == 400
 
     # Solve in Phase 1 and initialise in Phase 2 with the custom dataset
@@ -169,6 +180,7 @@ def test_custom_dataset_generate_validate_and_solve():
 
     p2_res = client.post(
         "/api/phase2/session/init",
+        headers=headers,
         json={"problem": gen_body["problem"], "mode": "lexicographic", "time_limit_seconds": 5.0},
     )
     assert p2_res.status_code == 200
@@ -176,8 +188,10 @@ def test_custom_dataset_generate_validate_and_solve():
 
 
 def test_mega_wedding_2000_guests_api_generate_and_phase2():
+    headers = _auth_headers()
     gen_res = client.post(
         "/api/datasets/generate",
+        headers=headers,
         json={
             "name": "Royal Wedding 2200",
             "num_guests": 2200,
@@ -193,6 +207,7 @@ def test_mega_wedding_2000_guests_api_generate_and_phase2():
 
     p2_res = client.post(
         "/api/phase2/session/init",
+        headers=headers,
         json={"problem": body["problem"], "mode": "lexicographic", "time_limit_seconds": 8.0},
     )
     assert p2_res.status_code == 200

@@ -380,6 +380,11 @@ def test_relocated_guest_mandatory_vs_tradeoff_explanations() -> None:
 def test_phase4a_fastapi_endpoints() -> None:
     """Verify FastAPI endpoints for relationship types, graph inspection, WHY explanations, and counterfactuals."""
     client = TestClient(app)
+    tok = client.post(
+        "/api/v1/auth/organisation/login",
+        json={"email": "org@shunya.test", "password": "12345"},
+    ).json()["access_token"]
+    headers = {"Authorization": f"Bearer {tok}"}
 
     r_types = client.get("/api/relationships/types")
     assert r_types.status_code == 200
@@ -406,7 +411,7 @@ def test_phase4a_fastapi_endpoints() -> None:
         ],
     }
 
-    r_cmp = client.post("/api/compare", json={"problem": problem_dict})
+    r_cmp = client.post("/api/compare", headers=headers, json={"problem": problem_dict})
     assert r_cmp.status_code == 200
     cmp_payload = r_cmp.json()
     assigns = cmp_payload["cpsat"]["assignments"]
@@ -415,6 +420,7 @@ def test_phase4a_fastapi_endpoints() -> None:
 
     r_graph = client.post(
         "/api/relationships/graph",
+        headers=headers,
         json={"problem": problem_dict, "assignments": assigns},
     )
     assert r_graph.status_code == 200
@@ -426,6 +432,7 @@ def test_phase4a_fastapi_endpoints() -> None:
 
     r_exp = client.post(
         "/api/explain/guest",
+        headers=headers,
         json={
             "problem": problem_dict,
             "assignments": assigns,
@@ -439,6 +446,7 @@ def test_phase4a_fastapi_endpoints() -> None:
 
     r_alt = client.post(
         "/api/explain/alternative",
+        headers=headers,
         json={
             "problem": problem_dict,
             "assignments": assigns,

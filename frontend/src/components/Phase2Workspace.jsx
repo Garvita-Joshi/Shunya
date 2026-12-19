@@ -488,6 +488,10 @@ export default function Phase2Workspace({
   // Apply updates triggered from the Auto-Rickshaw Chatbot directly into the live view
   useEffect(() => {
     if (!externalBotUpdate) return
+    if (preEventProblem) {
+      const assignKeys = preEventAssignments ? Object.entries(preEventAssignments) : []
+      lastSyncedKeyRef.current = `${preEventProblem.name || ''}|g:${preEventProblem.guests?.length || 0}|t:${preEventProblem.tables?.length || 0}|a:${assignKeys.length}:${assignKeys.slice(0, 6).map(([k, v]) => `${k}=${v}`).join(',')}`
+    }
     if (externalBotUpdate.initialised_session) {
       applyInitResponse(externalBotUpdate.initialised_session)
     }

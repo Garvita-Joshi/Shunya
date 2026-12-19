@@ -570,6 +570,45 @@ export default function App() {
     })
   }
 
+  const handleAdjustTableResources = ({
+    accessibleCount = null,
+    heaterCount = null,
+  }) => {
+    if (!problem?.tables) return
+    const availIds = problem.tables.filter((t) => t.available !== false).map((t) => t.id)
+    const maxAvail = availIds.length
+    const curAcc = problem.tables.filter((t) => t.available !== false && t.accessible).length
+    const curHeat = problem.tables.filter((t) => t.available !== false && t.near_heater).length
+    const nextAcc =
+      accessibleCount !== null
+        ? Math.max(0, Math.min(maxAvail, Number(accessibleCount) || 0))
+        : curAcc
+    const nextHeat =
+      heaterCount !== null
+        ? Math.max(0, Math.min(maxAvail, Number(heaterCount) || 0))
+        : curHeat
+
+    // Overlap accessible + near_heater on first min(nextAcc, nextHeat) tables so wheelchair + elderly group together
+    const accSet = new Set(availIds.slice(0, nextAcc))
+    const heatSet = new Set(availIds.slice(0, nextHeat))
+    const nextTables = problem.tables.map((t) => {
+      if (t.available === false) return t
+      const isAcc = accSet.has(t.id)
+      const isHeat = heatSet.has(t.id)
+      const baseFacs = (t.facilities || []).filter((f) => f !== 'heater')
+      return {
+        ...t,
+        accessible: isAcc,
+        near_heater: isHeat,
+        facilities: isHeat ? [...baseFacs, 'heater'] : baseFacs,
+      }
+    })
+    handleProblemChange({
+      ...problem,
+      tables: nextTables,
+    })
+  }
+
   const handleRunGreedy = async () => {
     if (!problem) return
     setRunningAction('greedy')
@@ -1275,6 +1314,51 @@ export default function App() {
                     />
                   </div>
                 </div>
+
+                {/* Venue Priority Resource Counts: Accessible & Heater Tables */}
+                {problem && (
+                  <div className="mt-2.5 pt-2.5 border-t border-[#efdccb]/80 flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex flex-wrap items-center gap-3 text-xs">
+                      <label className="inline-flex items-center gap-2">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-[#1f2a68]">
+                          Access Tables (Wheelchair)
+                        </span>
+                        <input
+                          type="number"
+                          min={0}
+                          max={problem.tables.filter((t) => t.available !== false).length}
+                          value={problem.tables.filter((t) => t.available !== false && t.accessible).length}
+                          onChange={(e) =>
+                            handleAdjustTableResources({ accessibleCount: e.target.value })
+                          }
+                          className="w-16 rounded-lg border border-[#c7cdf0] bg-white px-2 py-1 font-mono text-xs font-semibold text-[#1f2a68]"
+                        />
+                      </label>
+
+                      <label className="inline-flex items-center gap-2">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-[#9a3412]">
+                          Heater Tables (Elderly)
+                        </span>
+                        <input
+                          type="number"
+                          min={0}
+                          max={problem.tables.filter((t) => t.available !== false).length}
+                          value={problem.tables.filter((t) => t.available !== false && t.near_heater).length}
+                          onChange={(e) =>
+                            handleAdjustTableResources({ heaterCount: e.target.value })
+                          }
+                          className="w-16 rounded-lg border border-[#fed7aa] bg-white px-2 py-1 font-mono text-xs font-semibold text-[#9a3412]"
+                        />
+                      </label>
+                    </div>
+                    <span className="text-[11px] font-medium text-[#7c5647]">
+                      Priority: <strong className="text-[#7a1837]">Wheelchair</strong> &rarr;{' '}
+                      <strong className="text-[#9a3412]">Elderly + Heater</strong> &rarr;{' '}
+                      <strong className="text-[#6d28d9]">Family</strong> &rarr;{' '}
+                      <strong className="text-[#1f2a68]">Diplomacy</strong>
+                    </span>
+                  </div>
+                )}
               </div>
 
               {/* KPI Overview Strip */}
@@ -1551,6 +1635,11 @@ export default function App() {
           liveSessionId={liveSessionInfo.sessionId}
           liveProblem={liveSessionInfo.problem}
           fallbackProblem={problem}
+          fallbackAssignments={
+            (activeView === 'cpsat'
+              ? cpsatResult?.assignments || greedyResult?.assignments
+              : greedyResult?.assignments || cpsatResult?.assignments) || null
+          }
           liveMode={liveSessionInfo.mode}
           timeLimitSeconds={liveSessionInfo.timeLimit}
           onChatbotExecuted={(botRes) => {

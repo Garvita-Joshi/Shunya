@@ -725,12 +725,36 @@ class ReallocationService:
                 unresolved_events=list(session.unresolved_events),
             )
 
+        # Determine if this event altered heating or newly stranded elderly without heat
+        before_table_map = session.problem.table_map()
+        after_table_map = candidate.table_map()
+        lost_elderly_heat = any(
+            (g.elderly or g.grandparent)
+            and g.id in before_assignments
+            and (
+                (before_assignments[g.id] in before_table_map and before_table_map[before_assignments[g.id]].near_heater)
+                and (
+                    before_assignments[g.id] not in after_table_map
+                    or not after_table_map[before_assignments[g.id]].available
+                    or not after_table_map[before_assignments[g.id]].near_heater
+                )
+            )
+            for g in candidate.active_guests()
+        )
+        rescue_cold_elderly = bool(
+            lost_elderly_heat
+            or etype == "update_table_facilities"
+            or (etype == "add_table" and bool(payload.get("near_heater")))
+            or etype == "reoptimise"
+        )
+
         # 4. Run BOTH state-aware Greedy and CP-SAT on identical candidate state
-        greedy_sol = solve_greedy(candidate)
+        greedy_sol = solve_greedy(candidate, rescue_cold_elderly=rescue_cold_elderly)
         cpsat_sol = solve_cpsat(
             candidate,
             time_limit_seconds=time_limit_seconds,
             mode=mode,
+            rescue_cold_elderly=rescue_cold_elderly,
         )
 
         greedy_payload = serialize_phase2_solution(candidate, greedy_sol)

@@ -1134,6 +1134,15 @@ def build_resource_summary_and_reasons(
     total_heated_seats_used = sum(used_space_by_t[t.id] for t in all_heated_tables)
 
     # Compute exact unallocated reasons
+    total_seats_required = sum(max(1, g.space_required) for g in active_guests)
+    total_seats_available = sum(problem.effective_table_capacity(t) for t in avail_tables)
+    chairs_short = max(0, total_seats_required - total_seats_available)
+    avg_cap = (
+        max(1, round(total_seats_available / len(avail_tables)))
+        if avail_tables
+        else max(1, int(getattr(problem.event_config, "default_table_capacity", 10) or 10))
+    )
+    tables_short = math.ceil(chairs_short / avg_cap) if chairs_short > 0 else 0
     total_free_space = sum(max(0, problem.effective_table_capacity(t) - used_space_by_t[t.id]) for t in avail_tables)
     acc_free_bays = max(0, acc_bays_avail - acc_bays_used)
     conflict_adj: dict[int, set[int]] = {}
@@ -1204,6 +1213,19 @@ def build_resource_summary_and_reasons(
 
     # Actionable recommendations derived from real shortages
     recommendations: list[dict[str, Any]] = []
+    if chairs_short > 0:
+        recommendations.append(
+            {
+                "type": "insufficient_tables_and_chairs",
+                "title": f"{tables_short} table(s) and {chairs_short} chair(s) are insufficient",
+                "detail": (
+                    f"Showing valid seating plan for {len(assignments)}/{len(active_guests)} guests "
+                    f"(prioritized by wheelchair safety, heated elderly comfort, and family proximity; "
+                    f"{len(unallocated_list)} guest(s) remain unseated)."
+                ),
+                "deficit": chairs_short,
+            }
+        )
     if wc_unalloc:
         recommendations.append(
             {
@@ -1230,7 +1252,7 @@ def build_resource_summary_and_reasons(
             }
         )
     non_wc_unalloc_space = sum(max(1, g.space_required) for g in active_guests if g.id not in assignments and not g.wheelchair)
-    if non_wc_unalloc_space > total_free_space:
+    if chairs_short == 0 and non_wc_unalloc_space > total_free_space:
         short_seats = non_wc_unalloc_space - total_free_space
         recommendations.append(
             {
@@ -1257,6 +1279,10 @@ def build_resource_summary_and_reasons(
         "total_active_guests": len(active_guests),
         "allocated_guests": len(assignments),
         "unallocated_guests_count": len(unallocated_list),
+        "total_seats_required": total_seats_required,
+        "total_seats_available": total_seats_available,
+        "chairs_short": chairs_short,
+        "tables_short": tables_short,
         "wheelchair_requested": len(wc_guests),
         "wheelchair_accommodated": len(wc_seated),
         "wheelchair_unallocated": len(wc_unalloc),

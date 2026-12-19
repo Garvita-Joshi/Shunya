@@ -6,7 +6,7 @@ from collections import defaultdict
 import time
 from ortools.sat.python import cp_model
 
-from .greedy_solver import _select_greedy_movable_heaters, solve_greedy
+from .greedy_solver import _select_greedy_movable_heaters, repair_elderly_heater_swaps, solve_greedy
 from .models import DiagnosticIssue, Guest, SeatingProblem, SeatingSolution
 from .validator import (
     analyze_resource_shortages,
@@ -200,15 +200,26 @@ def _build_warm_start_assignments(
 
     blocks = list(fam_groups.values()) + solos
 
-    def _block_priority(grp: list[Guest]) -> tuple[int, int, int, int, int, int]:
+    bg_prox_map = problem.guest_bride_groom_proximity_map()
+    fam_prox_map = problem.guest_family_proximity_map()
+    known_eld_adj: dict[int, set[int]] = defaultdict(set)
+    for a, b in problem.known_elderly_pairs():
+        known_eld_adj[a].add(b)
+        known_eld_adj[b].add(a)
+
+    def _block_priority(grp: list[Guest]) -> tuple[int, int, int, int, int, int, int, int]:
         has_wc = any(g.wheelchair for g in grp)
         has_mand_warm = any(g.has_mandatory_warmth(cfg) or g.has_mandatory_draught_free(cfg) for g in grp)
-        has_eld = any(g.needs_warmth() for g in grp)
+        has_eld = any(g.elderly or g.grandparent for g in grp)
+        max_bg = max((bg_prox_map.get(g.id, 0) for g in grp), default=0)
+        max_fam = max((fam_prox_map.get(g.id, 0) for g in grp), default=0)
         conf_deg = sum(len(conflict_adj[g.id]) for g in grp)
         return (
             0 if has_wc else 1,
             0 if has_mand_warm else 1,
             0 if has_eld else 1,
+            -(max_bg if has_eld else 0),
+            -max_fam,
             -len(grp),
             -conf_deg,
             grp[0].id,
@@ -295,12 +306,14 @@ def _build_warm_start_assignments(
             unplaced.extend(grp)
 
     # 4. Individual fallback for any guests whose family block did not fit together
-    #    Prioritise wheelchair & warm-needing guests so scarce bays/heaters are never starved.
+    #    Prioritise wheelchair -> elderly (bride/groom proximity) -> family proximity.
     unplaced.sort(
         key=lambda g: (
             0 if g.wheelchair else 1,
             0 if (g.has_mandatory_warmth(cfg) or g.has_mandatory_draught_free(cfg)) else 1,
-            0 if g.needs_warmth() else 1,
+            0 if (g.elderly or g.grandparent) else 1,
+            -(bg_prox_map.get(g.id, 0) if (g.elderly or g.grandparent) else 0),
+            -fam_prox_map.get(g.id, 0),
             -len(conflict_adj[g.id]),
             g.id,
         )
@@ -357,6 +370,19 @@ def _build_warm_start_assignments(
         _reserve_mv_if_needed(g, best_tid)
 
     if not failed_block_heuristic and (is_best_possible or len(assignments) == len(active_guests)):
+        preserve_prev = bool(
+            cfg.minimum_movement
+            and any(g.previous_table is not None for g in active_guests)
+            and getattr(problem.event_config, "optimisation_mode", "weighted") == "lexicographic"
+        )
+        mv_heaters = _select_greedy_movable_heaters(problem, assignments)
+        assignments = repair_elderly_heater_swaps(
+            problem,
+            assignments,
+            heater_assignments=mv_heaters,
+            forced_assignments=forced_assignments,
+            preserve_previous_tables=preserve_prev,
+        )
         mv_heaters = _select_greedy_movable_heaters(problem, assignments)
         violations, _ = evaluate_solution(
             problem,
@@ -436,16 +462,27 @@ def _lns_cpsat_polish(
     weights = problem.weights
 
     def _is_better(cand_assignments: dict[int, int], cand_bd) -> bool:
-        if len(cand_assignments) > len(best_assignments):
-            return True
-        if len(cand_assignments) < len(best_assignments):
-            return False
-        if mode == "lexicographic":
-            return (cand_bd.guests_moved, cand_bd.total_penalty) < (
-                best_bd.guests_moved,
-                best_bd.total_penalty,
+        def _rank(assn: dict[int, int], bd) -> tuple[int, ...]:
+            if mode == "lexicographic":
+                return (
+                    -len(assn),
+                    bd.wheelchair_unallocated,
+                    bd.guests_moved,
+                    bd.elderly_without_heater,
+                    bd.grandparents_without_warm,
+                    bd.family_splits,
+                    bd.total_penalty,
+                )
+            return (
+                -len(assn),
+                bd.wheelchair_unallocated,
+                bd.elderly_without_heater,
+                bd.grandparents_without_warm,
+                bd.family_splits,
+                bd.total_penalty,
             )
-        return cand_bd.total_penalty < best_bd.total_penalty
+
+        return _rank(cand_assignments, cand_bd) < _rank(best_assignments, best_bd)
 
     # Up to 3 polish passes over hotspot batches while time remains
     for _pass in range(3):
@@ -663,6 +700,7 @@ def _lns_cpsat_polish(
                 forced_assignments=sub_forced,
                 _allow_decompose=False,
                 allocation_mode="strict",
+                _prioritize_comfort=True,
             )
             if not sub_sol.feasible:
                 continue
@@ -972,7 +1010,17 @@ def _solve_cpsat_large_scale(
 
     heater_assignments = _select_greedy_movable_heaters(problem, assignments)
 
-    # Step 3: Refine with exact CP-SAT LNS over hotspot batches if penalty exceeds lower bound
+    # Step 3: Refine with exact CP-SAT LNS over hotspot batches (and preserve elderly heater priority)
+    if mode != "lexicographic":
+        assignments = repair_elderly_heater_swaps(
+            problem,
+            assignments,
+            heater_assignments=heater_assignments,
+            forced_assignments=forced_assignments,
+            preserve_previous_tables=False,
+        )
+        heater_assignments = _select_greedy_movable_heaters(problem, assignments)
+
     violations, breakdown = evaluate_solution(
         problem,
         assignments,
@@ -991,6 +1039,15 @@ def _solve_cpsat_large_scale(
                 allocation_mode=allocation_mode,
             )
             heater_assignments = _select_greedy_movable_heaters(problem, assignments)
+            if mode != "lexicographic":
+                assignments = repair_elderly_heater_swaps(
+                    problem,
+                    assignments,
+                    heater_assignments=heater_assignments,
+                    forced_assignments=forced_assignments,
+                    preserve_previous_tables=False,
+                )
+                heater_assignments = _select_greedy_movable_heaters(problem, assignments)
             violations, breakdown = evaluate_solution(
                 problem,
                 assignments,
@@ -1062,6 +1119,7 @@ def solve_cpsat(
     forced_assignments: dict[int, int] | None = None,
     _allow_decompose: bool = True,
     allocation_mode: str | None = None,
+    _prioritize_comfort: bool = False,
 ) -> SeatingSolution:
     """Solve the wedding seating problem using Google OR-Tools CP-SAT.
 
@@ -1590,21 +1648,33 @@ def solve_cpsat(
 
     # Build soft-constraint expressions & hierarchical unallocated / comfort expressions
     weights = problem.weights
+    bg_prox_map = problem.guest_bride_groom_proximity_map()
+    fam_prox_map = problem.guest_family_proximity_map()
+    known_eld_pairs = problem.known_elderly_pairs()
 
-    # Hierarchy Tier 1 & 2: Unallocated active guests (wheelchair priority > all other active guests)
+    # Hierarchy Tier 1 & 2: Unallocated active guests
+    # Priority 1: Wheelchair users; Priority 2+: remaining seats ordered by proximity to family
     wc_unalloc_vars = [unalloc[g.id] for g in active_guests if g.wheelchair and g.id in unalloc]
-    gen_unalloc_vars = [unalloc[g.id] for g in active_guests if not g.wheelchair and g.id in unalloc]
+    gen_unalloc_guests = [g for g in active_guests if not g.wheelchair and g.id in unalloc]
+    gen_unalloc_vars = [unalloc[g.id] for g in gen_unalloc_guests]
+    gen_unalloc_coeffs = [100_000 + min(400, fam_prox_map.get(g.id, 0)) for g in gen_unalloc_guests]
     wc_unalloc_expr: cp_model.LinearExpr | int = (
         cp_model.LinearExpr.Sum(wc_unalloc_vars) if wc_unalloc_vars else 0
     )
     gen_unalloc_expr: cp_model.LinearExpr | int = (
         cp_model.LinearExpr.Sum(gen_unalloc_vars) if gen_unalloc_vars else 0
     )
+    gen_unalloc_priority_expr: cp_model.LinearExpr | int = (
+        cp_model.LinearExpr.WeightedSum(gen_unalloc_vars, gen_unalloc_coeffs)
+        if gen_unalloc_vars
+        else 0
+    )
 
     # Per-guest warmth-miss indicators (only 1 variable per warm-needing guest; fixed OR movable heater!)
     # heat_miss[g.id] == 1 iff guest g is SEATED at a table without fixed or active movable heating.
     heat_miss: dict[int, cp_model.IntVar] = {}
     comfort_miss_terms: list[cp_model.IntVar] = []
+    comfort_priority_coeffs: list[int] = []
     for g in active_guests:
         wants_heat = (
             (cfg.comfort_preferences and (g.elderly or g.prefers_warm))
@@ -1622,17 +1692,24 @@ def solve_cpsat(
                         model.AddBoolOr([x[(g.id, tid)].Not(), mv_heat[tid], hm])
                     else:
                         model.AddImplication(x[(g.id, tid)], hm)
-                # Stage 1 hierarchy protects vulnerable elderly/grandparents above soft cohesion;
-                # casual prefers_warm is weighed against family cohesion cleanly in Stage 2.
+                # Stage 1 protects elderly/grandparents near heaters above family & diplomacy;
+                # scarce heater seats break ties strictly by proximity to Bride & Groom.
                 if g.elderly or g.grandparent:
                     comfort_miss_terms.append(hm)
+                    comfort_priority_coeffs.append(1_000 + min(400, bg_prox_map.get(g.id, 0)))
         if g.grandparent or g.draught_sensitive:
             for tid in eligible_tables_for_guest[g.id]:
                 if not table_by_id[tid].draught_free:
                     comfort_miss_terms.append(x[(g.id, tid)])
+                    comfort_priority_coeffs.append(1_000)
 
     comfort_misses_expr: cp_model.LinearExpr | int = (
         cp_model.LinearExpr.Sum(comfort_miss_terms) if comfort_miss_terms else 0
+    )
+    comfort_priority_expr: cp_model.LinearExpr | int = (
+        cp_model.LinearExpr.WeightedSum(comfort_miss_terms, comfort_priority_coeffs)
+        if comfort_miss_terms
+        else 0
     )
 
     # S3: Minimum movement — count previously seated active guests assigned to a DIFFERENT table ID
@@ -2292,15 +2369,20 @@ def solve_cpsat(
         )
 
     # -----------------------------------------------------------------------
-    # Mode B: Hierarchical Best-Possible Allocation & Comfort Protection
+    # Mode B: Hierarchical Best-Possible Allocation (Wheelchair -> Elderly+Heater)
     # -----------------------------------------------------------------------
     s1_optimal = True
     stage_hint_assigns = warm_start_assignments
     stage_hint_heaters: list[int] | None = None
 
-    if is_best_possible and (wc_unalloc_vars or gen_unalloc_vars or comfort_miss_terms):
-        tier1_limit = min(max(0.6, time_limit_seconds * 0.4), 2.5)
-        model.Minimize(100_000 * wc_unalloc_expr + 10_000 * gen_unalloc_expr + comfort_misses_expr)
+    if (is_best_possible and (wc_unalloc_vars or gen_unalloc_vars or comfort_miss_terms)) or (
+        _prioritize_comfort and comfort_miss_terms and not (mode == "lexicographic" and has_previous_seating)
+    ):
+        tier1_limit = min(max(0.6, time_limit_seconds * 0.35), 2.5)
+        tier1_terms: cp_model.LinearExpr | int = comfort_priority_expr
+        if is_best_possible:
+            tier1_terms = 10_000_000 * wc_unalloc_expr + gen_unalloc_priority_expr + tier1_terms
+        model.Minimize(tier1_terms)
         apply_hints_from_assignments(warm_start_assignments)
 
         solver1 = _make_solver(tier1_limit)
@@ -2331,19 +2413,118 @@ def solve_cpsat(
 
         ach_wc = sum(solver1.Value(v) for v in wc_unalloc_vars)
         ach_gen = sum(solver1.Value(v) for v in gen_unalloc_vars)
-        ach_comfort = int(round(solver1.ObjectiveValue())) - 100_000 * ach_wc - 10_000 * ach_gen
+        ach_comfort_count = sum(solver1.Value(v) for v in comfort_miss_terms)
+        ach_comfort_priority = sum(
+            c * solver1.Value(v) for v, c in zip(comfort_miss_terms, comfort_priority_coeffs)
+        )
+        ach_gen_priority = sum(
+            c * solver1.Value(v) for v, c in zip(gen_unalloc_vars, gen_unalloc_coeffs)
+        )
 
         if wc_unalloc_vars:
             model.Add(wc_unalloc_expr <= ach_wc)
         if gen_unalloc_vars:
             model.Add(gen_unalloc_expr <= ach_gen)
+            model.Add(gen_unalloc_priority_expr <= ach_gen_priority)
         if comfort_miss_terms:
-            model.Add(comfort_misses_expr <= max(0, ach_comfort))
+            model.Add(comfort_misses_expr <= max(0, ach_comfort_count))
+            model.Add(comfort_priority_expr <= max(0, ach_comfort_priority))
 
     # -----------------------------------------------------------------------
-    # Mode C: Secondary Weighted Soft Preferences (Heater Cost, Cohesion, Social)
+    # Mode B2: Priority 3 (Family -> Dual WC+Elderly Co-Location & Known Elderly) > Priority 4 (Diplomacy)
     # -----------------------------------------------------------------------
     pref_vars, pref_coeffs, pref_const = build_preference_terms()
+    fam_split_vars_only = [sv for sv, _ in split_vars_meta]
+
+    # Dual table co-location: accessible + near_heater tables should group wheelchair + elderly together
+    dual_coloc_vars: list[cp_model.IntVar] = []
+    wc_active_ids = [g.id for g in active_guests if g.wheelchair]
+    eld_non_wc_ids = [g.id for g in active_guests if (g.elderly or g.grandparent) and not g.wheelchair]
+    if wc_active_ids and eld_non_wc_ids:
+        for t in avail_tables:
+            if not (t.accessible and (t.near_heater or t.id in mv_heat)):
+                continue
+            wc_at_t = [gid for gid in wc_active_ids if (gid, t.id) in x]
+            eld_at_t = [gid for gid in eld_non_wc_ids if (gid, t.id) in x]
+            if not wc_at_t or not eld_at_t:
+                continue
+            wc_here = model.NewBoolVar(f"dual_wc_t{t.id}")
+            eld_here = model.NewBoolVar(f"dual_eld_t{t.id}")
+            for gid in wc_at_t:
+                model.AddImplication(x[(gid, t.id)], wc_here)
+            for gid in eld_at_t:
+                model.AddImplication(x[(gid, t.id)], eld_here)
+            model.Add(wc_here <= cp_model.LinearExpr.Sum([x[(gid, t.id)] for gid in wc_at_t]))
+            model.Add(eld_here <= cp_model.LinearExpr.Sum([x[(gid, t.id)] for gid in eld_at_t]))
+            solo_dual = model.NewBoolVar(f"dual_solo_t{t.id}")
+            # solo_dual == 1 if wheelchair sits at dual table without any elderly companion
+            model.AddBoolOr([wc_here.Not(), eld_here, solo_dual])
+            dual_coloc_vars.append(solo_dual)
+
+    # Known elderly acquaintances: group elderly who share family, social circle, or positive bond
+    known_eld_apart_vars: list[cp_model.IntVar] = []
+    for a, b in known_eld_pairs[:200]:
+        tids_a = set(eligible_tables_for_guest.get(a, ()))
+        tids_b = set(eligible_tables_for_guest.get(b, ()))
+        common_tids = tids_a & tids_b
+        if not common_tids:
+            continue
+        eld_apart = model.NewBoolVar(f"eld_apart_{a}_{b}")
+        for tid in tids_a:
+            if tid in tids_b:
+                model.AddBoolOr([x[(a, tid)].Not(), x[(b, tid)], eld_apart])
+            else:
+                model.AddImplication(x[(a, tid)], eld_apart)
+        for tid in tids_b:
+            if tid in tids_a:
+                model.AddBoolOr([x[(b, tid)].Not(), x[(a, tid)], eld_apart])
+            else:
+                model.AddImplication(x[(b, tid)], eld_apart)
+        if is_best_possible:
+            if a in unalloc:
+                model.AddImplication(unalloc[a], eld_apart)
+            if b in unalloc:
+                model.AddImplication(unalloc[b], eld_apart)
+        known_eld_apart_vars.append(eld_apart)
+
+    has_priority_guard = bool(fam_split_vars_only or dual_coloc_vars or known_eld_apart_vars)
+    if has_priority_guard and (time_limit_seconds - (time.perf_counter() - start)) > 0.45:
+        tier2_budget = min(max(0.4, (time_limit_seconds - (time.perf_counter() - start)) * 0.4), 1.4)
+        base_pref_expr: cp_model.LinearExpr | int = (
+            cp_model.LinearExpr.WeightedSum(pref_vars, pref_coeffs) + pref_const
+            if pref_vars
+            else pref_const
+        )
+        p_expr: cp_model.LinearExpr | int = base_pref_expr
+        if fam_split_vars_only:
+            p_expr = p_expr + 10_000 * cp_model.LinearExpr.Sum(fam_split_vars_only)
+        if dual_coloc_vars:
+            p_expr = p_expr + 300 * cp_model.LinearExpr.Sum(dual_coloc_vars)
+        if known_eld_apart_vars:
+            p_expr = p_expr + 150 * cp_model.LinearExpr.Sum(known_eld_apart_vars)
+        if cfg.minimum_movement and weights.guest_movement > 0 and has_previous_seating:
+            p_expr = p_expr + weights.guest_movement * movement_expr
+
+        model.Minimize(p_expr)
+        apply_hints_from_assignments(stage_hint_assigns, stage_hint_heaters)
+        solver_p = _make_solver(tier2_budget)
+        sp_code = solver_p.Solve(model)
+        if sp_code in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+            stage_hint_assigns = extract_assignments(solver_p)
+            stage_hint_heaters = extract_heaters(solver_p, stage_hint_assigns)
+            if fam_split_vars_only:
+                ach_fam_splits = sum(solver_p.Value(v) for v in fam_split_vars_only)
+                model.Add(cp_model.LinearExpr.Sum(fam_split_vars_only) <= ach_fam_splits)
+            if dual_coloc_vars:
+                ach_dual = sum(solver_p.Value(v) for v in dual_coloc_vars)
+                model.Add(cp_model.LinearExpr.Sum(dual_coloc_vars) <= ach_dual)
+            if known_eld_apart_vars:
+                ach_eld_apart = sum(solver_p.Value(v) for v in known_eld_apart_vars)
+                model.Add(cp_model.LinearExpr.Sum(known_eld_apart_vars) <= ach_eld_apart)
+
+    # -----------------------------------------------------------------------
+    # Mode C: Secondary Weighted Soft Preferences (Heater Cost, Cohesion, Diplomacy, Social)
+    # -----------------------------------------------------------------------
     has_objective = (
         bool(pref_vars)
         or pref_const > 0

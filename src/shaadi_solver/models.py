@@ -568,6 +568,120 @@ class SeatingProblem:
             return {t.id: ((t.zone or "general").strip().lower() or "general") for t in avail}
         return {t.id: f"row_{t.distance_from_stage}" for t in avail}
 
+    def guest_bride_groom_proximity_map(self) -> dict[int, int]:
+        """Compute non-negative proximity score to Bride & Groom for every active guest."""
+        active = self.active_guests()
+        _, rel_adj, _ = self.resolved_relationship_graph()
+        immediate_tokens = ("bride", "groom", "dulhan", "dulha", "immediate", "couple", "f01")
+        extended_tokens = ("family", "maternal", "paternal", "relative", "vip")
+        scores: dict[int, int] = {}
+        for g in active:
+            explicit = g.custom_requirements.get("bride_groom_proximity")
+            if explicit is None:
+                explicit = g.custom_requirements.get("couple_proximity")
+            if explicit is not None:
+                try:
+                    scores[g.id] = max(0, min(400, int(explicit)))
+                    continue
+                except (TypeError, ValueError):
+                    pass
+
+            score = 0
+            eff_vip = g.vip_priority if g.vip_priority > 0 else (1 if g.vip else 0)
+            score += eff_vip * 15
+            if g.grandparent:
+                score += 12
+            if g.elderly:
+                score += 2
+            fid_low = (g.family_id or "").strip().lower()
+            tags_low = " ".join(sg.strip().lower() for sg in g.social_groups)
+            combined_text = f"{fid_low} {tags_low} {g.name.lower()}"
+            if any(tok in combined_text for tok in immediate_tokens):
+                score += 25
+            elif any(tok in combined_text for tok in extended_tokens):
+                score += 8
+            if g.id in rel_adj:
+                pos_sum = sum(
+                    max(0, rel.effective_objective_weight)
+                    for rel in rel_adj[g.id].values()
+                    if not rel.is_hard_conflict
+                )
+                score += min(40, pos_sum)
+            scores[g.id] = min(400, score)
+        return scores
+
+    def guest_family_proximity_map(self) -> dict[int, int]:
+        """Compute non-negative family cohesion/proximity priority for scarce-seat tie-breaking."""
+        active = self.active_guests()
+        fams = self.families()
+        _, rel_adj, _ = self.resolved_relationship_graph()
+        bg_map = self.guest_bride_groom_proximity_map()
+        scores: dict[int, int] = {}
+        for g in active:
+            explicit = g.custom_requirements.get("family_proximity")
+            if explicit is not None:
+                try:
+                    scores[g.id] = max(0, min(400, int(explicit)))
+                    continue
+                except (TypeError, ValueError):
+                    pass
+
+            score = 0
+            if g.family_id:
+                fam_size = len(fams.get(g.family_id, [g.id]))
+                score += fam_size * 15
+            if g.must_sit_with:
+                score += 12
+            if g.social_groups:
+                score += min(24, len(g.social_groups) * 6)
+            if g.id in rel_adj:
+                pos_sum = sum(
+                    max(0, rel.effective_objective_weight)
+                    for rel in rel_adj[g.id].values()
+                    if not rel.is_hard_conflict
+                )
+                score += min(50, pos_sum)
+            score += bg_map.get(g.id, 0) // 3
+            scores[g.id] = min(400, score)
+        return scores
+
+    def known_elderly_pairs(self) -> list[tuple[int, int]]:
+        """Return deduplicated pairs (a < b) of elderly/grandparent guests who already know each other."""
+        elderly_guests = [g for g in self.active_guests() if g.elderly or g.grandparent]
+        if len(elderly_guests) < 2:
+            return []
+        eld_ids = {g.id for g in elderly_guests}
+        pairs: set[tuple[int, int]] = set()
+
+        by_family: dict[str, list[int]] = {}
+        by_group: dict[str, list[int]] = {}
+        for g in elderly_guests:
+            if g.family_id:
+                by_family.setdefault(g.family_id, []).append(g.id)
+            for sg in g.social_groups:
+                by_group.setdefault(sg.strip().lower(), []).append(g.id)
+            for mid in g.must_sit_with:
+                if mid in eld_ids and mid != g.id:
+                    pairs.add((min(g.id, mid), max(g.id, mid)))
+
+        for members in list(by_family.values()) + list(by_group.values()):
+            if len(members) >= 2:
+                sm = sorted(set(members))
+                for i in range(len(sm)):
+                    for j in range(i + 1, len(sm)):
+                        pairs.add((sm[i], sm[j]))
+
+        resolved_rels, _, _ = self.resolved_relationship_graph()
+        for rel in resolved_rels:
+            if not rel.is_hard_conflict and rel.effective_objective_weight > 0:
+                a, b = rel.guest_a, rel.guest_b
+                if a in eld_ids and b in eld_ids and a != b:
+                    pairs.add((min(a, b), max(a, b)))
+
+        # Avoid overlapping with hard conflict pairs
+        conflict_set = set(self.symmetric_conflicts())
+        return sorted(p for p in pairs if p not in conflict_set)
+
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "SeatingProblem":
         raw_type_weights = data.get("relationship_type_weights")

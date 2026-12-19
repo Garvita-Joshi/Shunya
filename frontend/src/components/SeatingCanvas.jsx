@@ -396,6 +396,11 @@ export default function SeatingCanvas({
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-3 font-medium text-slate-800">
+              {resSummary.chairs_short > 0 && (
+                <span className="rounded-lg border border-amber-300 bg-amber-100/90 px-2.5 py-1 text-[11px] font-bold text-amber-950">
+                  {resSummary.tables_short} table(s) &amp; {resSummary.chairs_short} chair(s) insufficient
+                </span>
+              )}
               <span>
                 Seated:{' '}
                 <strong className="font-mono text-[#7a1837]">

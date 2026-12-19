@@ -1214,6 +1214,7 @@ class ChatbotCommandRequest(BaseModel):
     session_id: Optional[str] = None
     wedding_id: Optional[int] = Field(default=None, ge=1)
     problem: Optional[dict[str, Any]] = None
+    assignments: Optional[dict[int, int]] = None
     mode: str = Field(default="lexicographic", pattern="^(weighted|lexicographic)$")
     time_limit_seconds: float = Field(default=8.0, ge=0.5, le=60.0)
     api_key: Optional[str] = None
@@ -1262,6 +1263,8 @@ def execute_chatbot_command(
             session = reallocation_service.get_session(req.session_id)
         except KeyError as exc:
             raise HTTPException(status_code=404, detail=f"Session '{req.session_id}' not found.") from exc
+        active_prob = session.problem
+        active_assigns = session.assignments
     else:
         if req.wedding_id is not None:
             assert_wedding_planner_access(db, ctx, req.wedding_id, allow_employee=True)
@@ -1273,19 +1276,39 @@ def execute_chatbot_command(
         else:
             scenarios = _load_phase2_scenarios()
             base_problem = SeatingProblem.from_dict(scenarios[0]["problem"])
-        session, init_payload = reallocation_service.create_session(
-            base_problem,
-            mode=req.mode,
-            time_limit_seconds=req.time_limit_seconds,
-        )
-        _bind_session_owner(session.session_id, ctx, wedding_id=req.wedding_id)
+        active_prob = base_problem
+        active_assigns = req.assignments or {}
+        session = None
 
     parsed = interpret_chatbot_command(
         message=req.message,
-        problem=session.problem,
-        assignments=session.assignments,
+        problem=active_prob,
+        assignments=active_assigns,
         api_key=req.api_key,
     )
+
+    if parsed.get("query_only"):
+        return {
+            "session_id": session.session_id if session else req.session_id,
+            "initialised_session": None,
+            "assistant_reply": parsed.get("assistant_reply", ""),
+            "provider_used": parsed.get("provider_used", "instant_lookup"),
+            "api_key_configured": bool(parsed.get("api_key_configured", False)),
+            "llm_fallback_note": parsed.get("llm_fallback_note"),
+            "ambiguities": [],
+            "actions_parsed": [],
+            "action_results": [],
+            "latest_event_result": None,
+        }
+
+    if session is None:
+        session, init_payload = reallocation_service.create_session(
+            active_prob,
+            mode=req.mode,
+            time_limit_seconds=req.time_limit_seconds,
+            initial_assignments=req.assignments,
+        )
+        _bind_session_owner(session.session_id, ctx, wedding_id=req.wedding_id)
 
     ambiguities = list(parsed.get("ambiguities") or [])
     raw_actions = list(parsed.get("actions") or [])
@@ -1322,10 +1345,22 @@ def execute_chatbot_command(
                 }
             )
 
+    reply_text = parsed.get("assistant_reply", "")
+    if latest_result_dict and latest_result_dict.get("committed"):
+        cp_bd = (latest_result_dict.get("cpsat") or {}).get("breakdown") or {}
+        eld_cold = cp_bd.get("elderly_without_heater", 0)
+        eld_warm = cp_bd.get("elderly_warm_satisfied", 0)
+        seated_cnt = (latest_result_dict.get("cpsat") or {}).get("allocated_count", len(latest_result_dict.get("after_assignments") or {}))
+        moved_cnt = len(latest_result_dict.get("relocated_guest_ids") or [])
+        reply_text = (
+            f"{reply_text} Updated plan: {seated_cnt} seated, {moved_cnt} moved, "
+            f"{eld_warm} elderly heated ({eld_cold} without heater)."
+        ).strip()
+
     return {
         "session_id": session.session_id,
         "initialised_session": init_payload,
-        "assistant_reply": parsed.get("assistant_reply", ""),
+        "assistant_reply": reply_text,
         "provider_used": parsed.get("provider_used", "deterministic_fallback"),
         "api_key_configured": bool(parsed.get("api_key_configured", False)),
         "llm_fallback_note": parsed.get("llm_fallback_note"),

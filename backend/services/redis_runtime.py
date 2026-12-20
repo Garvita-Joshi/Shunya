@@ -59,12 +59,16 @@ class IdempotencyConflictError(Exception):
         super().__init__(detail)
 
 
+class RedisStrictModeError(RuntimeError):
+    """Raised when REDIS_STRICT_MODE=true and Redis is unavailable for consistency-critical ops."""
+
+
 class RedisBackend:
     """
     Unified Redis-compatible key/value, TTL, CAS, and pub/sub store.
 
     Connects to a real Redis server when `REDIS_URL` is reachable and `redis-py` is installed;
-    otherwise uses a thread-safe in-memory Redis-semantic store with TTL expiration and LRU caching.
+    otherwise uses a thread-safe in-memory Redis-semantic store unless `REDIS_STRICT_MODE=true`.
     """
 
     def __init__(self, max_cache_entries: int = 256) -> None:
@@ -75,27 +79,61 @@ class RedisBackend:
         self._redis_client: Any = None
         self._mode = "in_memory_fallback"
         self._redis_url = os.environ.get("REDIS_URL", "").strip()
+        self._strict_mode = os.environ.get("REDIS_STRICT_MODE", "").strip().lower() in {"1", "true", "yes", "on"}
         self._try_connect_redis()
 
     def _try_connect_redis(self) -> None:
         if not self._redis_url:
+            if self._strict_mode:
+                logger.error("REDIS_STRICT_MODE=true but REDIS_URL is not configured.")
             return
         try:
             import redis  # type: ignore
 
-            client = redis.Redis.from_url(self._redis_url, decode_responses=True, socket_connect_timeout=1.0)
+            client = redis.Redis.from_url(self._redis_url, decode_responses=True, socket_connect_timeout=1.5)
             if client.ping():
                 self._redis_client = client
                 self._mode = "redis"
                 logger.info("Connected to Redis backend at %s", self._redis_url)
         except Exception as exc:
-            logger.info("Redis unavailable (%s); using thread-safe in-memory Redis-compatible store.", exc)
+            logger.warning("Redis unavailable (%s); mode=%s", exc, "strict_error" if self._strict_mode else "in_memory_fallback")
             self._redis_client = None
             self._mode = "in_memory_fallback"
 
     @property
     def mode(self) -> str:
         return self._mode
+
+    @property
+    def strict_mode(self) -> bool:
+        return self._strict_mode
+
+    def ensure_strict_ready(self) -> None:
+        if self._strict_mode and self._redis_client is None:
+            raise RedisStrictModeError("Distributed Redis is required (REDIS_STRICT_MODE=true) but unavailable.")
+
+    def publish(self, channel: str, message: str) -> int:
+        if self._redis_client is not None:
+            try:
+                return int(self._redis_client.publish(channel, message))
+            except Exception as exc:
+                if self._strict_mode:
+                    raise RedisStrictModeError(f"Redis publish failed in strict mode: {exc}") from exc
+                logger.warning("Redis publish failed; falling back to local broadcast: %s", exc)
+        elif self._strict_mode:
+            raise RedisStrictModeError("Redis publish unavailable in strict mode.")
+        return 0
+
+    def health_check(self) -> dict[str, Any]:
+        if self._redis_client is not None:
+            try:
+                self._redis_client.ping()
+                return {"ok": True, "status": "ok", "mode": "redis", "strict_mode": self._strict_mode}
+            except Exception as exc:
+                return {"ok": False, "status": "error", "mode": "redis", "strict_mode": self._strict_mode, "detail": str(exc)}
+        if self._strict_mode:
+            return {"ok": False, "status": "error", "mode": "unavailable", "strict_mode": True}
+        return {"ok": True, "status": "ok", "mode": self._mode, "strict_mode": False}
 
     def _purge_expired_locked(self) -> None:
         now = time.monotonic()
@@ -106,12 +144,15 @@ class RedisBackend:
         for k in expired_cache:
             del self._lru_cache[k]
 
-    def get(self, key: str) -> Optional[str]:
+    def get(self, key: str, *, strict_consistent: bool = False) -> Optional[str]:
+        if strict_consistent:
+            self.ensure_strict_ready()
         if self._redis_client is not None:
             try:
                 return self._redis_client.get(key)
-            except Exception:
-                pass
+            except Exception as exc:
+                if strict_consistent and self._strict_mode:
+                    raise RedisStrictModeError(f"Redis get failed in strict mode: {exc}") from exc
         with self._lock:
             self._purge_expired_locked()
             if key in self._lru_cache:
@@ -121,13 +162,24 @@ class RedisBackend:
             item = self._kv.get(key)
             return item[0] if item else None
 
-    def set(self, key: str, value: str, ex: Optional[int] = None, nx: bool = False, cache_lru: bool = False) -> bool:
+    def set(
+        self,
+        key: str,
+        value: str,
+        ex: Optional[int] = None,
+        nx: bool = False,
+        cache_lru: bool = False,
+        strict_consistent: bool = False,
+    ) -> bool:
+        if strict_consistent:
+            self.ensure_strict_ready()
         if self._redis_client is not None:
             try:
                 res = self._redis_client.set(key, value, ex=ex, nx=nx)
                 return bool(res)
-            except Exception:
-                pass
+            except Exception as exc:
+                if strict_consistent and self._strict_mode:
+                    raise RedisStrictModeError(f"Redis set failed in strict mode: {exc}") from exc
         with self._lock:
             self._purge_expired_locked()
             if nx and (key in self._kv or key in self._lru_cache):
@@ -276,7 +328,7 @@ class IdempotencyGuard:
         payload_hash = compute_payload_hash(payload_obj)
 
         with self._lock:
-            existing_raw = self._store.get(rkey)
+            existing_raw = self._store.get(rkey, strict_consistent=self._store.strict_mode)
             if existing_raw is not None:
                 record = json.loads(existing_raw)
                 if record.get("payload_hash") != payload_hash:
@@ -303,7 +355,19 @@ class IdempotencyGuard:
                 "payload_hash": payload_hash,
                 "created_at": _utc_iso(),
             }
-            self._store.set(rkey, json.dumps(pending_rec), ex=self._ttl)
+            acquired = self._store.set(
+                rkey,
+                json.dumps(pending_rec),
+                ex=self._ttl,
+                nx=True,
+                strict_consistent=self._store.strict_mode,
+            )
+            if not acquired:
+                raise IdempotencyConflictError(
+                    detail=f"Request with Idempotency-Key '{clean_key}' is already in progress.",
+                    status_code=409,
+                    code="IDEMPOTENCY_IN_PROGRESS",
+                )
             return None, payload_hash
 
     def complete(self, scope: str, key: Optional[str], payload_hash: Optional[str], response: dict[str, Any]) -> None:
@@ -316,7 +380,12 @@ class IdempotencyGuard:
             "response": response,
             "completed_at": _utc_iso(),
         }
-        self._store.set(rkey, json.dumps(completed_rec), ex=self._ttl)
+        self._store.set(
+            rkey,
+            json.dumps(completed_rec),
+            ex=self._ttl,
+            strict_consistent=self._store.strict_mode,
+        )
 
     def release(self, scope: str, key: Optional[str]) -> None:
         """Clear pending lock if validation/concurrency failed before commit so client may retry safely."""
@@ -492,17 +561,61 @@ class FaultTolerantJobManager:
 
 
 class SeatingWebSocketHub:
-    """Real-time WebSocket pub/sub hub pushing seating commits and arrival events to connected clients."""
+    """Real-time WebSocket pub/sub hub supporting cross-instance fan-out via Redis Pub/Sub."""
 
-    def __init__(self) -> None:
+    PUBSUB_CHANNEL = "shunya:ws:broadcast"
+
+    def __init__(self, store: RedisBackend | None = None) -> None:
         self._lock = threading.Lock()
         self._channels: dict[str, set[WebSocket]] = defaultdict(set)
         self._loop: Optional[asyncio.AbstractEventLoop] = None
+        self._store = store
+        self._pubsub_thread: Optional[threading.Thread] = None
+        self._pubsub_stop = threading.Event()
         self.messages_broadcast = 0
+        self.pubsub_messages_received = 0
 
     def register_loop(self, loop: asyncio.AbstractEventLoop) -> None:
         with self._lock:
             self._loop = loop
+        self._ensure_pubsub_listener()
+
+    def _ensure_pubsub_listener(self) -> None:
+        store = self._store or redis_backend
+        client = getattr(store, "_redis_client", None)
+        if client is None or self._pubsub_thread is not None:
+            return
+        self._pubsub_stop.clear()
+
+        def _listen() -> None:
+            try:
+                ps = client.pubsub(ignore_subscribe_messages=True)
+                ps.subscribe(self.PUBSUB_CHANNEL)
+                while not self._pubsub_stop.is_set():
+                    msg = ps.get_message(timeout=0.5)
+                    if not msg or msg.get("type") != "message":
+                        continue
+                    try:
+                        data = json.loads(msg["data"])
+                        channels = data.get("channels") or []
+                        envelope = data.get("envelope") or {}
+                        self.pubsub_messages_received += 1
+                        self._deliver_local(channels, envelope)
+                    except Exception as exc:
+                        logger.debug("Invalid Redis pubsub WS frame: %s", exc)
+                ps.close()
+            except Exception as exc:
+                logger.warning("Redis pubsub listener stopped: %s", exc)
+
+        t = threading.Thread(target=_listen, name="shunya-ws-pubsub", daemon=True)
+        self._pubsub_thread = t
+        t.start()
+
+    def stop_pubsub_listener(self) -> None:
+        self._pubsub_stop.set()
+        if self._pubsub_thread is not None and self._pubsub_thread.is_alive():
+            self._pubsub_thread.join(timeout=1.5)
+        self._pubsub_thread = None
 
     async def connect(self, channel: str, websocket: WebSocket, *, accept: bool = True) -> None:
         self.register_loop(asyncio.get_running_loop())
@@ -535,12 +648,9 @@ class SeatingWebSocketHub:
                     for ws in dead:
                         conns.discard(ws)
 
-    def broadcast(self, channels: list[str] | tuple[str, ...], message: dict[str, Any]) -> None:
-        """Broadcast JSON payload from sync or async FastAPI handlers safely."""
-        envelope = {"timestamp": _utc_iso(), **message}
+    def _deliver_local(self, channels: list[str] | tuple[str, ...], envelope: dict[str, Any]) -> None:
         with self._lock:
             loop = self._loop
-            self.messages_broadcast += 1
             active_targets = [c for c in channels if self._channels.get(c)]
         if not active_targets or loop is None or loop.is_closed():
             return
@@ -562,12 +672,30 @@ class SeatingWebSocketHub:
         except Exception as exc:
             logger.debug("WebSocket broadcast skipped: %s", exc)
 
+    def broadcast(self, channels: list[str] | tuple[str, ...], message: dict[str, Any]) -> None:
+        """Broadcast JSON payload locally or via Redis Pub/Sub across all API instances."""
+        envelope = {"timestamp": _utc_iso(), **message}
+        with self._lock:
+            self.messages_broadcast += 1
+        store = self._store or redis_backend
+        if getattr(store, "_redis_client", None) is not None:
+            published = store.publish(
+                self.PUBSUB_CHANNEL,
+                json.dumps({"channels": list(channels), "envelope": envelope}, default=str),
+            )
+            if published > 0:
+                return
+        self._deliver_local(channels, envelope)
+
     def stats(self) -> dict[str, Any]:
+        store = self._store or redis_backend
         with self._lock:
             return {
                 "active_channels": len(self._channels),
                 "active_connections": sum(len(v) for v in self._channels.values()),
                 "messages_broadcast": self.messages_broadcast,
+                "pubsub_mode": "redis_pubsub" if getattr(store, "_redis_client", None) is not None else "local_only",
+                "pubsub_messages_received": self.pubsub_messages_received,
             }
 
 
@@ -576,4 +704,4 @@ redis_backend = RedisBackend()
 result_cache = OptimisationResultCache(redis_backend)
 idempotency_guard = IdempotencyGuard(redis_backend)
 job_manager = FaultTolerantJobManager()
-ws_hub = SeatingWebSocketHub()
+ws_hub = SeatingWebSocketHub(redis_backend)

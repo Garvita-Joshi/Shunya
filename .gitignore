@@ -14,3 +14,16 @@ dist/
 build/
 frontend/node_modules/
 frontend/dist/
+
+# Environment template (safe placeholders only)
+!.env.example
+
+# Database sidecar files
+data/*.db-*
+
+# Terraform local and sensitive files
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+crash.log

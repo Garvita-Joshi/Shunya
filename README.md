@@ -60,3 +60,80 @@ npm --prefix frontend run build
 - Phase 4B What-If Simulator & Infeasibility Core spec: [docs/WHAT_IF_SIMULATION.md](docs/WHAT_IF_SIMULATION.md)
 - Extended System Architecture, Benchmarks & AWS notes: [docs/EXTENDED_SYSTEM_ARCHITECTURE.md](docs/EXTENDED_SYSTEM_ARCHITECTURE.md)
 - Beginner-friendly team handover guide: [HANDOVER.md](HANDOVER.md)
+
+---
+
+## Distributed Backend Architecture (`feature/distributed-backend`)
+
+Existing single-instance defaults (`SQLite`, `RUNTIME_BACKEND=local`, `QUEUE_BACKEND=local`, `REDIS_STRICT_MODE=false`) remain preserved for zero-dependency local and EC2 runs. Optional distributed components activate via environment flags.
+
+### Existing vs. Upgraded Architecture
+
+```mermaid
+flowchart LR
+    Client["React SPA / QR Scanner"] --> API["FastAPI API (Dockerfile.api)"]
+    API --> PG["SQLite (default) or RDS PostgreSQL"]
+    API --> Redis["Redis (Cache, Rate Limit, Idempotency, WS Pub/Sub)"]
+    API --> DDB["DynamoDB Single-Table Runtime (optional) + S3 Overflow (>320KB)"]
+    API --> SQS["AWS SQS Optimisation Queue"]
+    SQS --> Worker["Independent Worker (Dockerfile.worker)"]
+    SQS -. "maxReceiveCount=3" .-> DLQ["SQS Dead Letter Queue"]
+    Worker --> DDB
+    Worker --> PG
+```
+
+### Feature Flags & Configuration
+
+Copy `.env.example` to `.env` (contains safe placeholders only):
+- `DATABASE_URL`: SQLite default (`sqlite:///./data/shunya_saas.db`) or PostgreSQL (`postgresql+psycopg://...`) with `QueuePool`.
+- `RUNTIME_BACKEND`: `local` (default) or `dynamodb` (single-table PK/SK, conditional OCC writes, TTL, zero scans, S3 overflow >320 KB).
+- `QUEUE_BACKEND`: `local` (default ThreadPool) or `sqs` (decoupled SQS worker with visibility heartbeat, idempotent consumption, bounded retries, DLQ).
+- `REDIS_URL` & `REDIS_STRICT_MODE`: Set `REDIS_STRICT_MODE=true` in multi-instance mode to fail closed (HTTP `503`) rather than falling back to isolated in-memory state.
+- `LOG_JSON`: Set `true` for CloudWatch-compatible structured JSON logs with `X-Correlation-ID`.
+
+### Local Distributed Stack (Docker Compose)
+
+```bash
+# Start Postgres 16, Redis 7, LocalStack (DynamoDB/SQS/S3), and API
+docker compose up --build
+
+# Include the independent SQS worker container
+docker compose --profile distributed up --build
+```
+
+### SQLite → PostgreSQL Migration & Rollback
+
+```bash
+# 1. Dry-run inspection
+python scripts/migrate_sqlite_to_postgres.py --sqlite-path data/shunya_saas.db --postgres-url "$DATABASE_URL" --dry-run
+
+# 2. Backup SQLite, run Alembic migrations, copy rows in FK order, reset sequences, and validate row counts
+python scripts/migrate_sqlite_to_postgres.py --sqlite-path data/shunya_saas.db --postgres-url "$DATABASE_URL"
+
+# 3. Validate only
+python scripts/migrate_sqlite_to_postgres.py --sqlite-path data/shunya_saas.db --postgres-url "$DATABASE_URL" --validate-only
+
+# 4. Rollback using timestamped backup
+python scripts/migrate_sqlite_to_postgres.py --rollback backups/<timestamp>.db --sqlite-path data/shunya_saas.db
+```
+
+### Health, Observability & QR Check-In APIs
+
+- `GET /api/health/live` — Liveness probe returning `X-Correlation-ID`.
+- `GET /api/health/ready` — Readiness probe checking DB, Redis, and optional DynamoDB (`200` or `503`).
+- `POST /api/jobs/optimise` & `GET /api/jobs/{job_id}` — Async optimisation jobs via local or SQS backend with `Idempotency-Key` support.
+- `POST /api/v1/ops/weddings/{wedding_id}/guests/{solver_guest_id}/qr-token` — Issue signed HMAC-SHA256 QR token (planner RBAC).
+- `POST /api/v1/ops/weddings/{wedding_id}/checkin/qr` — Idempotent guest check-in with duplicate scan prevention, `OutboxEvent` persistence, and real-time WebSocket notification.
+- `GET /api/v1/ops/weddings/{wedding_id}/checkins` — List wedding check-ins (tenant-isolated).
+
+### Load Testing (Locust)
+
+```bash
+SHUNYA_AUTH_TOKEN="<jwt>" .venv/bin/locust -f tests/locustfile.py --host http://127.0.0.1:8000 --headless -u 10 -r 2 -t 30s
+```
+
+### Infrastructure as Code & CI/CD
+
+- **CI (`.github/workflows/ci.yml`):** Automated `pytest` + Vite production build.
+- **Manual Deploy (`.github/workflows/deploy.yml`):** `workflow_dispatch` placeholder documenting required AWS secrets & rollback procedure.
+- **Terraform (`infra/terraform/`):** Blueprint for DynamoDB runtime table (TTL + PITR), S3 overflow bucket, SQS queue + DLQ, optional RDS PostgreSQL, and least-privilege IAM policy. **Not applied automatically.**

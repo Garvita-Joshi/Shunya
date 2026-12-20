@@ -23,6 +23,7 @@ from .seed import (
     seed_roles_and_permissions,
 )
 from .user import User
+from .distributed import GuestCheckIn, OutboxEvent
 from .operations import (
     BudgetItem,
     FUNCTION_RSVP_STATUSES,
@@ -67,6 +68,8 @@ __all__ = [
     "FamilyGroup",
     "FunctionGuestInvitation",
     "GuestProfile",
+    "GuestCheckIn",
+    "OutboxEvent",
     "Invitation",
     "Notification",
     "ORG_APPROVAL_STATUSES",

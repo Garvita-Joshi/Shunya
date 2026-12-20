@@ -204,7 +204,7 @@ def upgrade() -> None:
     op.create_index(op.f("ix_budget_items_wedding_id"), "budget_items", ["wedding_id"], unique=False)
 
     # 5. Alter weddings (extend lifecycle columns & status CHECK)
-    with op.batch_alter_table("weddings", recreate="always") as batch_op:
+    with op.batch_alter_table("weddings", recreate="always" if op.get_bind().dialect.name == "sqlite" else "never") as batch_op:
         batch_op.add_column(sa.Column("description", sa.Text(), nullable=False, server_default=""))
         batch_op.add_column(sa.Column("contact_email", sa.String(length=255), nullable=False, server_default=""))
         batch_op.add_column(sa.Column("contact_phone", sa.String(length=32), nullable=False, server_default=""))
@@ -217,7 +217,7 @@ def upgrade() -> None:
         )
 
     # 6. Alter wedding_functions (link venue & add operational details)
-    with op.batch_alter_table("wedding_functions", recreate="always") as batch_op:
+    with op.batch_alter_table("wedding_functions", recreate="always" if op.get_bind().dialect.name == "sqlite" else "never") as batch_op:
         batch_op.add_column(sa.Column("venue_id", sa.Integer(), nullable=True))
         batch_op.add_column(sa.Column("description", sa.String(length=500), nullable=False, server_default=""))
         batch_op.add_column(sa.Column("location_address", sa.String(length=300), nullable=False, server_default=""))
@@ -232,7 +232,7 @@ def upgrade() -> None:
         )
 
     # 7. Alter guest_profiles (richer guest fields & family_group_id)
-    with op.batch_alter_table("guest_profiles", recreate="always") as batch_op:
+    with op.batch_alter_table("guest_profiles", recreate="always" if op.get_bind().dialect.name == "sqlite" else "never") as batch_op:
         batch_op.add_column(sa.Column("family_group_id", sa.Integer(), nullable=True))
         batch_op.add_column(sa.Column("relationship_category", sa.String(length=64), nullable=False, server_default="family"))
         batch_op.add_column(sa.Column("invitation_status", sa.String(length=24), nullable=False, server_default="invited"))
@@ -241,7 +241,7 @@ def upgrade() -> None:
         batch_op.add_column(sa.Column("dietary_preference", sa.String(length=120), nullable=False, server_default=""))
         batch_op.add_column(sa.Column("accessibility_needs", sa.String(length=160), nullable=False, server_default=""))
         batch_op.add_column(sa.Column("notes", sa.String(length=400), nullable=False, server_default=""))
-        batch_op.add_column(sa.Column("is_active", sa.Boolean(), nullable=False, server_default=sa.text("1")))
+        batch_op.add_column(sa.Column("is_active", sa.Boolean(), nullable=False, server_default=sa.true()))
         batch_op.create_foreign_key(
             op.f("fk_guest_profiles_family_group_id_family_groups"),
             "family_groups",
@@ -299,7 +299,7 @@ def upgrade() -> None:
     op.create_index(op.f("ix_function_guest_invitations_wedding_id"), "function_guest_invitations", ["wedding_id"], unique=False)
 
     # 9. Alter wedding_tasks (support blocked/cancelled/not_started + start_date/notes)
-    with op.batch_alter_table("wedding_tasks", recreate="always") as batch_op:
+    with op.batch_alter_table("wedding_tasks", recreate="always" if op.get_bind().dialect.name == "sqlite" else "never") as batch_op:
         batch_op.add_column(sa.Column("start_date", sa.String(length=24), nullable=True))
         batch_op.add_column(sa.Column("progress_notes", sa.Text(), nullable=False, server_default=""))
         batch_op.add_column(sa.Column("blocker_note", sa.String(length=500), nullable=False, server_default=""))
@@ -311,7 +311,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    with op.batch_alter_table("wedding_tasks", recreate="always") as batch_op:
+    with op.batch_alter_table("wedding_tasks", recreate="always" if op.get_bind().dialect.name == "sqlite" else "never") as batch_op:
         batch_op.drop_constraint("valid_task_status", type_="check")
         batch_op.create_check_constraint(
             "valid_task_status",
@@ -323,7 +323,7 @@ def downgrade() -> None:
 
     op.drop_table("function_guest_invitations")
 
-    with op.batch_alter_table("guest_profiles", recreate="always") as batch_op:
+    with op.batch_alter_table("guest_profiles", recreate="always" if op.get_bind().dialect.name == "sqlite" else "never") as batch_op:
         batch_op.drop_constraint(op.f("fk_guest_profiles_family_group_id_family_groups"), type_="foreignkey")
         batch_op.drop_column("is_active")
         batch_op.drop_column("notes")
@@ -335,7 +335,7 @@ def downgrade() -> None:
         batch_op.drop_column("relationship_category")
         batch_op.drop_column("family_group_id")
 
-    with op.batch_alter_table("wedding_functions", recreate="always") as batch_op:
+    with op.batch_alter_table("wedding_functions", recreate="always" if op.get_bind().dialect.name == "sqlite" else "never") as batch_op:
         batch_op.drop_constraint(op.f("fk_wedding_functions_venue_id_wedding_venues"), type_="foreignkey")
         batch_op.drop_column("instructions")
         batch_op.drop_column("expected_attendance")
@@ -343,7 +343,7 @@ def downgrade() -> None:
         batch_op.drop_column("description")
         batch_op.drop_column("venue_id")
 
-    with op.batch_alter_table("weddings", recreate="always") as batch_op:
+    with op.batch_alter_table("weddings", recreate="always" if op.get_bind().dialect.name == "sqlite" else "never") as batch_op:
         batch_op.drop_constraint("valid_wedding_status", type_="check")
         batch_op.create_check_constraint(
             "valid_wedding_status",

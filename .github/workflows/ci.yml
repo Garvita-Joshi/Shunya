@@ -24,11 +24,19 @@ jobs:
 
       - name: Run pytest suite
         env:
-          APP_ENV: testing
+          APP_ENV: development
           RUNTIME_BACKEND: local
           QUEUE_BACKEND: local
           REDIS_STRICT_MODE: "false"
-        run: pytest -q
+        run: |
+          TEST_DIR="$(mktemp -d)"
+          find data -maxdepth 1 -type f -name '*.json' -exec cp {} "$TEST_DIR/" \\;
+          test -f "$TEST_DIR/wedding_50_full.json"
+          export JWT_SECRET_KEY="$(python -c 'import secrets; print(secrets.token_hex(32))')"
+          export SHUNYA_DATA_DIR="$TEST_DIR"
+          export SHUNYA_DB_PATH="$TEST_DIR/shunya_platform.db"
+          export DATABASE_URL="sqlite:///$TEST_DIR/shunya_saas.db"
+          pytest -q
 
   frontend-build:
     runs-on: ubuntu-latest

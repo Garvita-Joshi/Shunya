@@ -89,9 +89,19 @@ class SlidingWindowRateLimiter:
                 return
             except HTTPException:
                 raise
-            except Exception:
+            except Exception as exc:
+                if getattr(redis_backend, "strict_mode", False):
+                    raise HTTPException(
+                        status_code=503,
+                        detail="Distributed rate limiter unavailable (REDIS_STRICT_MODE=true).",
+                    ) from exc
                 # Fall through cleanly to local in-memory limiter if Redis hiccups
                 pass
+        elif getattr(redis_backend, "strict_mode", False):
+            raise HTTPException(
+                status_code=503,
+                detail="Distributed rate limiter unavailable (REDIS_STRICT_MODE=true).",
+            )
 
         with self._lock:
             dq = self._windows[full_key]

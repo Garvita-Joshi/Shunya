@@ -96,6 +96,27 @@ class Settings:
     initial_admin_email: str | None = None
     initial_admin_password: str | None = None
     initial_admin_name: str = "Shunya Platform Admin"
+    # Distributed & Cloud Architecture Settings (all optional, local defaults preserved)
+    runtime_backend: str = "local"  # "local" | "dynamodb"
+    queue_backend: str = "local"  # "local" | "sqs"
+    redis_url: str = ""
+    redis_strict_mode: bool = False
+    aws_region: str = "ap-south-1"
+    dynamodb_table_name: str = "shunya-runtime"
+    dynamodb_endpoint_url: str = ""
+    dynamodb_ttl_seconds: int = 86400
+    s3_overflow_bucket: str = ""
+    sqs_queue_url: str = ""
+    sqs_dlq_url: str = ""
+    sqs_endpoint_url: str = ""
+    sqs_visibility_timeout_seconds: int = 120
+    sqs_wait_time_seconds: int = 10
+    db_pool_size: int = 10
+    db_max_overflow: int = 20
+    db_pool_timeout: int = 30
+    db_pool_recycle: int = 1800
+    qr_checkin_ttl_hours: int = 72
+    log_json: bool = False
 
     def validate_startup_safety(self) -> None:
         """Fail fast if unsafe development settings are enabled outside development."""
@@ -149,6 +170,33 @@ def get_settings() -> Settings:
         os.environ.get("INITIAL_ADMIN_NAME", "Shunya Platform Admin").strip()
         or "Shunya Platform Admin"
     )
+    runtime_backend = os.environ.get("RUNTIME_BACKEND", "local").strip().lower() or "local"
+    if runtime_backend not in {"local", "dynamodb"}:
+        runtime_backend = "local"
+    queue_backend = os.environ.get("QUEUE_BACKEND", "local").strip().lower() or "local"
+    if queue_backend not in {"local", "sqs"}:
+        queue_backend = "local"
+    redis_url = os.environ.get("REDIS_URL", "").strip()
+    redis_strict_mode = _parse_bool(os.environ.get("REDIS_STRICT_MODE"), default=False)
+    aws_region = (
+        os.environ.get("AWS_REGION", os.environ.get("AWS_DEFAULT_REGION", "ap-south-1")).strip()
+        or "ap-south-1"
+    )
+    dynamodb_table_name = os.environ.get("DYNAMODB_TABLE_NAME", "shunya-runtime").strip() or "shunya-runtime"
+    dynamodb_endpoint_url = os.environ.get("DYNAMODB_ENDPOINT_URL", "").strip()
+    dynamodb_ttl_seconds = max(300, int(os.environ.get("DYNAMODB_TTL_SECONDS", "86400")))
+    s3_overflow_bucket = os.environ.get("S3_OVERFLOW_BUCKET", "").strip()
+    sqs_queue_url = os.environ.get("SQS_QUEUE_URL", "").strip()
+    sqs_dlq_url = os.environ.get("SQS_DLQ_URL", "").strip()
+    sqs_endpoint_url = os.environ.get("SQS_ENDPOINT_URL", "").strip()
+    sqs_visibility_timeout_seconds = max(15, int(os.environ.get("SQS_VISIBILITY_TIMEOUT_SECONDS", "120")))
+    sqs_wait_time_seconds = max(1, min(20, int(os.environ.get("SQS_WAIT_TIME_SECONDS", "10"))))
+    db_pool_size = max(1, int(os.environ.get("DB_POOL_SIZE", "10")))
+    db_max_overflow = max(0, int(os.environ.get("DB_MAX_OVERFLOW", "20")))
+    db_pool_timeout = max(5, int(os.environ.get("DB_POOL_TIMEOUT", "30")))
+    db_pool_recycle = max(60, int(os.environ.get("DB_POOL_RECYCLE", "1800")))
+    qr_checkin_ttl_hours = max(1, int(os.environ.get("QR_CHECKIN_TTL_HOURS", "72")))
+    log_json = _parse_bool(os.environ.get("SHUNYA_LOG_JSON"), default=(app_env != "development"))
 
     return Settings(
         app_env=app_env,
@@ -183,4 +231,24 @@ def get_settings() -> Settings:
         initial_admin_email=initial_admin_email,
         initial_admin_password=initial_admin_password,
         initial_admin_name=initial_admin_name,
+        runtime_backend=runtime_backend,
+        queue_backend=queue_backend,
+        redis_url=redis_url,
+        redis_strict_mode=redis_strict_mode,
+        aws_region=aws_region,
+        dynamodb_table_name=dynamodb_table_name,
+        dynamodb_endpoint_url=dynamodb_endpoint_url,
+        dynamodb_ttl_seconds=dynamodb_ttl_seconds,
+        s3_overflow_bucket=s3_overflow_bucket,
+        sqs_queue_url=sqs_queue_url,
+        sqs_dlq_url=sqs_dlq_url,
+        sqs_endpoint_url=sqs_endpoint_url,
+        sqs_visibility_timeout_seconds=sqs_visibility_timeout_seconds,
+        sqs_wait_time_seconds=sqs_wait_time_seconds,
+        db_pool_size=db_pool_size,
+        db_max_overflow=db_max_overflow,
+        db_pool_timeout=db_pool_timeout,
+        db_pool_recycle=db_pool_recycle,
+        qr_checkin_ttl_hours=qr_checkin_ttl_hours,
+        log_json=log_json,
     )

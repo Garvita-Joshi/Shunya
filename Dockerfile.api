@@ -1,0 +1,35 @@
+# Shunya FastAPI Backend Container
+FROM python:3.12-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    LOG_JSON=true
+
+WORKDIR /app
+
+# Install runtime dependencies
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    curl \
+    libstdc++6 \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY requirements.txt .
+RUN pip install --upgrade pip && pip install -r requirements.txt
+
+COPY src/ ./src/
+COPY backend/ ./backend/
+COPY alembic/ ./alembic/
+COPY alembic.ini .
+COPY data/ ./data/
+
+# Run as non-root user
+RUN useradd --create-home --shell /bin/bash shunya && chown -R shunya:shunya /app
+USER shunya
+
+EXPOSE 8000
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+    CMD curl -fsS http://127.0.0.1:8000/api/health/live || exit 1
+
+CMD ["uvicorn", "backend.app:app", "--host", "0.0.0.0", "--port", "8000"]

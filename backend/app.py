@@ -13,12 +13,14 @@ from urllib.parse import urlparse
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from .core.config import get_allowed_origins, get_settings
-from .core.database import get_db, get_session_factory
+from .core.database import check_database_health, get_db, get_session_factory
+from .core.logging import CorrelationIdMiddleware, configure_structured_logging, get_correlation_id
 from .core.rate_limit import (
     enforce_authenticated_solver_rate_limit,
     enforce_public_solver_rate_limit,
@@ -36,9 +38,12 @@ from .core.solver_limits import (
     enforce_public_phase1_limits,
     solver_gate,
 )
+from .services.dynamodb_runtime import get_dynamodb_repository
+from .services.job_queue import get_job_queue_backend
 from .services.redis_runtime import (
     IdempotencyConflictError,
     JobRecord,
+    RedisStrictModeError,
     VersionConflictError,
     idempotency_guard,
     job_manager,
@@ -113,6 +118,9 @@ class DynamicCORSMiddleware(CORSMiddleware):
         return origin.rstrip("/") in allowed
 
 
+configure_structured_logging(json_logs=get_settings().log_json)
+
+app.add_middleware(CorrelationIdMiddleware)
 app.add_middleware(
     DynamicCORSMiddleware,
     allow_origins=get_allowed_origins(),
@@ -120,6 +128,18 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.exception_handler(RedisStrictModeError)
+async def _redis_strict_mode_handler(_request: Request, exc: RedisStrictModeError) -> JSONResponse:
+    return JSONResponse(
+        status_code=503,
+        content={
+            "detail": str(exc),
+            "code": "REDIS_UNAVAILABLE",
+            "correlation_id": get_correlation_id(),
+        },
+    )
 
 
 class CompareRequest(BaseModel):
@@ -195,6 +215,39 @@ def _load_presets() -> list[dict[str, Any]]:
 @app.get("/api/health")
 def health() -> dict[str, str]:
     return {"status": "ok"}
+
+
+@app.get("/api/health/live")
+def health_live() -> dict[str, str]:
+    return {"status": "alive", "correlation_id": get_correlation_id()}
+
+
+@app.get("/api/health/ready")
+def health_ready() -> JSONResponse:
+    settings = get_settings()
+    db_status = check_database_health()
+    redis_status = redis_backend.health_check()
+    components: dict[str, Any] = {
+        "database": db_status,
+        "redis": redis_status,
+    }
+    ready = bool(db_status.get("ok", db_status.get("status") == "ok"))
+    if settings.redis_strict_mode and not bool(redis_status.get("ok", redis_status.get("status") == "ok")):
+        ready = False
+    if settings.runtime_backend == "dynamodb":
+        ddb_repo = get_dynamodb_repository()
+        ddb_status = ddb_repo.health_check() if ddb_repo is not None else {"status": "error", "error": "DynamoDB repository not configured"}
+        components["dynamodb"] = ddb_status
+        if not bool(ddb_status.get("ok", ddb_status.get("status") == "ok")):
+            ready = False
+    payload = {
+        "status": "ready" if ready else "degraded",
+        "runtime_backend": settings.runtime_backend,
+        "queue_backend": settings.queue_backend,
+        "correlation_id": get_correlation_id(),
+        "components": components,
+    }
+    return JSONResponse(status_code=200 if ready else 503, content=payload)
 
 
 @app.get("/api/presets")
@@ -680,6 +733,17 @@ def init_phase2_session(
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     _bind_session_owner(sess.session_id, ctx, wedding_id=req.wedding_id)
+    if get_settings().runtime_backend == "dynamodb":
+        ddb = get_dynamodb_repository()
+        if ddb is not None:
+            ddb.create_session(
+                session_id=sess.session_id,
+                problem_dict=sess.problem.to_dict(),
+                assignments=payload.get("current_assignments") or {},
+                owner_user_id=ctx.user.id,
+                organisation_id=ctx.organisation_id,
+                wedding_id=req.wedding_id,
+            )
     return payload
 
 
@@ -760,6 +824,40 @@ def apply_phase2_event(
         raise
 
     out = result.to_dict()
+    if get_settings().runtime_backend == "dynamodb" and out.get("committed") and not out.get("idempotent_replay"):
+        ddb = get_dynamodb_repository()
+        if ddb is not None:
+            expected_v = req.expected_version if req.expected_version is not None else max(int(out.get("version", 1)) - 1, 0)
+            try:
+                ddb.record_event_idempotent(
+                    session_id=session_id,
+                    event_id=str(event.event_id),
+                    event_type=str(event.event_type),
+                    version=int(out.get("version", 1)),
+                    committed=True,
+                    result_summary={
+                        "message": out.get("message"),
+                        "relocated_guest_ids": out.get("relocated_guest_ids") or [],
+                        "added_guest_ids": out.get("added_guest_ids") or [],
+                    },
+                )
+                ddb.update_session_cas(
+                    session_id=session_id,
+                    expected_version=expected_v,
+                    problem_dict=out.get("problem") or {},
+                    assignments=out.get("after_assignments") or {},
+                )
+            except VersionConflictError as exc:
+                idempotency_guard.release(idem_scope, effective_idem_key)
+                raise HTTPException(
+                    status_code=409,
+                    detail={
+                        "message": str(exc),
+                        "code": "VERSION_CONFLICT",
+                        "expected_version": exc.expected_version,
+                        "current_version": exc.current_version,
+                    },
+                ) from exc
     idempotency_guard.complete(idem_scope, effective_idem_key, payload_hash, out)
 
     if out.get("committed") and not out.get("idempotent_replay"):
@@ -1466,18 +1564,33 @@ def submit_optimisation_job(
             },
         )
 
-    job = job_manager.submit(
-        job_type="optimisation",
-        fn=_run_job,
+    queue_backend = get_job_queue_backend()
+    job_payload: dict[str, Any] = {
+        "problem": req.problem,
+        "session_id": req.session_id,
+        "strategy": req.strategy,
+        "mode": req.mode,
+        "time_limit_seconds": req.time_limit_seconds,
+        "expected_version": req.expected_version,
+        "max_retries": req.max_retries,
+        "simulate_transient_failures": req.simulate_transient_failures,
+        "owner_user_id": ctx.user.id,
+        "organisation_id": ctx.organisation_id,
+        "wedding_id": effective_wedding_id,
+    }
+    job_dict = queue_backend.enqueue_optimisation(
+        payload=job_payload,
         max_retries=req.max_retries,
         expected_version=req.expected_version,
         owner_user_id=ctx.user.id,
         organisation_id=ctx.organisation_id,
         wedding_id=effective_wedding_id,
         session_id=req.session_id,
+        correlation_id=get_correlation_id(),
+        local_fn=_run_job,
         on_update=_broadcast_job,
     )
-    out = {"job": job.to_dict()}
+    out = {"job": job_dict}
     idempotency_guard.complete(idem_scope, idempotency_key, payload_hash, out)
     return out
 
@@ -1489,10 +1602,24 @@ def get_optimisation_job(
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     job = job_manager.get(job_id)
-    if job is None:
+    if job is not None:
+        _assert_job_access(db, ctx, job)
+        return {"job": job.to_dict()}
+
+    job_dict = get_job_queue_backend().get_job(job_id)
+    if job_dict is None:
         raise HTTPException(status_code=404, detail=f"Job '{job_id}' not found.")
-    _assert_job_access(db, ctx, job)
-    return {"job": job.to_dict()}
+    job_stub = JobRecord(
+        job_id=str(job_dict.get("job_id", job_id)),
+        job_type=str(job_dict.get("job_type", "optimisation")),
+        status=str(job_dict.get("status", "QUEUED")),
+        owner_user_id=job_dict.get("owner_user_id"),
+        organisation_id=job_dict.get("organisation_id"),
+        wedding_id=job_dict.get("wedding_id"),
+        session_id=job_dict.get("session_id"),
+    )
+    _assert_job_access(db, ctx, job_stub)
+    return {"job": job_dict}
 
 
 @app.get("/api/runtime/status")
@@ -1500,11 +1627,16 @@ def get_runtime_status(
     _ctx: AuthContext = Depends(require_runtime_operator),
 ) -> dict[str, Any]:
     """Expose real-time Redis cache, idempotency guard, fault-tolerant job/DLQ, and WebSocket metrics."""
+    settings = get_settings()
     return {
+        "runtime_backend": settings.runtime_backend,
+        "queue_backend": settings.queue_backend,
+        "redis_strict_mode": settings.redis_strict_mode,
         "cache": result_cache.stats(),
         "idempotency": idempotency_guard.stats(),
         "jobs": job_manager.snapshot(),
         "websocket": ws_hub.stats(),
+        "redis": redis_backend.health_check(),
     }
 
 

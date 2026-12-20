@@ -5,8 +5,9 @@ from __future__ import annotations
 from collections.abc import Iterator
 from typing import Any
 
-from sqlalchemy import Engine, MetaData, create_engine, event
+from sqlalchemy import Engine, MetaData, create_engine, event, text
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
+from sqlalchemy.pool import QueuePool
 
 from .config import DATA_DIR, get_settings
 
@@ -26,16 +27,39 @@ class Base(DeclarativeBase):
     metadata = MetaData(naming_convention=NAMING_CONVENTION)
 
 
+def normalize_database_url(database_url: str | None = None) -> str:
+    """Normalize PostgreSQL URLs to use psycopg v3 while keeping SQLite defaults unchanged."""
+    url = (database_url or get_settings().database_url).strip()
+    if url.startswith("postgres://"):
+        return "postgresql+psycopg://" + url[len("postgres://") :]
+    if url.startswith("postgresql://") and "+" not in url.split("://", 1)[0]:
+        return "postgresql+psycopg://" + url[len("postgresql://") :]
+    return url
+
+
 def build_engine(database_url: str | None = None, *, echo: bool = False) -> Engine:
-    """Create a configured SQLAlchemy Engine (enforcing SQLite foreign keys automatically)."""
-    url = database_url or get_settings().database_url
+    """Create a configured SQLAlchemy Engine (SQLite FK pragmas or PostgreSQL QueuePool)."""
+    cfg = get_settings()
+    url = normalize_database_url(database_url)
     connect_args: dict[str, Any] = {}
+    engine_kwargs: dict[str, Any] = {"echo": echo, "future": True}
 
     if url.startswith("sqlite"):
         DATA_DIR.mkdir(parents=True, exist_ok=True)
         connect_args["check_same_thread"] = False
+    elif url.startswith("postgresql"):
+        engine_kwargs.update(
+            {
+                "poolclass": QueuePool,
+                "pool_size": cfg.db_pool_size,
+                "max_overflow": cfg.db_max_overflow,
+                "pool_timeout": cfg.db_pool_timeout,
+                "pool_recycle": cfg.db_pool_recycle,
+                "pool_pre_ping": True,
+            }
+        )
 
-    engine = create_engine(url, echo=echo, future=True, connect_args=connect_args)
+    engine = create_engine(url, connect_args=connect_args, **engine_kwargs)
 
     if url.startswith("sqlite"):
         @event.listens_for(engine, "connect")
@@ -45,6 +69,15 @@ def build_engine(database_url: str | None = None, *, echo: bool = False) -> Engi
             cursor.close()
 
     return engine
+
+
+def check_database_health(engine: Engine | None = None) -> dict[str, Any]:
+    """Execute a lightweight SELECT 1 probe for readiness checks."""
+    target = engine or get_engine()
+    dialect = target.dialect.name
+    with target.connect() as conn:
+        conn.execute(text("SELECT 1"))
+    return {"status": "ok", "dialect": dialect}
 
 
 def build_session_factory(engine: Engine) -> sessionmaker[Session]:

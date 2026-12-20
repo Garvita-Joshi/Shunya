@@ -57,6 +57,7 @@ def _build_warm_start_assignments(
     problem: SeatingProblem,
     forced_assignments: dict[int, int] | None = None,
     allocation_mode: str = "best_possible",
+    rescue_cold_elderly: bool = False,
 ) -> dict[int, int] | None:
     """Construct a fast, hard-constraint-valid initial assignment for CP-SAT warm-starting.
 
@@ -77,7 +78,11 @@ def _build_warm_start_assignments(
         r.enforcement == "hard" for r in problem.active_diplomacy_rules()
     ):
         # Let solve_greedy's atomic mandatory-group & hard-diplomacy placement handle cleanly
-        greedy_sol = solve_greedy(problem, allocation_mode=allocation_mode)
+        greedy_sol = solve_greedy(
+            problem,
+            allocation_mode=allocation_mode,
+            rescue_cold_elderly=rescue_cold_elderly,
+        )
         if not forced_assignments and greedy_sol.feasible and not greedy_sol.hard_violations:
             return greedy_sol.assignments
         return None
@@ -371,7 +376,8 @@ def _build_warm_start_assignments(
 
     if not failed_block_heuristic and (is_best_possible or len(assignments) == len(active_guests)):
         preserve_prev = bool(
-            cfg.minimum_movement
+            not rescue_cold_elderly
+            and cfg.minimum_movement
             and any(g.previous_table is not None for g in active_guests)
             and getattr(problem.event_config, "optimisation_mode", "weighted") == "lexicographic"
         )
@@ -395,7 +401,11 @@ def _build_warm_start_assignments(
 
     # 5. Secondary fallback to standard Greedy baseline (only when no counterfactual pins)
     if not forced_assignments:
-        greedy_sol = solve_greedy(problem, allocation_mode=allocation_mode)
+        greedy_sol = solve_greedy(
+            problem,
+            allocation_mode=allocation_mode,
+            rescue_cold_elderly=rescue_cold_elderly,
+        )
         if greedy_sol.feasible and not greedy_sol.hard_violations:
             return greedy_sol.assignments
     return None
@@ -436,6 +446,7 @@ def _lns_cpsat_polish(
     deadline: float,
     forced_assignments: dict[int, int] | None = None,
     allocation_mode: str = "best_possible",
+    rescue_cold_elderly: bool = False,
 ) -> dict[int, int]:
     """Refine a large-scale assignment via exact CP-SAT Large Neighborhood Search (LNS).
 
@@ -464,6 +475,16 @@ def _lns_cpsat_polish(
     def _is_better(cand_assignments: dict[int, int], cand_bd) -> bool:
         def _rank(assn: dict[int, int], bd) -> tuple[int, ...]:
             if mode == "lexicographic":
+                if rescue_cold_elderly:
+                    return (
+                        -len(assn),
+                        bd.wheelchair_unallocated,
+                        bd.elderly_without_heater,
+                        bd.grandparents_without_warm,
+                        bd.guests_moved,
+                        bd.family_splits,
+                        bd.total_penalty,
+                    )
                 return (
                     -len(assn),
                     bd.wheelchair_unallocated,
@@ -701,6 +722,7 @@ def _lns_cpsat_polish(
                 _allow_decompose=False,
                 allocation_mode="strict",
                 _prioritize_comfort=True,
+                rescue_cold_elderly=rescue_cold_elderly,
             )
             if not sub_sol.feasible:
                 continue
@@ -953,6 +975,7 @@ def _solve_cpsat_large_scale(
     forced_assignments: dict[int, int] | None = None,
     allocation_mode: str = "best_possible",
     warnings: list[DiagnosticIssue] | None = None,
+    rescue_cold_elderly: bool = False,
 ) -> SeatingSolution:
     """Scalable CP-SAT solver for mega-scale weddings (500 to 10,000+ guests).
 
@@ -972,7 +995,10 @@ def _solve_cpsat_large_scale(
 
     # Step 1: Fast global constructive solution
     assignments = _build_warm_start_assignments(
-        problem, forced_assignments=forced_assignments, allocation_mode=allocation_mode
+        problem,
+        forced_assignments=forced_assignments,
+        allocation_mode=allocation_mode,
+        rescue_cold_elderly=rescue_cold_elderly,
     )
 
     # Step 2: If constructive heuristic could not place everyone (e.g., tight swaps in strict mode),
@@ -1011,7 +1037,7 @@ def _solve_cpsat_large_scale(
     heater_assignments = _select_greedy_movable_heaters(problem, assignments)
 
     # Step 3: Refine with exact CP-SAT LNS over hotspot batches (and preserve elderly heater priority)
-    if mode != "lexicographic":
+    if mode != "lexicographic" or rescue_cold_elderly:
         assignments = repair_elderly_heater_swaps(
             problem,
             assignments,
@@ -1037,9 +1063,10 @@ def _solve_cpsat_large_scale(
                 deadline,
                 forced_assignments=forced_assignments,
                 allocation_mode=allocation_mode,
+                rescue_cold_elderly=rescue_cold_elderly,
             )
             heater_assignments = _select_greedy_movable_heaters(problem, assignments)
-            if mode != "lexicographic":
+            if mode != "lexicographic" or rescue_cold_elderly:
                 assignments = repair_elderly_heater_swaps(
                     problem,
                     assignments,
@@ -1120,6 +1147,7 @@ def solve_cpsat(
     _allow_decompose: bool = True,
     allocation_mode: str | None = None,
     _prioritize_comfort: bool = False,
+    rescue_cold_elderly: bool = False,
 ) -> SeatingSolution:
     """Solve the wedding seating problem using Google OR-Tools CP-SAT.
 
@@ -1405,6 +1433,7 @@ def solve_cpsat(
             forced_assignments=forced_assignments,
             allocation_mode=eff_mode,
             warnings=warnings,
+            rescue_cold_elderly=rescue_cold_elderly,
         )
 
     model = cp_model.CpModel()
@@ -2194,7 +2223,10 @@ def solve_cpsat(
 
     # Fast warm-start solution (~10 ms on 400 guests) so CP-SAT starts from a valid incumbent
     warm_start_assignments = _build_warm_start_assignments(
-        problem, forced_assignments=forced_assignments, allocation_mode=eff_mode
+        problem,
+        forced_assignments=forced_assignments,
+        allocation_mode=eff_mode,
+        rescue_cold_elderly=rescue_cold_elderly,
     )
 
     def _model_counts() -> tuple[int, int]:
@@ -2274,7 +2306,12 @@ def solve_cpsat(
     # -----------------------------------------------------------------------
     if mode == "lexicographic" and has_previous_seating:
         stage1_limit = max(0.5, time_limit_seconds * 0.5)
-        if is_best_possible:
+        if rescue_cold_elderly and comfort_miss_terms:
+            s1_obj: cp_model.LinearExpr | int = 5_000 * comfort_priority_expr + movement_expr
+            if is_best_possible:
+                s1_obj = 10_000_000 * wc_unalloc_expr + 100_000 * gen_unalloc_expr + s1_obj
+            model.Minimize(s1_obj)
+        elif is_best_possible:
             model.Minimize(
                 100_000 * wc_unalloc_expr + 10_000 * gen_unalloc_expr + movement_expr
             )
@@ -2325,6 +2362,13 @@ def solve_cpsat(
                 model.Add(wc_unalloc_expr <= ach_wc)
             if gen_unalloc_vars:
                 model.Add(gen_unalloc_expr <= ach_gen)
+        if rescue_cold_elderly and comfort_miss_terms:
+            ach_comfort_count = sum(solver1.Value(v) for v in comfort_miss_terms)
+            ach_comfort_priority = sum(
+                c * solver1.Value(v) for v, c in zip(comfort_miss_terms, comfort_priority_coeffs)
+            )
+            model.Add(comfort_misses_expr <= max(0, ach_comfort_count))
+            model.Add(comfort_priority_expr <= max(0, ach_comfort_priority))
         model.Add(movement_expr <= ach_moves)
         s1_move_bound = float(ach_moves) if s1_code == cp_model.OPTIMAL else 0.0
 

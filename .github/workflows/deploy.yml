@@ -1,0 +1,48 @@
+name: Manual Deploy (Disabled by Default)
+
+on:
+  workflow_dispatch:
+    inputs:
+      target_env:
+        description: "Target deployment environment (staging or production)"
+        required: true
+        type: choice
+        options:
+          - staging
+          - production
+      git_ref:
+        description: "Git commit SHA or tag to deploy"
+        required: true
+        type: string
+
+# Required repository secrets (configure in GitHub Settings -> Secrets and variables -> Actions):
+#   AWS_REGION
+#   AWS_ROLE_TO_ASSUME      (OIDC role for ECR push / ECS deploy)
+#   ECR_API_REPOSITORY
+#   ECR_WORKER_REPOSITORY
+#   ECS_CLUSTER_NAME
+#   ECS_API_SERVICE_NAME
+#   ECS_WORKER_SERVICE_NAME
+#
+# Rollback procedure:
+#   1. Re-run this workflow with the previous known-good git_ref, OR
+#   2. aws ecs update-service --cluster $ECS_CLUSTER_NAME --service $ECS_API_SERVICE_NAME --task-definition <previous-rev>
+#   3. For DB schema rollback: alembic downgrade -1
+
+jobs:
+  build-and-deploy:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    environment: ${{ github.event.inputs.target_env }}
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.git_ref }}
+
+      - name: Validate deployment configuration
+        run: |
+          echo "Manual deployment placeholder for ${{ github.event.inputs.target_env }} at ref ${{ github.event.inputs.git_ref }}"
+          echo "Configure AWS OIDC role and ECR/ECS secrets before enabling image push and service rollout."

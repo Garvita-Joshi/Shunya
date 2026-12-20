@@ -104,3 +104,107 @@ def test_chatbot_instant_seat_lookup_2000_guests_under_50ms() -> None:
     res_table = interpret_chatbot_command("Who is sitting at Table 5?", prob, assignments, api_key="dummy")
     assert res_table.get("query_only") is True
     assert "Table 5" in res_table["assistant_reply"]
+
+
+def test_chatbot_endpoint_regression_no_500_and_duplicate_name_requires_id() -> None:
+    """Reproduces the HTTP 500 TypeError on /api/chatbot/command and verifies duplicate-name ID prompt."""
+    from fastapi.testclient import TestClient
+    from backend.app import app
+
+    client = TestClient(app)
+    tok = client.post(
+        "/api/v1/auth/organisation/login",
+        json={"email": "org@shunya.test", "password": "12345"},
+    ).json()["access_token"]
+    headers = {"Authorization": f"Bearer {tok}"}
+
+    prob = SeatingProblem(
+        name="Chatbot Regression Venue",
+        guests=[
+            Guest(id=101, name="Aarav Sharma", family_id="F1", elderly=True),
+            Guest(id=102, name="Aarav Sharma", family_id="F2"),
+            Guest(id=103, name="Dadi Amma", family_id="F1", elderly=True),
+            Guest(id=104, name="Rohan Singh", family_id="F3"),
+        ],
+        tables=[
+            Table(id=1, capacity=4, near_heater=True, accessible=True),
+            Table(id=2, capacity=4, near_heater=True, accessible=False),
+        ],
+    )
+
+    # 1. Heater off via /api/chatbot/command (previously raised HTTP 500 TypeError: rescue_cold_elderly)
+    r_heat = client.post(
+        "/api/chatbot/command",
+        headers=headers,
+        json={
+            "message": "Table 1 heater is broken",
+            "problem": prob.to_dict(),
+            "mode": "lexicographic",
+            "time_limit_seconds": 5.0,
+        },
+    )
+    assert r_heat.status_code == 200, r_heat.text
+    d_heat = r_heat.json()
+    assert d_heat["latest_event_result"]["committed"] is True
+    assert d_heat["latest_event_result"]["cpsat"]["breakdown"]["elderly_without_heater"] == 0
+    sess_id = d_heat["session_id"]
+
+    # 2. Duplicate guest full name ("Aarav Sharma") must ask for unique #ID before cancelling
+    r_dup = client.post(
+        "/api/chatbot/command",
+        headers=headers,
+        json={
+            "message": "Aarav Sharma is not coming, cancel",
+            "session_id": sess_id,
+            "mode": "lexicographic",
+        },
+    )
+    assert r_dup.status_code == 200, r_dup.text
+    d_dup = r_dup.json()
+    assert len(d_dup["ambiguities"]) >= 1
+    assert "#101" in d_dup["ambiguities"][0] and "#102" in d_dup["ambiguities"][0]
+    assert d_dup["actions_parsed"] == []
+    assert d_dup["latest_event_result"] is None
+
+    # 3. Cancelling with explicit unique guest ID succeeds
+    r_cancel = client.post(
+        "/api/chatbot/command",
+        headers=headers,
+        json={
+            "message": "Cancel #102 Aarav Sharma",
+            "session_id": sess_id,
+            "mode": "lexicographic",
+        },
+    )
+    assert r_cancel.status_code == 200, r_cancel.text
+    d_cancel = r_cancel.json()
+    assert d_cancel["ambiguities"] == []
+    assert d_cancel["latest_event_result"]["committed"] is True
+    assert "102" not in d_cancel["latest_event_result"]["after_assignments"]
+    assert "101" in d_cancel["latest_event_result"]["after_assignments"]
+
+    # 4. Walk-in guest addition via chatbot
+    r_add = client.post(
+        "/api/chatbot/command",
+        headers=headers,
+        json={
+            "message": "Add 1 unexpected guest",
+            "session_id": sess_id,
+            "mode": "lexicographic",
+        },
+    )
+    assert r_add.status_code == 200, r_add.text
+    assert r_add.json()["latest_event_result"]["committed"] is True
+
+    # 5. Instant guest lookup via chatbot
+    r_lookup = client.post(
+        "/api/chatbot/command",
+        headers=headers,
+        json={
+            "message": "Where is #103 Dadi Amma sitting?",
+            "session_id": sess_id,
+        },
+    )
+    assert r_lookup.status_code == 200, r_lookup.text
+    assert d_cancel["session_id"] == sess_id
+    assert "Table" in r_lookup.json()["assistant_reply"]

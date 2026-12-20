@@ -40,6 +40,7 @@ from backend.models import (
     EmployeeProfile,
     FamilyGroup,
     FunctionGuestInvitation,
+    GuestCheckIn,
     GuestProfile,
     SeatingPreference,
     User,
@@ -76,6 +77,10 @@ from backend.services.notification_service import (
     get_org_owner_user_ids,
     notify_users,
     notify_wedding_audience,
+)
+from backend.services.qr_checkin_service import (
+    check_in_guest_by_token,
+    issue_qr_token,
 )
 
 router = APIRouter(prefix="/api/v1/ops", tags=["Wedding Operations v1"])
@@ -1471,3 +1476,103 @@ def export_wedding_csv_report(
         media_type="text/csv; charset=utf-8",
         headers={"Content-Disposition": f'attachment; filename="wedding_{wedding.id}_{rt}_report.csv"'},
     )
+
+
+# ---------------------------------------------------------------------------
+# E13 — QR-BASED GUEST CHECK-IN (SIGNED TOKENS, IDEMPOTENT, REAL-TIME)
+# ---------------------------------------------------------------------------
+
+
+@router.post("/weddings/{wedding_id}/guests/{solver_guest_id}/qr-token")
+def generate_guest_qr_token(
+    wedding_id: int,
+    solver_guest_id: int,
+    ttl_hours: int | None = Query(default=None, ge=1, le=720),
+    ctx: AuthContext = Depends(require_roles("admin", "organisation", "employee")),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Issue a signed HMAC-SHA256 QR check-in token for an active wedding guest."""
+    wedding = assert_wedding_planner_access(db, ctx, wedding_id, allow_employee=True)
+    guest = db.scalar(
+        select(GuestProfile).where(
+            GuestProfile.wedding_id == wedding.id,
+            GuestProfile.solver_guest_id == solver_guest_id,
+            GuestProfile.is_active.is_(True),
+        )
+    )
+    if guest is None:
+        raise HTTPException(status_code=404, detail=f"Guest {solver_guest_id} not found in wedding {wedding_id}.")
+    issued = issue_qr_token(
+        wedding_id=wedding.id,
+        solver_guest_id=guest.solver_guest_id,
+        guest_profile_id=guest.id,
+        ttl_hours=ttl_hours,
+    )
+    return {
+        "wedding_id": wedding.id,
+        "solver_guest_id": guest.solver_guest_id,
+        "guest_name": guest.full_name,
+        **issued,
+    }
+
+
+@router.post("/weddings/{wedding_id}/checkin/qr")
+def scan_guest_qr_checkin(
+    wedding_id: int,
+    payload: dict[str, Any],
+    ctx: AuthContext = Depends(require_roles("admin", "organisation", "employee")),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Idempotent QR check-in with duplicate scan prevention, notifications, and optional reallocation trigger."""
+    wedding = assert_wedding_planner_access(db, ctx, wedding_id, allow_employee=True)
+    qr_token = str(payload.get("qr_token") or payload.get("token") or "").strip()
+    if not qr_token:
+        raise HTTPException(status_code=400, detail="qr_token is required.")
+    source_gate = str(payload.get("source_gate") or "main_gate").strip()[:64] or "main_gate"
+    auto_reallocate = bool(payload.get("auto_reallocate_if_unseated", False))
+    try:
+        result = check_in_guest_by_token(
+            db,
+            wedding_id=wedding.id,
+            qr_token=qr_token,
+            scanner_user_id=ctx.user.id,
+            source_gate=source_gate,
+            auto_reallocate_if_unseated=auto_reallocate,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return result
+
+
+@router.get("/weddings/{wedding_id}/checkins")
+def list_wedding_checkins(
+    wedding_id: int,
+    ctx: AuthContext = Depends(require_roles("admin", "organisation", "employee", "bride", "groom")),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """List recorded QR check-ins for a wedding (tenant-isolated)."""
+    wedding = assert_wedding_access(db, ctx, wedding_id, allow_employee=True, allow_couple=True)
+    rows = db.scalars(
+        select(GuestCheckIn)
+        .where(GuestCheckIn.wedding_id == wedding.id)
+        .order_by(GuestCheckIn.checked_in_at.desc())
+    ).all()
+    return {
+        "wedding_id": wedding.id,
+        "count": len(rows),
+        "checkins": [
+            {
+                "id": r.id,
+                "wedding_id": r.wedding_id,
+                "solver_guest_id": r.solver_guest_id,
+                "guest_profile_id": r.guest_profile_id,
+                "checked_in_by_user_id": r.checked_in_by_user_id,
+                "source_gate": r.source_gate,
+                "assigned_table_id": r.assigned_table_id,
+                "checked_in_at": r.checked_in_at.isoformat() if r.checked_in_at else None,
+            }
+            for r in rows
+        ],
+    }

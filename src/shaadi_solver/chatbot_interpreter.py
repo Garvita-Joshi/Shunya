@@ -100,17 +100,39 @@ def _extract_mentions_from_text(text: str, problem: SeatingProblem) -> tuple[lis
         if any(g.id == gid for g in active) and gid not in matched_ids:
             matched_ids.append(gid)
 
-    # 2. Full name matches (longest first so 'Aarav Sharma' beats 'Aarav')
-    by_len = sorted(active, key=lambda g: len(g.name), reverse=True)
+    # 2. Full name matches (longest first so 'Aarav Sharma' beats 'Aarav'), grouping duplicates
+    full_name_map: dict[str, list[Any]] = {}
+    for g in active:
+        norm_name = " ".join(g.name.strip().lower().split())
+        if norm_name:
+            full_name_map.setdefault(norm_name, []).append(g)
+
     consumed_spans: list[tuple[int, int]] = []
-    for g in by_len:
-        pattern = re.compile(r"\b" + re.escape(g.name.lower()) + r"\b")
+    for norm_name in sorted(full_name_map.keys(), key=len, reverse=True):
+        cands = full_name_map[norm_name]
+        pattern = re.compile(r"\b" + re.escape(norm_name) + r"\b")
         for m in pattern.finditer(low):
             span = (m.start(), m.end())
-            if not any(not (span[1] <= s[0] or span[0] >= s[1]) for s in consumed_spans):
-                consumed_spans.append(span)
-                if g.id not in matched_ids:
-                    matched_ids.append(g.id)
+            if any(not (span[1] <= s[0] or span[0] >= s[1]) for s in consumed_spans):
+                continue
+            consumed_spans.append(span)
+            already_specified = [c.id for c in cands if c.id in matched_ids]
+            if already_specified:
+                continue
+            if len(cands) == 1:
+                if cands[0].id not in matched_ids:
+                    matched_ids.append(cands[0].id)
+            else:
+                names = ", ".join(
+                    f"#{c.id} {c.name}" + (f" ({c.family_id})" if c.family_id else "")
+                    for c in cands[:6]
+                )
+                msg = (
+                    f"Multiple guests are named '{cands[0].name}': {names}. "
+                    f"Please select the correct guest using their unique guest ID (e.g. '#{cands[0].id}')."
+                )
+                if msg not in ambiguities:
+                    ambiguities.append(msg)
 
     # 3. First-name token matches if not already covered
     token_map: dict[str, list[Any]] = {}
@@ -132,14 +154,24 @@ def _extract_mentions_from_text(text: str, problem: SeatingProblem) -> tuple[lis
             span = (m.start(), m.end())
             if any(not (span[1] <= s[0] or span[0] >= s[1]) for s in consumed_spans):
                 continue
+            already_specified = [c.id for c in cands if c.id in matched_ids]
+            if already_specified:
+                consumed_spans.append(span)
+                continue
             if len(cands) == 1:
                 gid = cands[0].id
                 if gid not in matched_ids:
                     matched_ids.append(gid)
                 consumed_spans.append(span)
             else:
-                names = ", ".join(f"#{c.id} {c.name}" for c in cands[:4])
-                msg = f"Multiple guests match '{first}': {names}. Please specify full name or #ID."
+                names = ", ".join(
+                    f"#{c.id} {c.name}" + (f" ({c.family_id})" if c.family_id else "")
+                    for c in cands[:6]
+                )
+                msg = (
+                    f"Multiple guests match '{first}': {names}. "
+                    f"Please select the correct guest using their unique guest ID (e.g. '#{cands[0].id}')."
+                )
                 if msg not in ambiguities:
                     ambiguities.append(msg)
 
@@ -415,18 +447,24 @@ def _is_seat_lookup_query(text: str) -> bool:
         "unavailable", "offline", "add ", "walk-in", "walk in", "arrived",
         "conflict", "apart", "separate", "together", "rishta", "business", "deal",
         "lock ", "unlock", "pin ", "unpin", "remove ", "mark ", "set ", "heater off",
+        "not the same", "cannot allocate", "can't allocate", "cant allocate",
+        "relation", "dislike", "avoid", "fight", "dushmani", "jhagda", "ladai",
     )
     if any(mv in low for mv in mutation_verbs):
         return False
     lookup_triggers = (
-        "where is", "where's", "wheres", "where are", "which table", "what table",
-        "seated where", "sitting where", "seating where", "which person", "who is at",
-        "who sits", "who is sitting", "who is seated", "guests at table", "who all",
-        "kahan", "kaha", "kidhar", "kis table", "konse table", "kaunse table",
-        "find ", "locate ", "check seat", "seat of", "table of", "pending guest",
-        "unseated", "unallocated", "show table", "list table", "seat lookup",
+        r"\bwhere is\b", r"\bwhere's\b", r"\bwheres\b", r"\bwhere are\b",
+        r"\bwhich table\b", r"\bwhat table\b", r"\bseated where\b",
+        r"\bsitting where\b", r"\bseating where\b", r"\bwhich person\b",
+        r"\bwho is at\b", r"\bwho sits\b", r"\bwho is sitting\b",
+        r"\bwho is seated\b", r"\bguests at table\b", r"\bwho all\b",
+        r"\bkahan\b", r"\bkaha\b", r"\bkidhar\b", r"\bkis table\b",
+        r"\bkonse table\b", r"\bkaunse table\b", r"\bfind\b", r"\blocate\b",
+        r"\bcheck seat\b", r"\bseat of\b", r"\btable of\b", r"\bpending guest",
+        r"\bunseated\b", r"\bunallocated\b", r"\bshow table\b", r"\blist table\b",
+        r"\bseat lookup\b",
     )
-    if any(lt in low for lt in lookup_triggers):
+    if any(re.search(pat, low) for pat in lookup_triggers):
         return True
     return "?" in low and any(k in low for k in ("seat", "table", "sit", "elderly", "wheelchair", "family"))
 
@@ -734,29 +772,38 @@ def interpret_chatbot_command(
             parsed = json.loads(raw_text)
             parsed["provider_used"] = "gemini"
             parsed["api_key_configured"] = True
-            return parsed
+        else:
+            # OpenAI-compatible key (e.g. sk-...)
+            with httpx.Client(timeout=12.0) as hc:
+                resp = hc.post(
+                    "https://api.openai.com/v1/chat/completions",
+                    headers={"Authorization": f"Bearer {resolved_key}"},
+                    json={
+                        "model": "gpt-4o-mini",
+                        "temperature": 0.1,
+                        "response_format": {"type": "json_object"},
+                        "messages": [
+                            {"role": "system", "content": SYSTEM_PROMPT},
+                            {"role": "user", "content": user_ctx},
+                        ],
+                    },
+                )
+                resp.raise_for_status()
+                body = resp.json()
+            raw_text = body["choices"][0]["message"]["content"]
+            parsed = json.loads(raw_text)
+            parsed["provider_used"] = "openai"
+            parsed["api_key_configured"] = True
 
-        # OpenAI-compatible key (e.g. sk-...)
-        with httpx.Client(timeout=12.0) as hc:
-            resp = hc.post(
-                "https://api.openai.com/v1/chat/completions",
-                headers={"Authorization": f"Bearer {resolved_key}"},
-                json={
-                    "model": "gpt-4o-mini",
-                    "temperature": 0.1,
-                    "response_format": {"type": "json_object"},
-                    "messages": [
-                        {"role": "system", "content": SYSTEM_PROMPT},
-                        {"role": "user", "content": user_ctx},
-                    ],
-                },
-            )
-            resp.raise_for_status()
-            body = resp.json()
-        raw_text = body["choices"][0]["message"]["content"]
-        parsed = json.loads(raw_text)
-        parsed["provider_used"] = "openai"
-        parsed["api_key_configured"] = True
+        # Guard against LLM guessing a duplicate-name guest or omitting candidate #IDs in ambiguity prompts
+        _, det_ambiguities = _extract_mentions_from_text(message, problem)
+        if det_ambiguities and (
+            parsed.get("ambiguities")
+            or any(act.get("event_type") == "cancel_guest" for act in (parsed.get("actions") or []))
+        ):
+            parsed["ambiguities"] = det_ambiguities
+            parsed["actions"] = []
+            parsed["assistant_reply"] = "Clarification needed before cancelling: " + " ".join(det_ambiguities)
         return parsed
 
     except Exception as exc:

@@ -452,7 +452,7 @@ def test_production_forgot_reset_password_full_lifecycle(tmp_path: Path, monkeyp
         assert "token=" not in fail_res.text
         assert "super-secret-smtp-password" not in caplog.text
 
-    # 3. Successful SMTP reset request sends link pointing to PUBLIC_APP_URL & stores only hash
+    # 3. Successful SMTP reset request sends single-use token & stores only hash
     with patch("backend.services.recovery_service.smtplib.SMTP", FakeSMTP):
         ok_res = client.post(
             "/api/v1/auth/password-reset/request",
@@ -463,9 +463,11 @@ def test_production_forgot_reset_password_full_lifecycle(tmp_path: Path, monkeyp
     assert "token" not in ok_res.json()
     assert len(sent_messages) == 1
     body_text = sent_messages[0].get_body(preferencelist=("plain",)).get_content()
-    assert "https://13.204.53.154/auth/reset?token=" in body_text
+    assert "single-use reset token" in body_text
     assert "evil-attacker.com" not in body_text
-    raw_token = body_text.split("token=")[1].splitlines()[0].strip()
+    lines = [ln.strip() for ln in body_text.splitlines() if ln.strip()]
+    token_hdr_idx = next(i for i, ln in enumerate(lines) if "single-use reset token" in ln)
+    raw_token = lines[token_hdr_idx + 1]
 
     with session_factory() as db:
         tok_rows = db.scalars(select(PasswordResetToken)).all()
@@ -510,7 +512,9 @@ def test_production_forgot_reset_password_full_lifecycle(tmp_path: Path, monkeyp
     # 7. Expired token test
     with patch("backend.services.recovery_service.smtplib.SMTP", FakeSMTP):
         client.post("/api/v1/auth/password-reset/request", json={"email": "kavya@jpev.test"})
-    raw_token_2 = sent_messages[1].get_body(preferencelist=("plain",)).get_content().split("token=")[1].splitlines()[0].strip()
+    body_2 = sent_messages[1].get_body(preferencelist=("plain",)).get_content()
+    lines_2 = [ln.strip() for ln in body_2.splitlines() if ln.strip()]
+    raw_token_2 = lines_2[next(i for i, ln in enumerate(lines_2) if "single-use reset token" in ln) + 1]
     with session_factory() as db:
         latest_tok = db.scalars(
             select(PasswordResetToken).where(PasswordResetToken.revoked_at.is_(None), PasswordResetToken.used_at.is_(None))

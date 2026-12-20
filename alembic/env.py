@@ -9,7 +9,7 @@ from alembic import context
 from sqlalchemy import engine_from_config, event, pool
 
 from backend.core.config import DATA_DIR, get_settings
-from backend.core.database import Base
+from backend.core.database import Base, normalize_database_url
 import backend.models  # noqa: F401  # Register all ORM models on Base.metadata
 
 config = context.config
@@ -24,14 +24,14 @@ def _resolve_database_url() -> str:
     """Resolve target DB URL (prefers explicit config attribute, then env DATABASE_URL, then config)."""
     explicit = config.attributes.get("database_url")
     if explicit:
-        return str(explicit)
+        return normalize_database_url(str(explicit))
     env_url = os.environ.get("DATABASE_URL", "").strip()
     if env_url:
-        return env_url
+        return normalize_database_url(env_url)
     configured = (config.get_main_option("sqlalchemy.url") or "").strip()
     if configured:
-        return configured
-    return get_settings().database_url
+        return normalize_database_url(configured)
+    return normalize_database_url(get_settings().database_url)
 
 
 def run_migrations_offline() -> None:

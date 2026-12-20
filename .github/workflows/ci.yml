@@ -30,7 +30,7 @@ jobs:
           REDIS_STRICT_MODE: "false"
         run: |
           TEST_DIR="$(mktemp -d)"
-          find data -maxdepth 1 -type f -name '*.json' -exec cp {} "$TEST_DIR/" \\;
+          cp data/*.json "$TEST_DIR/"
           test -f "$TEST_DIR/wedding_50_full.json"
           export JWT_SECRET_KEY="$(python -c 'import secrets; print(secrets.token_hex(32))')"
           export SHUNYA_DATA_DIR="$TEST_DIR"
